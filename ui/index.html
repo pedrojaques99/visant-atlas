@@ -114,7 +114,7 @@
   .sync i { width: 7px; height: 7px; border-radius: 50%; background: #5fd38d; }
 
   /* legenda viva = filtro: o desenho é o mesmo do mapa */
-  .legenda { position: fixed; left: var(--g); top: var(--topo); max-height: calc(100dvh - var(--topo) - var(--g) - var(--h-dock) - var(--g)); z-index: 4; width: 256px; display: flex; flex-direction: column; }
+  .legenda { position: fixed; left: var(--g); top: var(--topoE, var(--topo)); max-height: calc(100dvh - var(--topoE, var(--topo)) - var(--g) - var(--h-dock) - var(--g)); z-index: 4; width: 256px; display: flex; flex-direction: column; }
   .legenda .abas { display: flex; gap: 2px; background: var(--panel2); border-radius: var(--r-in); padding: 2px; --pt: 2px; }
   .legenda .abas::before { border-radius: var(--r-control); }
   .legenda .abas button { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 4px 9px; border-radius: var(--r-control); }
@@ -178,7 +178,7 @@
   .tg b { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
   .tg kbd { font: 10px ui-monospace, monospace; color: var(--dim); }
   .tg[aria-pressed="false"] { opacity: .35; }
-  .tg[aria-pressed="false"] span { text-decoration: line-through; }
+  .tg[aria-pressed="false"] img { filter: grayscale(1); } /* desligado = esmaecido e sem cor; risco lia como erro */
   .rapido .sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--line); }
   .tg.tudo { color: var(--muted); padding-left: 9px; }
 
@@ -231,8 +231,9 @@
   .chip { font-size: 12px; background: var(--panel3); border-radius: 999px; padding: 3px 10px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
   .chip canvas { width: 16px; height: 16px; margin-left: -5px; }
   .chip.forte { color: var(--text); }
-  .chip.aberta, .chip.revisar { color: #000; background: var(--aberta); }
-  .chip.atrasada { color: #fff; background: var(--atraso); }
+  /* estado em tom translúcido + texto na cor: lê como estado sem virar parede de alerta; o sólido fica só no selo de contagem (.n) */
+  .chip.aberta, .chip.revisar { color: var(--aberta); background: color-mix(in srgb, var(--aberta) 14%, transparent); }
+  .chip.atrasada { color: var(--atraso); background: color-mix(in srgb, var(--atraso) 14%, transparent); }
   .swatches { display: flex; gap: 4px; margin-bottom: 12px; }
   .swatches span { flex: 1; height: 36px; border-radius: var(--r-control); }
   /* diretrizes visuais da marca: paleta com o porquê + galeria de referências, tudo clicável até o nó */
@@ -1044,6 +1045,9 @@ const medirLayout = () => {
   const raiz = document.documentElement.style, H = document.querySelector("header"), L = $("legenda"), A = $("painel"), R = $("rapido");
   const g = 14, desk = innerWidth > 820;
   raiz.setProperty("--topo", Math.round(H.getBoundingClientRect().bottom + 10) + "px");
+  // a lateral esquerda só precisa passar do que está acima DELA: a 2ª linha do topo (sync à direita) não a empurra
+  const L0 = L.getBoundingClientRect(), acima = [...H.children].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.left < L0.left + 256 + g);
+  raiz.setProperty("--topoE", Math.round((acima.length ? Math.max(...acima.map((r) => r.bottom)) : H.getBoundingClientRect().bottom) + 10) + "px");
   raiz.setProperty("--esq", desk && !L.classList.contains("fechada") ? Math.round(L.getBoundingClientRect().right) + "px" : "0px");
   raiz.setProperty("--dir", desk && A.classList.contains("aberto") ? Math.max(0, innerWidth - A.offsetLeft) + "px" /* offsetLeft ignora o transform da entrada: a vaga já reserva o lugar final */ : "0px");
   if (R) R.classList.toggle("transborda", R.scrollWidth > R.clientWidth + 2 && R.scrollLeft + R.clientWidth < R.scrollWidth - 2);
