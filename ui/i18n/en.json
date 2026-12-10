@@ -290,5 +290,7 @@
   "icons.searchPh": "Search 1,500 icons",
   "icons.auto": "Automatic",
   "icons.none": "No icon matches that.",
-  "icons.saved": "Icon saved for the whole studio"
+  "icons.saved": "Icon saved for the whole studio",
+  "drag.pinned": "Pinned where you dropped it. Right-click puts it back.",
+  "drag.released": "Back to the layout"
 }

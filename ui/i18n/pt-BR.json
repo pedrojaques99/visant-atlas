@@ -290,5 +290,7 @@
   "icons.searchPh": "Buscar entre 1.500 ícones",
   "icons.auto": "Automático",
   "icons.none": "Nenhum ícone com esse nome.",
-  "icons.saved": "Ícone salvo pro estúdio todo"
+  "icons.saved": "Ícone salvo pro estúdio todo",
+  "drag.pinned": "Fica onde você soltou. Botão direito devolve.",
+  "drag.released": "Voltou pro arranjo automático"
 }

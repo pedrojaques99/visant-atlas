@@ -733,6 +733,8 @@ const G = new ForceGraph($("grafo")).minZoom(0.06).maxZoom(12)
   .onNodeHover((n) => { hover = n && emEscopo(n) ? n : null; $("grafo").style.cursor = hover ? "pointer" : ""; previa(hover); acordar(); })
   .onNodeClick((n) => emEscopo(n) && irPara(n.id))
   .onBackgroundClick(() => fechar())
+  .onNodeDragEnd((n) => soltar(n))
+  .onNodeRightClick((n) => liberar(n))
   // a física começa já arrumada (aquecimento fora da tela) e assenta o resto visível; total de ticks igual ao de antes (220)
   .cooldownTicks(180);
 let dormir = 0;
@@ -745,6 +747,7 @@ document.addEventListener("pointermove", (e) => { const p = $("previa"); p.style
 
 function forcas() {
   const camadas = visao === "camadas";
+  for (const n of G.graphData().nodes || []) if (fixos[n.id]) { if (camadas) { n.fx = undefined; n.fy = undefined; } else { [n.fx, n.fy] = fixos[n.id]; } }
   const anel = { marca: 0, projeto: 90, licao: 120, elemento: 170, gosto: 270, fonte: 270, tarefa: 330, peca: 370, referencia: 370, pessoa: 430 };
   G.d3Force("charge").strength((n) => (camadas ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200)); // na agência as marcas se afastam umas das outras
   G.d3Force("link").distance((l) => (l.tipo === "cliente" ? 170 : l.tipo === "marca da casa" ? 120 : l.tipo === "de" || l.tipo === "define" ? 56 : 40)).strength(camadas ? 0.05 : 0.6);
@@ -812,7 +815,25 @@ function dadosGrafo() {
     const anel = nodes.filter((n) => n.semMapa);
     anel.forEach((n, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / anel.length; n.fx = Math.cos(a) * 400; n.fy = Math.sin(a) * 400; });
   }
+  if (visao !== "camadas") for (const n of nodes) { const f = fixos[n.id]; if (f) { n.fx = f[0]; n.fy = f[1]; } }
   return { nodes, links: mapa.arestas.map((a) => ({ source: a.de, target: a.para, tipo: a.tipo })) };
+}
+
+// ---------- arrastar: o nó fica onde você soltou (por mapa, neste navegador); botão direito devolve à física ----------
+const chaveFixos = () => `atlas.pos.${slug}`;
+let fixos = {}; try { fixos = JSON.parse(localStorage.getItem(chaveFixos())) || {}; } catch {}
+const gravarFixos = () => { try { localStorage.setItem(chaveFixos(), JSON.stringify(fixos)); } catch {} };
+function soltar(n) {
+  if (visao === "camadas") return; // em camadas o anel decide o lugar
+  n.fx = n.x; n.fy = n.y; fixos[n.id] = [Math.round(n.x), Math.round(n.y)]; gravarFixos();
+  try { if (!localStorage.getItem("atlas.dicaFixo")) { localStorage.setItem("atlas.dicaFixo", "1"); toast(t("drag.pinned")); } } catch {}
+}
+function liberar(n) {
+  if (!fixos[n.id]) return;
+  delete fixos[n.id]; gravarFixos();
+  if (!(mapa.agencia && (n.id === "agencia" || n.semMapa))) { n.fx = undefined; n.fy = undefined; } // o centro e o anel fixo continuam fixos
+  else dadosGrafo();
+  G.d3ReheatSimulation(); toast(t("drag.released"));
 }
 
 // ---------- prévia no hover ----------
