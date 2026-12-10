@@ -76,6 +76,8 @@
   .seg button[aria-pressed="true"] img { opacity: 1; }
   .busca { display: flex; align-items: center; gap: 6px; padding: 0 12px; }
   .busca img { width: 15px; opacity: .6; }
+  .rotulo { display: block; font-size: 12px; color: var(--muted); margin: 6px 0 4px; }
+  .fechaDlg { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; margin-left: auto; } .fechaDlg img { width: 16px; height: 16px; }
   .busca input { background: none; border: 0; outline: 0; width: 150px; font-size: 13px; }
   .lente[hidden] { display: none; }
   .lente { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; font-size: 13px; color: var(--muted); }
@@ -407,7 +409,7 @@
 
   @media (max-width: 820px) {
     header { gap: 6px; }
-    .busca input { width: 80px; }
+    .busca { flex: 1; min-width: 0; } .busca input { width: 100%; min-width: 0; } /* a busca fica com a sobra da linha: 80px cortava o placeholder */
     header:not(:has(#direita > :not(.sync))) .busca { flex: 1; } header:not(:has(#direita > :not(.sync))) .busca input { width: 100%; } /* sem botões de ação, a busca ocupa a linha */
     .seg button span, .btn .rot { display: none; }
     .marca .sel > button { max-width: 150px; }
@@ -1377,8 +1379,9 @@ function abrir(n) {
 
   const acoes = [];
   if (no.url) acoes.push(`<a class="mini" href="${no.url}" target="_blank" rel="noopener"><img data-icon="linear" alt="" />${t("common.openLinear")}</a>`);
-  if (no.origem) acoes.push(`<a class="mini" href="?mapa=${no.origem.slug}&no=${encodeURIComponent(no.origem.id)}"><img data-icon="map" alt="" />${t("panel.openBrandMap")}</a>`);
-  if (no.raizMarca && !no.semMapa && mapa.agencia) acoes.push(`<a class="mini" href="?mapa=${no.marca}"><img data-icon="map" alt="" />${t("panel.openMapOf", { x: esc(no.titulo) })}</a>`);
+  const abreMarca = no.raizMarca && !no.semMapa && mapa.agencia; // os dois botões levavam ao mesmo mapa: fica um
+  if (no.origem && !abreMarca) acoes.push(`<a class="mini" href="?mapa=${no.origem.slug}&no=${encodeURIComponent(no.origem.id)}"><img data-icon="map" alt="" />${t("panel.openBrandMap")}</a>`);
+  if (abreMarca) acoes.push(`<a class="mini" href="?mapa=${no.marca}"><img data-icon="map" alt="" />${t("panel.openMapOf", { x: esc(no.titulo) })}</a>`);
   if (acoes.length) h += `<div class="chips">${acoes.join("")}</div>`;
 
   if (!mapa.agencia && no.tipo === "decisao" && no.status === "aberta" && pode("capturar"))
@@ -1484,7 +1487,9 @@ function atualizar(novo) {
 function abrirRevisar() {
   const lista = mapa.nos.filter(precisaRevisar), abertas = mapa.nos.filter((n) => n.status === "aberta");
   dialogo(t("review.title"), `<div id="rv1"></div><div id="rv2"></div>`);
+  if (!lista.length && !abertas.length) $("rv1").innerHTML = `<p class="vazio">${t("review.none")}</p>`;
   const bloco = (el, titulo, itens, sub) => {
+    if (!itens.length) return; // título com "· 0" é ruído: some
     el.insertAdjacentHTML("beforeend", `<h3 style="margin:4px 0;font-size:13px">${titulo} · ${itens.length}</h3>`);
     for (const n of itens) { const b = document.createElement("button"); b.className = "lig"; b.append(glifoHTML(n, 12)); b.insertAdjacentHTML("beforeend", `<span><em>${esc(sub(n))}</em>${esc(n.titulo)}</span>`); b.onclick = () => { $("dlg").close(); irPara(n.id); }; el.append(b); }
   };
@@ -1507,7 +1512,8 @@ function abaCapturar(aba) {
       <select class="txt" id="mForca"><option value="preferencia">${t("capture.forcePref")}</option><option value="restricao">${t("capture.forceRestr")}</option></select>
       <select class="txt" id="mStatus"><option value="vigente">${t("capture.statusDecided")}</option><option value="aberta">${t("capture.statusOpen")}</option></select>
       <select class="txt" id="mAlcance"><option value="marca">${t("capture.scopeBrand")}</option><option value="projeto">${t("capture.scopeProject")}</option></select></div>
-    <select class="txt" id="mAlvos" multiple size="6" aria-label="${t("capture.affects")}">${opcoes}</select>
+    <label class="rotulo" for="mAlvos">${t("capture.affects")}</label>
+    <select class="txt" id="mAlvos" multiple size="6">${opcoes}</select>
     <div><button class="btn" id="mSalvar">${t("capture.save")}</button></div>`;
   dialogo(t("capture.title"), aba === "ia" ? corpoIA : corpoMao, `<button class="aba" data-aba="ia" ${aba === "ia" ? "aria-current" : ""}>${t("capture.tabPaste")}</button><button class="aba" data-aba="mao" ${aba === "mao" ? "aria-current" : ""}>${t("capture.tabManual")}</button>`);
   $("dlg").querySelectorAll("[data-aba]").forEach((b) => (b.onclick = () => abaCapturar(b.dataset.aba)));
@@ -1543,8 +1549,8 @@ function ligarPend() {
   });
 }
 function dialogo(titulo, html, abas = "") {
-  $("dlg").innerHTML = `<div class="cab"><h2>${titulo}</h2>${abas}<button class="aba" id="dFechar" aria-label="${t("common.close")}">×</button></div><div class="miolo">${html}</div>`;
-  $("dFechar").onclick = () => $("dlg").close();
+  $("dlg").innerHTML = `<div class="cab"><h2>${titulo}</h2>${abas}<button class="aba fechaDlg" id="dFechar" aria-label="${t("common.close")}"><img data-icon="x" alt="" /></button></div><div class="miolo">${html}</div>`;
+  $("dFechar").onclick = () => $("dlg").close(); iconesEm($("dlg").querySelector(".cab"));
   if (!$("dlg").open) $("dlg").showModal();
 }
 

@@ -314,5 +314,6 @@
   "top.views": "Visão",
   "board.refuse": "“{col}” não recebe este card",
   "board.refuseStopped": "Parado só sai: o board não tem como pausar uma tarefa daqui",
-  "board.refuseRole": "Seu cargo só vê: mover este card não é com você"
+  "board.refuseRole": "Seu cargo só vê: mover este card não é com você",
+  "review.none": "Nada pra revisar: tudo confirmado e nada em aberto."
 }

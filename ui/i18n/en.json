@@ -314,5 +314,6 @@
   "top.views": "View",
   "board.refuse": "“{col}” doesn't take this card",
   "board.refuseStopped": "Stopped only lets go: the board can't pause a task from here",
-  "board.refuseRole": "Your role can only look: moving this card isn't yours"
+  "board.refuseRole": "Your role can only look: moving this card isn't yours",
+  "review.none": "Nothing to review: all confirmed, nothing open."
 }
