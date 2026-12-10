@@ -217,7 +217,12 @@ createServer(async (req, res) => {
       if (!t) return json(res, 404, { erro: "tarefa não existe no board" });
       const marca = b.clientes.find((c) => c.id === t.cliente)?.mapa || t.cliente;
       if (marca && !veMarca(q, marca, b)) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
-      try { await chamar("tasks_set_status", { issue_ids: [t.uid || t.id], status: para }); }
+      try {
+        // o set_status só aceita o UUID; tarefa de sync antigo só tem o identificador (VSN-123): resolve e guarda
+        if (!t.uid) t.uid = (await chamar("tasks_get", { issue: t.id }))?.id;
+        if (!t.uid) throw new Error(`o board não achou ${t.id}`);
+        await chamar("tasks_set_status", { issue_ids: [t.uid], status: para });
+      }
       catch (e) { return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
       const antes = t.estado; t.estado = ESTADO[para];
       const tmp = join(DADOS, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(DADOS, "_board.json"));

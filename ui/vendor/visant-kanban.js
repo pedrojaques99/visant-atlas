@@ -38,6 +38,8 @@ const CSS = `
 :where(visant-kanban) { display: contents; }
 :where(visant-kanban) :where([data-id]:not([data-fixo])) { cursor: grab; touch-action: manipulation; }
 :where(visant-kanban.vk-arrastando) :where([data-id]) { cursor: grabbing; }
+/* pegar: afunda um tico antes de levantar (o press da casa) */
+:where(visant-kanban) :where(.vk-pego) { scale: .98; transition: scale var(--dur-press, 120ms) var(--ease-out, ease); }
 /* o buraco onde o card vai cair: um rebaixo, não um fantasma meio-transparente */
 :where(visant-kanban) :where(.vk-buraco) { background: var(--kb-slot, color-mix(in srgb, var(--foreground, #fff) 5%, transparent)) !important;
   box-shadow: inset 0 0 0 1px var(--kb-slot-line, color-mix(in srgb, var(--foreground, #fff) 14%, transparent)) !important; }
@@ -115,6 +117,9 @@ export class VisantKanban extends HTMLElement {
       preventOnFilter: false, // clique em card fixo continua clique
       animation: ms,
       easing: ease,
+      emptyInsertThreshold: 24,
+      scroll: true, bubbleScroll: true, scrollSensitivity: 72, scrollSpeed: 14, // perto da borda, a coluna e o quadro rolam
+      chosenClass: "vk-pego",
       forceFallback: true, // o card na mão é desenhado por nós (classe .vk-arrasto), igual em todo navegador
       fallbackOnBody: true,
       fallbackTolerance: 4, // até 4px ainda é clique: abrir o card não vira arrasto
@@ -124,6 +129,9 @@ export class VisantKanban extends HTMLElement {
       fallbackClass: "vk-arrasto",
       onStart: (e) => {
         this.classList.add("vk-arrastando");
+        this._mao = null;
+        this._segue = () => { const c = document.querySelector("body > .vk-arrasto"); if (c) this._mao = c.getBoundingClientRect(); };
+        addEventListener("pointermove", this._segue, { passive: true }); addEventListener("mousemove", this._segue, { passive: true }); addEventListener("touchmove", this._segue, { passive: true });
         const origem = this._colDe(e.from);
         for (const c of this._colunas()) {
           const ok = c === origem ? col.dataset.sort !== "false" : this._aceita(c, e.item);
@@ -132,6 +140,8 @@ export class VisantKanban extends HTMLElement {
       },
       onEnd: (e) => {
         this.classList.remove("vk-arrastando");
+        for (const ev of ["pointermove", "mousemove", "touchmove"]) removeEventListener(ev, this._segue);
+        if (this._mao) this._pousar(e.item, this._mao, true);
         for (const c of this._colunas()) c.classList.remove("vk-aceita", "vk-recusa");
         if (e.from === e.to && e.oldDraggableIndex === e.newDraggableIndex) return;
         this._avisar(e.item, e.from, e.to, e.oldDraggableIndex, e.newDraggableIndex);
@@ -139,10 +149,25 @@ export class VisantKanban extends HTMLElement {
     }));
   }
 
-  /** Põe o card de volta onde estava, com um sinal de que voltou. */
+  _calmo() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  _tempo() { const c = getComputedStyle(this); return { ms: parseFloat(c.getPropertyValue("--dur-base")) || 200, ease: c.getPropertyValue("--ease-out").trim() || "cubic-bezier(.23,1,.32,1)" }; }
+
+  /** Pouso (FLIP): o card sai de onde estava na tela e voa até o lugar novo, em vez de aparecer lá. */
+  _pousar(item, de, naMao = false) {
+    if (this._calmo()) return;
+    const para = item.getBoundingClientRect(), dx = de.left - para.left, dy = de.top - para.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    const { ms, ease } = this._tempo();
+    const inicio = naMao ? `translate(${dx}px, ${dy}px) rotate(1.5deg) scale(1.02)` : `translate(${dx}px, ${dy}px)`;
+    item.animate([{ transform: inicio, zIndex: 5 }, { transform: "none", zIndex: 5 }], { duration: ms + 60, easing: ease });
+  }
+
+  /** Muda o DOM e anima o card do lugar antigo pro novo. */
+  _moverCom(item, mudar) { const antes = item.getBoundingClientRect(); mudar(); this._pousar(item, antes); }
+
+  /** Põe o card de volta onde estava, voando, com um sinal de que voltou. */
   _desfazer(item, de, i) {
-    const irmaos = this._cards(de).filter((c) => c !== item);
-    de.insertBefore(item, irmaos[i] || null);
+    this._moverCom(item, () => { const irmaos = this._cards(de).filter((c) => c !== item); de.insertBefore(item, irmaos[i] || null); });
     this._pulso(item, "vk-voltou");
   }
 
@@ -175,7 +200,7 @@ export class VisantKanban extends HTMLElement {
       if (col.dataset.sort === "false") return;
       const j = e.key === "ArrowUp" ? i - 1 : i + 1;
       if (j < 0 || j >= cards.length) return;
-      de.insertBefore(item, e.key === "ArrowUp" ? cards[j] : cards[j].nextSibling);
+      this._moverCom(item, () => de.insertBefore(item, e.key === "ArrowUp" ? cards[j] : cards[j].nextSibling));
       item.focus();
       return this._avisar(item, de, de, i, j);
     }
@@ -183,7 +208,7 @@ export class VisantKanban extends HTMLElement {
     for (let k = cols.indexOf(col) + passo; k >= 0 && k < cols.length; k += passo) {
       if (!this._aceita(cols[k], item)) continue;
       const para = this._lista(cols[k]), alvo = this._cards(para), j = Math.min(i, alvo.length);
-      para.insertBefore(item, alvo[j] || null);
+      this._moverCom(item, () => para.insertBefore(item, alvo[j] || null));
       item.focus();
       return this._avisar(item, de, para, i, j);
     }
