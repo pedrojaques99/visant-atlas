@@ -279,5 +279,16 @@
   "capture.answers": "Responde: {x}",
   "capture.affectsList": "afeta: {x}",
   "capture.kindSource": "fonte da verdade",
-  "capture.kindTaste": "gosto"
+  "capture.kindTaste": "gosto",
+  "preview.group": "Prévia de acesso",
+  "preview.as": "Vendo como {x}",
+  "preview.exit": "Sair da prévia",
+  "icons.edit": "Trocar ícones",
+  "icons.done": "Pronto",
+  "icons.hint": "Clique numa categoria pra escolher o ícone.",
+  "icons.title": "Ícone de {x}",
+  "icons.searchPh": "Buscar entre 1.500 ícones",
+  "icons.auto": "Automático",
+  "icons.none": "Nenhum ícone com esse nome.",
+  "icons.saved": "Ícone salvo pro estúdio todo"
 }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DADOS } from "./lugar.mjs";
 import { quem, pessoaDoToken } from "./acessos.mjs";
 
-const COOKIE = "atlas_t";
+const COOKIE = "atlas_t", COMO = "atlas_como";
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
 
 export const lerAcessos = () => {
@@ -17,27 +17,58 @@ export const lerAcessos = () => {
 /** Pedido feito na própria máquina, sem proxy no meio (um proxy reverso manda X-Forwarded-For). */
 export const ehLocal = (req) => LOOPBACK.test(req.socket.remoteAddress || "") && !req.headers["x-forwarded-for"] && !req.headers.forwarded;
 
-const tokenDoCookie = (req) => (req.headers.cookie || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === COOKIE)?.[1];
+const cookie = (req, nome) => { const v = (req.headers.cookie || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === nome)?.[1]; return v ? decodeURIComponent(v) : null; };
 
-/** { q, local } onde q é o resultado de quem() ou null. */
+/** Prévia do admin: `v` é um cargo ou uma pessoa de _acessos.json. Devolve o quem() de lá, ou null. */
+function previaDe(acessos, v) {
+  if (!v) return null;
+  if (acessos.cargos[v]) return quem(acessos, { cargo: v });
+  if (acessos.pessoas[v]) return quem(acessos, { pessoa: v });
+  return null;
+}
+
+/**
+ * { q, local, previa } onde q é o resultado de quem() ou null.
+ * Com o cookie de prévia e a permissão "previa", q passa a ser o cargo (ou a pessoa) da prévia,
+ * local vira false e tudo passa pela mesma poda de quem acessa de fora.
+ */
 export function identificar(req) {
   const acessos = lerAcessos();
+  let r;
   if (ehLocal(req)) {
     const admin = quem(acessos, { cargo: "admin" });
     // o dono na própria máquina pode tudo, mesmo que o _acessos.json ainda não liste nada
-    return { q: admin || { pessoa: null, cargo: "admin", nome: "Admin", permite: new Set(Object.values(acessos.cargos).flatMap((c) => c.permite)) }, local: true };
+    r = { q: admin || { pessoa: null, cargo: "admin", nome: "Admin", permite: new Set(Object.values(acessos.cargos).flatMap((c) => c.permite)) }, local: true };
+  } else {
+    const pessoa = pessoaDoToken(acessos, cookie(req, COOKIE));
+    r = { q: pessoa ? quem(acessos, { pessoa }) : null, local: false };
   }
-  const pessoa = pessoaDoToken(acessos, tokenDoCookie(req));
-  return { q: pessoa ? quem(acessos, { pessoa }) : null, local: false };
+  const como = r.q?.permite.has("previa") ? previaDe(acessos, cookie(req, COMO)) : null;
+  return como ? { q: como, local: false, previa: { de: r.q, como: cookie(req, COMO) } } : r;
+}
+
+/** Quem pode servir de prévia: cargo com todas as marcas vira uma opção; os outros, uma por pessoa (sem pessoa não há tarefa pra mostrar). */
+export function opcoesPrevia(acessos, nomeDe = (id) => id) {
+  const ops = [];
+  for (const [id, c] of Object.entries(acessos.cargos)) {
+    if (id === "admin") continue;
+    if (c.permite.includes("todasMarcas")) ops.push({ valor: id, cargo: c.nome, nome: c.nome });
+    else for (const [p, v] of Object.entries(acessos.pessoas)) if (v.cargo === id) ops.push({ valor: p, cargo: c.nome, nome: nomeDe(p) });
+  }
+  return ops;
 }
 
 /** /?t=<token> → grava o cookie e redireciona pra mesma URL sem o token. Devolve true se respondeu. */
 export function trocarToken(req, res, url) {
-  const t = url.searchParams.get("t");
-  if (!t) return false;
-  url.searchParams.delete("t");
+  const t = url.searchParams.get("t"), como = url.searchParams.get("como");
+  if (!t && como === null) return false;
+  url.searchParams.delete("t"); url.searchParams.delete("como");
   const seguro = req.headers["x-forwarded-proto"] === "https" || req.socket.encrypted ? "; Secure" : "";
-  res.writeHead(302, { "set-cookie": `${COOKIE}=${encodeURIComponent(t)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${seguro}`, location: url.pathname + url.search, "cache-control": "no-store" });
+  const cookies = [];
+  if (t) cookies.push(`${COOKIE}=${encodeURIComponent(t)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${seguro}`);
+  // prévia: dura a sessão do navegador; ?como= vazio encerra
+  if (como !== null) cookies.push(como ? `${COMO}=${encodeURIComponent(como)}; HttpOnly; SameSite=Lax; Path=/${seguro}` : `${COMO}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+  res.writeHead(302, { "set-cookie": cookies, location: url.pathname + url.search, "cache-control": "no-store" });
   res.end();
   return true;
 }

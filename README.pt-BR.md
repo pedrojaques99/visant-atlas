@@ -74,6 +74,10 @@ Sem provedor, a captura continua funcionando à mão.
 
 Na sua máquina, você é o admin. Com o Atlas num servidor, cada pessoa entra por um link pessoal com token (`npm run invite -- <pessoa>`). O cargo decide o que cada um vê: só admin e comercial veem negócios e valores, e o freelancer só vê as marcas onde tem tarefa. O que o cargo não pode ver é cortado no servidor, não só escondido na tela.
 
+Os cargos ficam em `workspace/dados/_acessos.json`. Botão que o cargo não pode usar não aparece. Pra conferir o que um cargo vê, o admin abre **Ver como → Prévia de acesso** no mapa do estúdio. Uma faixa fica na tela até você sair da prévia, e enquanto ela está ligada o servidor responde exatamente como responderia praquele cargo.
+
+Cada categoria do mapa tem um ícone. Quem tem um cargo que pode trocar ícones abre **Legenda → Trocar ícones** e escolhe entre os 1.500 ícones do Phosphor. A escolha vale pro estúdio todo.
+
 ## Comandos
 
 | Comando | O que faz |

@@ -20,7 +20,7 @@
     if (norm(q.get("lang"))) try { localStorage.setItem("atlas.lang", lang); } catch {}
     document.documentElement.lang = lang;
     const mapa = j(`/api/mapa/${s}`);
-    window.__boot = { mapa, indice: j("/api/indice"), ag: s === "agencia" ? mapa : j("/api/mapa/agencia"), i18n: j(`/ui/i18n/${lang}.json`) };
+    window.__boot = { mapa, eu: j("/api/eu"), icones: j("/api/icones"), indice: j("/api/indice"), ag: s === "agencia" ? mapa : j("/api/mapa/agencia"), i18n: j(`/ui/i18n/${lang}.json`) };
     for (const p of Object.values(window.__boot)) p.catch(() => {}); // quem espera trata o erro
   })();
 </script>
@@ -59,6 +59,7 @@
   .lente[hidden] { display: none; }
   .lente { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; height: 40px; font-size: 13px; color: var(--muted); }
   .sel { position: relative; }
+  header > :has(.sel.aberto) { position: relative; z-index: 10; } /* o dock com a lista aberta passa por cima dos vizinhos (cada dock com blur é uma camada própria) */
   header:has(.sel.aberto) { z-index: 30; }
   .sel > button { display: flex; align-items: center; gap: 8px; background: var(--panel3); border: 0; border-radius: 8px; padding: 4px 8px 4px 5px; font-size: 13px; font-weight: 600; max-width: 240px; transition: background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out); }
   .sel > button:hover, .sel.aberto > button { background: color-mix(in srgb, var(--panel3) 70%, var(--text) 8%); }
@@ -113,6 +114,24 @@
   .legenda .cab button { margin-left: auto; background: none; border: 0; color: var(--muted); font-size: 12px; }
   .legenda .grupos { overflow: auto; padding: 0 6px 8px; }
   .legenda h4 { margin: 8px 6px 4px; font-size: 11px; font-weight: 600; color: var(--dim); }
+  .legenda h4.comAcao { display: flex; align-items: center; justify-content: space-between; }
+  .legenda h4 .mini { font-weight: 500; }
+  .lgDica { margin: 0 6px 6px; font-size: 11px; }
+  #lgT.editando .item { outline: 1px dashed var(--line); outline-offset: -1px; opacity: 1; }
+  #lgT.editando .item:hover { outline-color: var(--muted); }
+  .icGrade { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; max-height: 50vh; overflow: auto; margin-top: 10px; }
+  .icGrade button { aspect-ratio: 1; display: grid; place-items: center; background: var(--panel2); border: 1px solid transparent; border-radius: 8px; transition: background-color var(--dur-fast, .16s) ease, border-color var(--dur-fast, .16s) ease; }
+  .icGrade button:hover { background: var(--panel3); }
+  .icGrade button[aria-selected="true"] { border-color: var(--text); background: var(--panel3); }
+  .icGrade button img { width: 22px; height: 22px; }
+  .icGrade button span { font-size: 10px; color: var(--muted); padding: 0 2px; text-align: center; line-height: 1.1; }
+  .icGrade .dica { grid-column: 1 / -1; }
+  .icGrade button[data-v=""] { grid-column: span 2; aspect-ratio: auto; }
+  .icGrade button[data-v=""] span { font-size: 12px; }
+  .dock.sync.so { cursor: default; }
+  #faixaPrevia { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); top: 72px; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; font-size: 13px; border-color: var(--aberta); }
+  #faixaPrevia img { width: 16px; height: 16px; }
+  @media (max-width: 820px) { #faixaPrevia { top: auto; bottom: 120px; max-width: calc(100% - 24px); } }
   .item { display: flex; align-items: center; gap: 9px; width: 100%; background: none; border: 0; border-radius: 8px; padding: 4px 6px; text-align: left; font-size: 13px; }
   .item:hover { background: var(--panel2); }
   .item canvas { width: 26px; height: 26px; flex: none; }
@@ -336,6 +355,7 @@
   @media (max-width: 820px) {
     header { gap: 6px; }
     .busca input { width: 80px; }
+    header:not(:has(#direita > :not(.sync))) .busca { flex: 1; } header:not(:has(#direita > :not(.sync))) .busca input { width: 100%; } /* sem botões de ação, a busca ocupa a linha */
     .seg button span, .btn .rot { display: none; }
     .marca .sel > button { max-width: 150px; }
     .legenda { width: auto; right: 14px; top: auto; max-height: 62vh; }
@@ -379,6 +399,10 @@ const esc = (s = "") => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").r
 // ---------- i18n: o JSON do idioma saiu no <head> junto com os dados; só o texto da interface passa por t() ----------
 const LANG = document.documentElement.lang || "pt-BR";
 const MSG = await window.__boot.i18n.catch(() => ({}));
+// quem sou e o que posso (o servidor barra de qualquer jeito; aqui só some o que o cargo não faz)
+const EU = await window.__boot.eu.catch(() => ({ permite: [], local: false, opcoesPrevia: [], previa: null }));
+const pode = (x) => EU.permite.includes(x);
+let ICONES_CAT = await window.__boot.icones.catch(() => ({})); // tipo → ícone do Phosphor escolhido pro estúdio
 /** t("chave", { var }) com {var} e plural simples: se vars.n existir e houver chave_one/_other, usa ela. */
 function t(key, vars) {
   if (vars && typeof vars.n === "number") { const k = `${key}_${vars.n === 1 ? "one" : "other"}`; if (k in MSG) key = k; }
@@ -420,7 +444,7 @@ function icone(nome, cor = "#ededed", peso = "regular") {
   if (icones[k]) return icones[k];
   const im = new Image(); icones[k] = im;
   if (LOGO_SOFT[nome]) { im.onload = () => redesenhar(); im.src = LOGO_SOFT[nome]; return im; }
-  const ph = PH[nome] || nome, url = `${PHOSPHOR}${peso}/${ph}${peso === "regular" ? "" : "-" + peso}.svg`;
+  const ph = nome.startsWith("ph:") ? nome.slice(3) : PH[nome] || nome, url = `${PHOSPHOR}${peso}/${ph}${peso === "regular" ? "" : "-" + peso}.svg`;
   (svgTxt[url] ||= fetch(url).then((r) => (r.ok ? r.text() : null)).catch(() => null)).then((t) => {
     if (!t) return;
     im.onload = () => redesenhar();
@@ -438,6 +462,7 @@ for (const ev of ["load", "error"]) document.addEventListener(ev, (e) => e.targe
 /** Ícone pelo assunto: o desenho diz do que a decisão trata. */
 function iconeDe(n) {
   if (n.icone) return n.icone;
+  const cat = ICONES_CAT[tipoDe(n)?.id]; if (cat) return `ph:${cat}`;
   const t = `${n.titulo} ${n.oque || ""}`.toLowerCase();
   if (n.tipo === "projeto") return n.job ? "briefcase" : "folder-open";
   if (n.tipo === "tarefa") return "ticket";
@@ -816,18 +841,20 @@ const ultimos = new Map();
 const num = (chave, v, tag = "b", cls = "") => { const ant = ultimos.get(chave); ultimos.set(chave, v); const c = [cls, ant !== undefined && ant !== v ? "rola" : ""].filter(Boolean).join(" "); return `<${tag}${c ? ` class="${c}"` : ""}>${v}</${tag}>`; };
 
 // ---------- legenda viva ----------
+let editandoIcones = false;
 function legendaTipos() {
   const conta = (teste) => mapa.nos.filter((n) => teste(n) && emEscopo(n)).length;
   const tipos = TIPOS.filter((t) => conta(t.teste));
   const estados = ESTADOS.filter((e) => conta(e.teste));
   const exemplo = (t) => mapa.nos.find((n) => t.teste(n) && emEscopo(n) && (t.id === "marca" ? logoDe(n) : !n.img && !n.cores && n.status !== "substituida" && n.status !== "aberta")) || mapa.nos.find((n) => t.teste(n) && emEscopo(n));
-  $("legGrupos").innerHTML = `<h4>${t("legend.onMap")}</h4><div id="lgT"></div>${estados.length ? `<h4>${t("legend.states")}</h4><div id="lgE"></div>` : ""}`;
+  $("legGrupos").innerHTML = `<h4 class="comAcao">${t("legend.onMap")}${pode("editarIcones") ? `<button class="mini" id="lgIcones" aria-pressed="${editandoIcones}">${editandoIcones ? t("icons.done") : t("icons.edit")}</button>` : ""}</h4>${editandoIcones ? `<p class="dica lgDica">${t("icons.hint")}</p>` : ""}<div id="lgT"${editandoIcones ? ' class="editando"' : ""}></div>${estados.length ? `<h4>${t("legend.states")}</h4><div id="lgE"></div>` : ""}`;
   for (const t of tipos) {
     const b = document.createElement("button"); b.className = "item"; b.setAttribute("aria-pressed", tipoLigado[t.id]);
     b.append(glifoHTML(exemplo(t), 13)); b.insertAdjacentHTML("beforeend", `<span>${t.nome}<small>${t.sub}</small></span>${num(`lt:${t.id}`, conta(t.teste))}`);
-    b.onclick = (e) => alternarTipo(t.id, e.shiftKey);
+    b.onclick = (e) => (editandoIcones ? escolherIcone(t) : alternarTipo(t.id, e.shiftKey));
     $("lgT").append(b);
   }
+  $("lgIcones") && ($("lgIcones").onclick = () => { editandoIcones = !editandoIcones; legendaTipos(); });
   for (const e of estados) {
     const b = document.createElement("button"); b.className = "item estado" + (filtroEstado === e.id ? " so" : ""); b.setAttribute("aria-pressed", filtroEstado === e.id || !filtroEstado);
     b.append(glifoHTML(e.exemplo, 13)); b.insertAdjacentHTML("beforeend", `<span>${e.nome}<small>${e.sub}</small></span>${num(`le:${e.id}`, conta(e.teste))}`);
@@ -954,8 +981,9 @@ function topo() {
   $("visoes").querySelectorAll("button").forEach((b) => (b.onclick = () => trocarVisao(b.dataset.v)));
   const rev = mapa.nos.filter(precisaRevisar).length;
   $("direita").innerHTML = mapa.agencia
-    ? `<button class="dock sync" id="btnSync" title="${t("top.syncTitle")}"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })} <img data-icon="refresh-cw" alt="" /></button>`
-    : `<button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${rev}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="#0d0d0e" alt="" /><span class="rot">${t("top.capture")}</span></button>`;
+    ? (pode("sincronizar") ? `<button class="dock sync" id="btnSync" title="${t("top.syncTitle")}"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })} <img data-icon="refresh-cw" alt="" /></button>`
+      : `<span class="dock sync so"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })}</span>`)
+    : pode("capturar") ? `<button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${rev}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="#0d0d0e" alt="" /><span class="rot">${t("top.capture")}</span></button>` : "";
   iconesEm($("visoes")); iconesEm($("direita"));
   $("btnRevisar") && ($("btnRevisar").onclick = abrirRevisar);
   $("btnSync") && ($("btnSync").onclick = async () => {
@@ -976,8 +1004,9 @@ function topo() {
       { titulo: t("lens.house"), ops: time.filter((p) => p.papel !== "freelancer" && p.papel !== "conta compartilhada").map(op) },
       { titulo: t("lens.freelancers"), ops: time.filter((p) => p.papel === "freelancer").map(op) },
       { titulo: t("lens.accounts"), ops: time.filter((p) => p.papel === "conta compartilhada").map(op) },
-    ];
-    seletor($("lente"), { grupos, valor: lente, rotulo: t("lens.label"), aoMudar: (v) => { lente = v; ESC = escopo(); urlSet(); legenda(); rapido(); quadro(); fechar(); if (visao !== "quadro") setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n) && visivel(n)), 80); } });
+      { titulo: t("preview.group"), ops: EU.opcoesPrevia.map((o) => ({ valor: `como:${o.valor}`, rotulo: o.nome === o.cargo ? o.cargo : `${o.nome} · ${o.cargo}`, no: mapa.nos.find((n) => n.pessoaId === o.valor) })) },
+    ].filter((g) => g.ops.length);
+    seletor($("lente"), { grupos, valor: lente, rotulo: t("lens.label"), aoMudar: (v) => { if (v.startsWith("como:")) return irPrevia(v.slice(5)); lente = v; ESC = escopo(); urlSet(); legenda(); rapido(); quadro(); fechar(); if (visao !== "quadro") setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n) && visivel(n)), 80); } });
   }
 }
 function urlSet() { const u = new URLSearchParams({ mapa: slug }); if (visao !== "constelacao") u.set("visao", visao); if (lente) u.set("lente", lente); if (filtroMarca) u.set("marca", filtroMarca); history.replaceState(null, "", "?" + u); }
@@ -1144,7 +1173,7 @@ function abrir(n) {
 
   if (no.tipo === "decisao") h += campo(t("field.what"), no.oque) + campo(t("field.why"), no.porque || t("field.noReason")) + campo(t("field.answer"), no.resposta) + campo(t("field.who"), no.quem) + campo(t("field.when"), fmtData(no.quando)) + campo(t("field.lastReview"), fmtData(no.revisadaEm));
   else if (no.tipo !== "tarefa" && !(no.semMapa && no.ficha)) h += campo("", no.texto);
-  if (no.fonte) h += `<dl class="campo"><dt>${t("field.source")}</dt><dd class="fonte"><span>${esc(no.fonte)}${no.trecho ? ` · ${esc(no.trecho)}` : ""}</span>${no.fonte.includes("·") || mapa.agencia ? "" : `<button class="mini" id="abrirFonte"><img data-icon="folder-open" alt="" />${t("common.openLower")}</button>`}</dd></dl>`;
+  if (no.fonte) h += `<dl class="campo"><dt>${t("field.source")}</dt><dd class="fonte"><span>${esc(no.fonte)}${no.trecho ? ` · ${esc(no.trecho)}` : ""}</span>${no.fonte.includes("·") || mapa.agencia || !EU.local ? "" : `<button class="mini" id="abrirFonte"><img data-icon="folder-open" alt="" />${t("common.openLower")}</button>`}</dd></dl>`;
 
   const acoes = [];
   if (no.url) acoes.push(`<a class="mini" href="${no.url}" target="_blank" rel="noopener"><img data-icon="linear" alt="" />${t("common.openLinear")}</a>`);
@@ -1152,12 +1181,12 @@ function abrir(n) {
   if (no.raizMarca && !no.semMapa && mapa.agencia) acoes.push(`<a class="mini" href="?mapa=${no.marca}"><img data-icon="map" alt="" />${t("panel.openMapOf", { x: esc(no.titulo) })}</a>`);
   if (acoes.length) h += `<div class="chips">${acoes.join("")}</div>`;
 
-  if (!mapa.agencia && no.tipo === "decisao" && no.status === "aberta")
+  if (!mapa.agencia && no.tipo === "decisao" && no.status === "aberta" && pode("capturar"))
     { const exec = mapa.arestas.filter((a) => a.para === no.id && a.tipo === "executa").map((a) => a.de).filter((id) => /^[A-Z]{2,}-\d+$/.test(id));
-      h += `<div class="bloco" data-rail="pen-line" data-rotulo="${t("panel.recordAnswer")}"><h3>${t("panel.recordAnswer")}</h3><textarea id="resp" rows="3" placeholder="${t("panel.answerPh")}"></textarea>${exec.length ? `<label class="marcar"><input type="checkbox" id="comentar" checked /> ${t("panel.commentOn", { ids: exec.join(", ") })}</label>` : ""}<div class="linha"><button class="btn" id="bResp">${t("panel.decided")}</button></div></div>`; }
-  else if (!mapa.agencia && no.tipo === "decisao" && no.status === "vigente")
+      h += `<div class="bloco" data-rail="pen-line" data-rotulo="${t("panel.recordAnswer")}"><h3>${t("panel.recordAnswer")}</h3><textarea id="resp" rows="3" placeholder="${t("panel.answerPh")}"></textarea>${exec.length && pode("comentarLinear") ? `<label class="marcar"><input type="checkbox" id="comentar" checked /> ${t("panel.commentOn", { ids: exec.join(", ") })}</label>` : ""}<div class="linha"><button class="btn" id="bResp">${t("panel.decided")}</button></div></div>`; }
+  else if (!mapa.agencia && no.tipo === "decisao" && no.status === "vigente" && pode("capturar"))
     h += `<div class="bloco" data-rail="pen-line" data-rotulo="${t("panel.stillValidQ")}"><h3>${t("panel.stillValidQ")}</h3><div class="linha"><button class="btn" id="bVale">${t("panel.stillValid")}</button><button class="btn sec" id="bMudou">${t("panel.changed")}</button></div><div id="subst" hidden><textarea id="sOque" rows="2" placeholder="${t("panel.nowPh")}"></textarea><textarea id="sPorque" rows="2" placeholder="${t("panel.whyChangedPh")}"></textarea><button class="btn" id="bSubst">${t("panel.replace")}</button></div></div>`;
-  if (no.tipo === "licao" && no.status === "proposta" && !lente)
+  if (no.tipo === "licao" && no.status === "proposta" && !lente && pode("aprovarLicao"))
     h += `<div class="bloco" data-rail="pen-line" data-rotulo="${t("panel.approveLesson")}"><h3>${t("panel.approveQ")}</h3><div class="linha"><button class="btn" id="bAprovar">${t("panel.approveLesson")}</button><button class="btn sec" id="bDescartar">${t("common.discard")}</button></div></div>`;
 
   const ligs = mapa.arestas.filter((a) => a.de === no.id || a.para === no.id).map((a) => ({ a, outro: mapa.nos.find((x) => x.id === (a.de === no.id ? a.para : a.de)) })).filter((x) => x.outro && emEscopo(x.outro));
@@ -1375,6 +1404,37 @@ function seletor(raiz, { grupos, valor, rotulo, aoMudar, aoApontar, busca, semGl
   document.addEventListener("pointerdown", (e) => { if (!raiz.contains(e.target)) abrir(false); });
   raiz.__escolher = escolher;
   pintarGatilho();
+}
+
+// ---------- prévia de acesso (só admin): o servidor responde como o cargo escolhido ----------
+function irPrevia(v) { const u = new URLSearchParams(location.search); u.set("como", v); location.search = "?" + u; }
+if (EU.previa) {
+  const f = document.createElement("div"); f.id = "faixaPrevia"; f.className = "dock"; f.setAttribute("role", "status");
+  f.innerHTML = `<img data-icon="eye" alt="" /><span>${t("preview.as", { x: esc(EU.nome && EU.nome !== EU.cargoNome ? `${EU.nome} · ${EU.cargoNome}` : EU.cargoNome) })}</span><button class="mini" id="saiPrevia">${t("preview.exit")}</button>`;
+  document.body.append(f); iconesEm(f);
+  $("saiPrevia").onclick = () => irPrevia("");
+}
+
+// ---------- ícone de cada categoria (quem tem editarIcones) ----------
+let catalogoIcones = null;
+async function escolherIcone(tp) {
+  catalogoIcones ||= fetch("/ui/icones.json").then((r) => r.json()).then((j) => j.icones);
+  dialogo(t("icons.title", { x: esc(tp.nome) }), `<input class="txt" id="icBusca" placeholder="${t("icons.searchPh")}" autocomplete="off" /><div class="icGrade" id="icGrade" role="listbox" aria-label="${esc(tp.nome)}"></div>`);
+  const lista = await catalogoIcones, atual = ICONES_CAT[tp.id] || "";
+  const pintar = () => {
+    const q = $("icBusca").value.trim().toLowerCase();
+    const achados = (q ? lista.filter(([n, tags]) => n.includes(q) || tags.includes(q)) : lista).slice(0, 72);
+    $("icGrade").innerHTML = `<button role="option" aria-selected="${!atual}" data-v="" title="${t("icons.auto")}"><span>${t("icons.auto")}</span></button>`
+      + achados.map(([n]) => `<button role="option" aria-selected="${n === atual}" data-v="${n}" title="${n}"><img data-icon="ph:${n}" alt="${n}" /></button>`).join("")
+      + (achados.length ? "" : `<p class="dica">${t("icons.none")}</p>`);
+    iconesEm($("icGrade"));
+    $("icGrade").querySelectorAll("button").forEach((b) => (b.onclick = async () => {
+      try { ICONES_CAT = await post("/api/icones", { tipo: tp.id, icone: b.dataset.v }, "PUT"); }
+      catch (e) { return toast(e.message); }
+      $("dlg").close(); legenda(); redesenhar(); toast(t("icons.saved"));
+    }));
+  };
+  $("icBusca").oninput = pintar; pintar(); $("icBusca").focus();
 }
 
 // ---------- início ----------

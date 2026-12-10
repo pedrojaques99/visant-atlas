@@ -54,6 +54,10 @@ for (const f of arquivos) {
   }
 }
 console.log(`${arquivos.length} files to publish, ${termos.length} private names checked`);
+// imagens e PDFs não dá pra ler por nome: fora do exemplo fictício e dos ícones da UI, não sobem
+const MIDIA = /\.(png|jpe?g|webp|gif|avif|heic|pdf|psd|ai|fig|mp4|mov)$/i;
+const midiaSolta = arquivos.filter((f) => MIDIA.test(f) && !/^(exemplo|ui)\//.test(f));
+if (midiaSolta.length) { console.error(`\nImages or documents outside exemplo/ and ui/ (they may show client work):\n  ${midiaSolta.join("\n  ")}`); process.exitCode = 1; }
 if (achados.length) { console.error(`\nPrivate names in public files:\n  ${achados.join("\n  ")}`); process.exitCode = 1; }
 else console.log("No private names found.");
 

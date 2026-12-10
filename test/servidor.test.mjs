@@ -61,3 +61,38 @@ test("freelancer without tasks sees no brand at all", async () => {
 test("a wrong token is a stranger", async () => {
   assert.equal((await pede("/api/mapa/agencia", { token: "nope" })).status, 401);
 });
+
+test("/api/eu tells the UI who you are and what you can do", async () => {
+  const dono = await (await fetch(`${BASE}/api/eu`)).json();
+  assert.equal(dono.cargo, "admin"); assert.equal(dono.local, true); assert.ok(dono.permite.includes("previa"));
+  assert.deepEqual(dono.opcoesPrevia.map((o) => o.valor).sort(), ["bia", "caio", "comercial", "producao"]);
+  const bia = await (await pede("/api/eu", { token: "tok-bia" })).json();
+  assert.equal(bia.cargo, "freelancer"); assert.equal(bia.local, false); assert.deepEqual(bia.opcoesPrevia, []);
+});
+test("admin preview: ?como= sets a cookie and every answer is pruned for that role", async () => {
+  const r = await fetch(`${BASE}/?mapa=agencia&como=bia`, { redirect: "manual" });
+  assert.equal(r.headers.get("location"), "/?mapa=agencia");
+  const cookie = r.headers.get("set-cookie").split(";")[0];
+  assert.equal(cookie, "atlas_como=bia");
+  const eu = await (await fetch(`${BASE}/api/eu`, { headers: { cookie } })).json();
+  assert.equal(eu.cargo, "freelancer"); assert.equal(eu.previa.como, "bia"); assert.equal(eu.previa.de.cargo, "admin");
+  assert.ok(eu.opcoesPrevia.length, "the admin can still switch previews");
+  const m = await (await fetch(`${BASE}/api/mapa/agencia`, { headers: { cookie } })).json();
+  assert.deepEqual(m.nos.filter((n) => n.tipo === "tarefa").map((n) => n.id).sort(), ["T-2", "T-3"]);
+  const w = await fetch(`${BASE}/api/mapa/orla/decisao`, { method: "POST", headers: { cookie }, body: "{}" });
+  assert.equal(w.status, 403, "a preview writes with the previewed role");
+  const sai = await fetch(`${BASE}/?como=`, { redirect: "manual" });
+  assert.match(sai.headers.get("set-cookie"), /^atlas_como=; .*Max-Age=0/);
+});
+test("a freelancer cannot use the preview cookie to see more", async () => {
+  const eu = await (await pede("/api/eu", { token: "tok-bia", headers: { cookie: "atlas_t=tok-bia; atlas_como=comercial" } })).json();
+  assert.equal(eu.cargo, "freelancer"); assert.equal(eu.previa, null);
+});
+test("category icons: only roles with editarIcones change them, and only to real icons", async () => {
+  const put = (body, o = {}) => fetch(`${BASE}/api/icones`, { method: "PUT", body: JSON.stringify(body), ...o });
+  assert.equal((await put({ tipo: "gosto", icone: "not-an-icon" })).status, 400);
+  assert.deepEqual(await (await put({ tipo: "gosto", icone: "heart" })).json(), { gosto: "heart" });
+  assert.deepEqual(await (await fetch(`${BASE}/api/icones`)).json(), { gosto: "heart" });
+  assert.equal((await pede("/api/icones", { token: "tok-bia", method: "PUT", body: JSON.stringify({ tipo: "gosto", icone: "star" }) })).status, 403);
+  assert.deepEqual(await (await put({ tipo: "gosto", icone: "" })).json(), {});
+});

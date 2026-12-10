@@ -74,6 +74,10 @@ With no provider, capture still works by hand.
 
 On your own machine you are the admin. When Atlas runs on a server, every person gets a personal link with a token (`npm run invite -- <person>`). Roles decide what each person sees: only admin and sales roles see deals and prices, and freelancers see only the brands they have tasks in. Data a role cannot see is removed on the server, not just hidden in the page.
 
+Roles live in `workspace/dados/_acessos.json`. A button the role cannot use is not shown. To check what a role sees, the admin opens **View as → Preview access** on the studio map. A banner stays on screen until you exit the preview, and while it is on, the server answers exactly as it would for that role.
+
+Each category on the map has an icon. People whose role can change icons open **Legend → Change icons** and pick from the 1,500 Phosphor icons. The choice applies to the whole studio.
+
 ## Scripts
 
 | Command | What it does |

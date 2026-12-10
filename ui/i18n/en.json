@@ -279,5 +279,16 @@
   "capture.answers": "Answers: {x}",
   "capture.affectsList": "affects: {x}",
   "capture.kindSource": "source of truth",
-  "capture.kindTaste": "taste"
+  "capture.kindTaste": "taste",
+  "preview.group": "Preview access",
+  "preview.as": "Previewing as {x}",
+  "preview.exit": "Exit preview",
+  "icons.edit": "Change icons",
+  "icons.done": "Done",
+  "icons.hint": "Click a category to pick its icon.",
+  "icons.title": "Icon for {x}",
+  "icons.searchPh": "Search 1,500 icons",
+  "icons.auto": "Automatic",
+  "icons.none": "No icon matches that.",
+  "icons.saved": "Icon saved for the whole studio"
 }

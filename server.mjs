@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { RAIZ, ATLAS, DADOS, MIDIA, CONFIG_ARQ, config } from "./scripts/lugar.mjs";
 import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
 import { gerarJson } from "./scripts/ia.mjs";
-import { identificar, trocarToken, veMarca } from "./scripts/identidade.mjs";
+import { identificar, trocarToken, veMarca, lerAcessos, opcoesPrevia } from "./scripts/identidade.mjs";
 import { podarMapa } from "./scripts/acessos.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
 
@@ -27,6 +27,9 @@ function gravarMapa(slug, mapa) { // grava atômico: nunca deixa JSON pela metad
 const hoje = () => new Date().toISOString().slice(0, 10);
 const novoId = (pref, mapa) => { let i = 1; while (mapa.nos.some((n) => n.id === `${pref}-${i}`)) i++; return `${pref}-${i}`; };
 
+const lerIcones = () => { try { return JSON.parse(readFileSync(join(DADOS, "_icones.json"), "utf8")); } catch { return {}; } };
+let _nomesIcones;
+const nomesIcones = () => (_nomesIcones ||= new Set(JSON.parse(readFileSync(join(RAIZ, "ui", "icones.json"), "utf8")).icones.map(([n]) => n)));
 const SEM_ACESSO = `<!DOCTYPE html><meta charset="utf-8"><title>Visant Atlas</title><body style="background:#0c0c0c;color:#ededed;font:15px/1.5 system-ui;display:grid;place-items:center;height:100vh;margin:0"><p>Open Atlas with your personal link. Ask the studio admin for one.<br><span style="opacity:.6">Abra o Atlas pelo seu link pessoal. Peça um ao admin do estúdio.</span></p>`;
 const json = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8" }); res.end(JSON.stringify(obj)); };
 
@@ -178,7 +181,7 @@ createServer(async (req, res) => {
   try {
     // ---------- quem pede (scripts/identidade.mjs) ----------
     if (trocarToken(req, res, url)) return;
-    const { q, local } = identificar(req);
+    const { q, local, previa } = identificar(req);
     if (!q) {
       if (p.startsWith("/api/") || p.startsWith("/midia/")) return json(res, 401, { erro: "Use o seu link pessoal do Atlas." });
       if (!p.startsWith("/ui/") || p === "/ui/index.html") { res.writeHead(401, { "content-type": "text/html; charset=utf-8" }); return res.end(SEM_ACESSO); }
@@ -191,7 +194,7 @@ createServer(async (req, res) => {
       memo.clear(); // qualquer escrita: o próximo GET recompõe
       const slugEscrita = p.match(/^\/api\/mapa\/([a-z0-9-]+)\//)?.[1];
       if (slugEscrita && !veMarca(q, slugEscrita, board())) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
-      const perm = p === "/api/board/sincronizar" ? "sincronizar" : p.startsWith("/api/licao/") ? "aprovarLicao" : /\/abrir\//.test(p) ? null : slugEscrita ? "capturar" : null;
+      const perm = p === "/api/board/sincronizar" ? "sincronizar" : p.startsWith("/api/licao/") ? "aprovarLicao" : p === "/api/icones" ? "editarIcones" : /\/abrir\//.test(p) ? null : slugEscrita ? "capturar" : null;
       if (proibido(perm)) return;
       if (/\/abrir\//.test(p) && !local) return json(res, 403, { erro: "Abrir arquivo só funciona na própria máquina." });
     }
@@ -201,6 +204,23 @@ createServer(async (req, res) => {
     if (p === "/api/board/sincronizar" && req.method === "POST") {
       if (!temCredencial()) return json(res, 400, { erro: "Falta BOARD_MCP_TOKEN no .env do visant-map" });
       return json(res, 200, await sincronizar());
+    }
+    // quem sou e o que posso: a UI esconde o que o cargo não faz (o servidor barra de qualquer jeito)
+    if (p === "/api/eu" && req.method === "GET") {
+      const pessoas = board().pessoas || [], nomeDe = (id) => pessoas.find((x) => x.id === id)?.nome || id;
+      const quemDe = (x) => ({ pessoa: x.pessoa, nome: x.pessoa ? nomeDe(x.pessoa) : null, cargo: x.cargo, cargoNome: x.nome, permite: [...x.permite] });
+      return json(res, 200, { ...quemDe(q), local, previa: previa ? { como: previa.como, de: quemDe(previa.de) } : null,
+        opcoesPrevia: (previa?.de || q).permite.has("previa") ? opcoesPrevia(lerAcessos(), nomeDe) : [] });
+    }
+    // ícone de cada categoria (tipo → nome no Phosphor), em dados/_icones.json
+    if (p === "/api/icones" && req.method === "GET") return json(res, 200, lerIcones());
+    if (p === "/api/icones" && req.method === "PUT") {
+      const { tipo, icone } = await corpo(req), ic = lerIcones();
+      if (!/^[a-z]+$/.test(tipo || "")) return json(res, 400, { erro: "tipo inválido" });
+      if (icone && !nomesIcones().has(icone)) return json(res, 400, { erro: "ícone não existe no catálogo" });
+      if (icone) ic[tipo] = icone; else delete ic[tipo];
+      const arq = join(DADOS, "_icones.json"); writeFileSync(arq + ".tmp", JSON.stringify(ic, null, 2)); renameSync(arq + ".tmp", arq);
+      return json(res, 200, ic);
     }
     if (p === "/api/mapas") { const b = board(); return json(res, 200, ["agencia", ...marcas().filter((s) => veMarca(q, s, b))]); }
     // índice do seletor: nome, logo e raiz de cada mapa, sem baixar os mapas inteiros
