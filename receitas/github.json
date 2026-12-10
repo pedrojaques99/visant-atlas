@@ -1,0 +1,23 @@
+{
+  "nome": "GitHub Issues",
+  "url": "https://api.githubcopilot.com/mcp/",
+  "tokenEnv": "GITHUB_TOKEN",
+  "ajuda": "GitHub → Settings → Developer settings → Fine-grained token with Issues: read.",
+  "testado": false,
+  "tarefas": {
+    "ferramenta": "list_issues",
+    "args": {
+      "owner": "<owner>",
+      "repo": "<repo>",
+      "state": "OPEN"
+    },
+    "lista": "issues",
+    "campos": {
+      "id": "number",
+      "titulo": "title",
+      "estado": "state",
+      "resp": "assignee.login",
+      "url": "html_url"
+    }
+  }
+}

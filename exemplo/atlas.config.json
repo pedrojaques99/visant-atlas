@@ -1,0 +1,12 @@
+{
+  "org": {
+    "nome": "Nimbus Studio",
+    "resumo": "Every brand, task and lesson the studio carries.",
+    "logo": "/midia/_logos/nimbus.svg"
+  },
+  "mapaInicial": "agencia",
+  "conectores": [],
+  "ia": {
+    "provedor": null
+  }
+}

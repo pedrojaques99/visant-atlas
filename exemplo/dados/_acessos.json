@@ -1,0 +1,59 @@
+{
+  "cargos": {
+    "admin": {
+      "nome": "Admin",
+      "permite": [
+        "todasMarcas",
+        "comercial",
+        "contratos",
+        "gosto",
+        "proporLicao",
+        "aprovarLicao",
+        "capturar",
+        "editarIcones",
+        "comentarLinear",
+        "sincronizar",
+        "previa"
+      ]
+    },
+    "comercial": {
+      "nome": "Comercial",
+      "permite": [
+        "todasMarcas",
+        "comercial",
+        "contratos",
+        "gosto",
+        "proporLicao",
+        "comentarLinear"
+      ]
+    },
+    "producao": {
+      "nome": "Produção",
+      "permite": [
+        "todasMarcas",
+        "contratos",
+        "gosto",
+        "proporLicao",
+        "capturar",
+        "editarIcones",
+        "comentarLinear"
+      ]
+    },
+    "freelancer": {
+      "nome": "Freelancer",
+      "permite": [
+        "gosto",
+        "proporLicao"
+      ]
+    }
+  },
+  "pessoas": {
+    "ana": {
+      "cargo": "admin"
+    },
+    "bia": {
+      "cargo": "freelancer"
+    }
+  },
+  "tokens": {}
+}

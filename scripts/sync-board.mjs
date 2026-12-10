@@ -1,0 +1,112 @@
+// Atualiza dados/_board.json a partir do MCP do visant-board.
+// Mantém o que é configuração à mão: clientes (busca, mapa, cor, logo), pessoas (casa) e a `liga` de cada tarefa.
+// Uso: npm run board   (conector "board" no atlas.config.json; chave no .env)
+import { readFileSync, writeFileSync, renameSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join, dirname } from "node:path";
+import { chamar } from "./board-mcp.mjs";
+import { conector } from "./mcp.mjs";
+import { DADOS } from "./lugar.mjs";
+
+const ARQ = join(DADOS, "_board.json");
+const FECHADO = /^(done|feito|concluíd|cancel|arquiv)/i;
+const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/@.*/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+/** Junta o retrato atual com o que veio do board. Pura: dá pra testar sem rede. */
+export function montar(atual, { agenda, porCliente, jobs }) {
+  const pessoas = atual.pessoas.map((p) => ({ ...p }));
+  const pessoa = (nome) => {
+    if (!nome) return null;
+    const p = pessoas.find((p) => (p.casa || [p.nome]).some((c) => nome.toLowerCase().includes(c.toLowerCase())));
+    if (p) return p.id;
+    const novo = { id: slug(nome) || "sem-nome", nome: nome.replace(/@.*/, ""), papel: "freelancer", casa: [nome] };
+    pessoas.push(novo); return novo.id;
+  };
+  const ligaAntiga = Object.fromEntries(atual.tarefas.filter((t) => t.liga).map((t) => [t.id, t.liga]));
+  const tarefas = new Map();
+  const add = (t, cliente) => {
+    if (!t?.identifier || FECHADO.test(t.state || "")) return;
+    if (tarefas.has(t.identifier) && !cliente) return; // a versão com cliente ganha
+    tarefas.set(t.identifier, { id: t.identifier, uid: t.id, cliente, titulo: t.title, estado: t.state, resp: pessoa(t.assignee), prazo: t.dueDate || null, url: t.url, ...(ligaAntiga[t.identifier] ? { liga: ligaAntiga[t.identifier] } : {}) });
+  };
+  for (const [cliente, lista] of Object.entries(porCliente)) for (const t of lista) add(t, cliente);
+  const nomes = atual.clientes.map((c) => ({ id: c.id, busca: (c.busca || [c.nome]).map((b) => b.toLowerCase()) }));
+  const clienteDeJob = (nome) => (nome && nomes.find((c) => c.busca.some((b) => nome.toLowerCase().includes(b)))?.id) || null;
+  // a agenda não diz o cliente: tenta pelo título ("Orla, vídeo de Natal")
+  for (const t of [...(agenda.atrasadas || []), ...(agenda.vencem_hoje || []), ...(agenda.proximos_dias || [])]) add(t, clienteDeJob(t.title));
+  const jobsOut = (jobs || []).filter((j) => ["Iniciar", "Doing"].includes(j.status) && (clienteDeJob(j.cliente_nome) || clienteDeJob(j.job)))
+    .map((j) => ({ id: `job-${j.id.slice(0, 8)}`, cliente: clienteDeJob(j.cliente_nome) || clienteDeJob(j.job), titulo: j.job, status: j.status, data: j.data_job }));
+  return { ...atual, sincronizado: new Date().toISOString().slice(0, 10), pessoas, jobs: jobsOut, tarefas: [...tarefas.values()] };
+}
+
+// Endereço do board pros links: a origem da URL do conector "board" (receita visant-board).
+const BOARD = (() => { try { return new URL(conector("board").url).origin; } catch { return ""; } })();
+const contato = (desc) => desc?.match(/^Contato:\s*(.+)$/m)?.[1]?.trim() || null;
+
+/** Ficha do cliente com tudo que o board sabe dele: cadastro, comercial, contratos, peças, propostas e links. Pura. */
+export function ficha(cliente, { ctx, deals = [], jobs = [], propostas = [] }) {
+  const c = ctx?.cliente;
+  const termos = [...(cliente.busca || []), cliente.nome.replace(/®/g, ""), c?.nome_cliente, ...(ctx?.aliases || [])].filter(Boolean).map((t) => t.toLowerCase());
+  const casa = (s) => !!s && termos.some((t) => s.toLowerCase().includes(t));
+  const meusDeals = deals.filter((d) => (c && d.client?.id === c.id) || casa(d.name));
+  const idsDeal = new Set(meusDeals.map((d) => d.id));
+  const links = [];
+  if (c) links.push({ tipo: "board", rotulo: "Cliente no board", url: `${BOARD}/admin/clients/${c.id}` });
+  for (const p of ctx?.linear_projects || []) links.push({ tipo: "linear", rotulo: p.project_name, url: `${BOARD}/linear/${p.project_id}` });
+  for (const a of ctx?.arquivos || []) links.push({ tipo: a.kind === "figma" ? "figma" : "drive", rotulo: a.label || a.kind, url: a.url, principal: !!a.is_primary });
+  const contratos = jobs.filter((j) => casa(j.cliente_nome) || casa(j.job)).sort((a, b) => (b.data_job || "").localeCompare(a.data_job || ""))
+    .map((j) => ({ id: j.id, titulo: j.job, tipo: j.tipo, status: j.status, pgto: j.pgto, inicio: j.data_job, fim: j.end_date, horas: j.horas_contratadas, contrato: j.contrato_status, figma: j.figma_file, link: j.link }));
+  for (const j of contratos) { if (j.figma) links.push({ tipo: "figma", rotulo: j.titulo, url: j.figma }); if (j.link) links.push({ tipo: "drive", rotulo: j.titulo, url: j.link }); }
+  const props = propostas.filter((p) => idsDeal.has(p.deal_id) || casa(p.cliente))
+    .map((p) => ({ slug: p.slug, versao: p.versao, valida: p.valida_ate, link: p.crm?.link, valor: p.crm?.amount, aberturas: p.crm?.opened_count || 0, respondeu: !!p.crm?.responded_at }));
+  for (const p of props) if (p.link) links.push({ tipo: "proposta", rotulo: `Proposta v${p.versao}`, url: p.link });
+  const vistos = new Set();
+  return {
+    boardId: c?.id || null, nome: c?.nome_cliente || cliente.nome, status: c?.status || null, area: c?.area || null, drive: c?.drive_path || null,
+    aliases: ctx?.aliases || [],
+    categorias: [...new Set([...meusDeals.map((d) => d.category), ...contratos.map((j) => j.tipo)].filter(Boolean))],
+    deals: meusDeals.sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")).map((d) => ({
+      id: d.id, nome: d.name, etapa: d.stage?.name, tipoEtapa: d.stage?.type, origem: d.origem, categoria: d.category, chance: d.probability, valor: d.amount,
+      contato: d.decisor_nome || contato(d.description), decisor: !!d.decisor_identificado, faixa: d.faixa_orcamento, proximo: d.proximo_passo, proximoEm: d.proximo_passo_em,
+      criado: d.created_at?.slice(0, 10), mudouEtapa: d.stage_changed_at?.slice(0, 10),
+    })),
+    contratos, propostas: props,
+    pecas: (ctx?.pecas_entregues || []).map((p) => ({ nome: p.peca, formato: p.formato, url: p.figma_url, em: p.entregue_em })),
+    links: links.filter((l) => l.url && !vistos.has(l.url) && vistos.add(l.url)),
+  };
+}
+
+/** Lê todas as páginas de uma listagem do board. */
+async function todas(nome, args, chave) {
+  const out = [];
+  for (let offset = 0; ; ) { const r = await chamar(nome, { ...args, offset }); out.push(...(r[chave] || [])); if (!r.tem_mais) return out; offset = out.length; }
+}
+
+export async function sincronizar() {
+  const atual = JSON.parse(readFileSync(ARQ, "utf8"));
+  const porCliente = {};
+  for (const c of atual.clientes) {
+    porCliente[c.id] = [];
+    for (const termo of c.busca || [c.nome]) {
+      const r = await chamar("tasks_find", { cliente: termo, limit: 50 });
+      porCliente[c.id].push(...(r.tasks || []));
+    }
+  }
+  const agenda = await chamar("tasks_agenda", { dias: 30, limit: 100 });
+  const jobs = (await chamar("jobs_find", { contrato: "aberto", limit: 150 })).jobs;
+  const novo = montar(atual, { agenda, porCliente, jobs });
+  // ficha de cada cliente: cadastro, deals, contratos (todos, não só os abertos), propostas e peças
+  const deals = await todas("deals_find", { tipo_etapa: "todos", limit: 100 }, "deals");
+  const todosJobs = await todas("jobs_find", { limit: 200 }, "jobs");
+  const propostas = await chamar("proposta_list", { limite: 100 });
+  for (const c of novo.clientes) {
+    const ctx = await chamar("client_context", { search: c.busca?.[0] || c.nome.replace(/®/g, ""), include_tasks: false }).catch(() => null);
+    c.ficha = ficha(c, { ctx, deals, jobs: todosJobs, propostas: Array.isArray(propostas) ? propostas : [] });
+  }
+  writeFileSync(ARQ + ".tmp", JSON.stringify(novo, null, 2)); renameSync(ARQ + ".tmp", ARQ);
+  return { tarefas: novo.tarefas.length, jobs: novo.jobs.length, sincronizado: novo.sincronizado };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  sincronizar().then((r) => console.log(`board ok: ${r.tarefas} tarefas, ${r.jobs} jobs`)).catch((e) => { console.error(e.message); process.exit(1); });
+}

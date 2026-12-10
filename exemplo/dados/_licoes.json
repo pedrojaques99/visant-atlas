@@ -1,0 +1,15 @@
+{
+  "nota": "Abstract lessons drawn from decisions in 2+ brands. Freelancers only see approved ones.",
+  "licoes": [
+    {
+      "id": "l-cliche",
+      "titulo": "Clients veto their own sector's cliché",
+      "texto": "Who hires branding wants out of the obvious: no neon in lighting, no waves in a beach café.",
+      "status": "aprovada",
+      "liga": [
+        "atelier-lumen:d-sem-neon",
+        "orla:d-sem-clichê"
+      ]
+    }
+  ]
+}

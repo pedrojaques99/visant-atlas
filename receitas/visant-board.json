@@ -1,0 +1,8 @@
+{
+  "nome": "Visant Board",
+  "url": "https://visant.co/api/mcp",
+  "tokenEnv": "BOARD_MCP_TOKEN",
+  "ajuda": "Visant Board → MCP token.",
+  "testado": true,
+  "sync": "scripts/sync-board.mjs"
+}

@@ -1,0 +1,16 @@
+{
+  "nome": "CSV file",
+  "arquivo": "<caminho/para/tarefas.csv>",
+  "testado": true,
+  "tarefas": {
+    "campos": {
+      "id": "id",
+      "titulo": "title",
+      "estado": "status",
+      "resp": "owner",
+      "prazo": "due",
+      "url": "url",
+      "cliente": "client"
+    }
+  }
+}

@@ -1,0 +1,1438 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Visant Atlas</title>
+<link rel="preconnect" href="https://esm.sh" crossorigin />
+<link rel="preconnect" href="https://unpkg.com" crossorigin />
+<link rel="modulepreload" href="https://esm.sh/force-graph@1.49.6/es2022/force-graph.bundle.mjs" />
+<link rel="modulepreload" href="https://esm.sh/d3-force@3.0.1/es2022/d3-force.bundle.mjs" />
+<script>
+  // Boot: os dados saem já, em paralelo com o download do motor do grafo (o módulo lá embaixo só roda depois dele).
+  (() => {
+    const q = new URLSearchParams(location.search), s = q.get("mapa") || "agencia";
+    const j = (u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${u}: ${r.status}`))));
+    // idioma: ?lang= → localStorage atlas.lang → navegador (pt* = pt-BR) → en
+    const norm = (l) => (/^pt/i.test(l || "") ? "pt-BR" : /^en/i.test(l || "") ? "en" : null);
+    let guardado = null; try { guardado = localStorage.getItem("atlas.lang"); } catch {}
+    const lang = norm(q.get("lang")) || norm(guardado) || (/^pt/i.test(navigator.language || "") ? "pt-BR" : "en");
+    if (norm(q.get("lang"))) try { localStorage.setItem("atlas.lang", lang); } catch {}
+    document.documentElement.lang = lang;
+    const mapa = j(`/api/mapa/${s}`);
+    window.__boot = { mapa, indice: j("/api/indice"), ag: s === "agencia" ? mapa : j("/api/mapa/agencia"), i18n: j(`/ui/i18n/${lang}.json`) };
+    for (const p of Object.values(window.__boot)) p.catch(() => {}); // quem espera trata o erro
+  })();
+</script>
+<style>
+  :root {
+    --bg: #0d0d0e; --panel: #151517; --panel2: #1d1d20; --panel3: #26262a; --line: #2a2a2e; --text: #ededed; --muted: #8b8b92; --dim: #5c5c63;
+    --gosto: #e8ff3a; --fonte: #6ad1ff; --aberta: #ffb020; --atraso: #ff5c5c; --elemento: #d9d4cc; --ref: #c4a7ff; --licao: #ffffff;
+    --veu: color-mix(in srgb, #000 62%, transparent); --vidro: color-mix(in srgb, var(--panel) 86%, transparent);
+    --r: 12px;
+    /* motion: uma fonte só (visant-motion) */
+    --ease-out: cubic-bezier(.23,1,.32,1); --ease-drawer: cubic-bezier(.32,.72,0,1);
+    --dur-press: .12s; --dur-fast: .16s; --dur-base: .2s; --dur-slow: .3s;
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .001ms !important; animation-duration: .001ms !important; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  #grafo { position: fixed; inset: 0; }
+
+  /* docks flutuantes: o mapa ocupa tudo, os controles boiam por cima */
+  .dock { background: var(--vidro); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: var(--r); }
+  header { position: fixed; top: 14px; left: 14px; right: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; pointer-events: none; z-index: 4; }
+  header > * { pointer-events: auto; }
+  .marca { padding: 6px 12px 6px 8px; display: flex; align-items: center; gap: 10px; }
+  .marca canvas { width: 30px; height: 30px; }
+  .marca small { display: block; color: var(--muted); font-size: 11px; line-height: 1; }
+  .seg { display: flex; padding: 3px; gap: 2px; }
+  .seg button { background: none; border: 0; color: var(--muted); padding: 6px 11px; border-radius: 8px; font-size: 13px; display: flex; gap: 6px; align-items: center; }
+  .seg button img { width: 15px; height: 15px; opacity: .7; }
+  .seg button[aria-pressed="true"] { background: var(--panel3); color: var(--text); }
+  .seg button[aria-pressed="true"] img { opacity: 1; }
+  .busca { display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 40px; }
+  .busca img { width: 15px; opacity: .6; }
+  .busca input { background: none; border: 0; outline: 0; width: 150px; font-size: 13px; }
+  .lente[hidden] { display: none; }
+  .lente { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; height: 40px; font-size: 13px; color: var(--muted); }
+  .sel { position: relative; }
+  header:has(.sel.aberto) { z-index: 30; }
+  .sel > button { display: flex; align-items: center; gap: 8px; background: var(--panel3); border: 0; border-radius: 8px; padding: 4px 8px 4px 5px; font-size: 13px; font-weight: 600; max-width: 240px; transition: background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out); }
+  .sel > button:hover, .sel.aberto > button { background: color-mix(in srgb, var(--panel3) 70%, var(--text) 8%); }
+  .sel > button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sel > button canvas, .sel li canvas { width: 22px; height: 22px; flex: none; }
+  .sel .chev { width: 14px; opacity: .6; transition: transform var(--dur-fast) var(--ease-out); }
+  .sel.aberto .chev { transform: rotate(180deg); }
+  .sel .lista { position: absolute; top: calc(100% + 6px); left: 0; min-width: 260px; max-height: min(420px, 70vh); overflow: auto; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 18px 48px rgba(0,0,0,.5); z-index: 20;
+    opacity: 0; transform: scale(.97) translateY(-4px); transform-origin: top left; visibility: hidden; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), visibility 0s var(--dur-fast); }
+  .sel.fim .lista { left: auto; right: 0; transform-origin: top right; }
+  .sel.aberto .lista { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+  .sel .lista input { width: 100%; background: var(--panel2); border: 0; border-radius: 7px; padding: 7px 9px; margin-bottom: 4px; font-size: 13px; outline: none; }
+  .sel .lista h6 { margin: 8px 8px 3px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  .sel ul { list-style: none; margin: 0; padding: 0; }
+  .sel li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 7px; cursor: pointer; font-size: 13.5px; }
+  .sel li[data-ativo="1"] { background: var(--panel3); }
+  .sel li .q { margin-left: auto; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .sel li[aria-selected="true"] { font-weight: 600; }
+  .sel li[aria-selected="true"] .q::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-radius: 50%; background: var(--text); vertical-align: middle; }
+  .sel .nada { padding: 10px 8px; color: var(--muted); font-size: 13px; }
+  .marca .sel > button { background: transparent; padding: 0; font-size: 16px; margin-left: -3px; }
+  .marca .sel > button:hover, .marca .sel.aberto > button { background: transparent; color: var(--text); }
+  .direita { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .btn { background: var(--text); color: var(--bg); border: 0; border-radius: 9px; padding: 0 14px; height: 40px; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
+  .btn img { width: 15px; }
+  .btn.sec { background: var(--vidro); backdrop-filter: blur(12px); color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  .n.atraso { background: var(--atraso); color: #fff; }
+  .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 9px; background: var(--aberta); color: #000; font-size: 11px; font-weight: 700; padding: 0 5px; }
+  .sync { font-size: 12px; color: var(--muted); padding: 0 12px; height: 40px; display: flex; align-items: center; gap: 6px; }
+  .sync i { width: 7px; height: 7px; border-radius: 50%; background: #5fd38d; }
+
+  /* legenda viva = filtro: o desenho é o mesmo do mapa */
+  .legenda { position: fixed; left: 14px; top: 68px; bottom: 14px; z-index: 4; width: 256px; display: flex; flex-direction: column; }
+  .legenda.fechada { bottom: auto; }
+  .legenda .abas { display: flex; gap: 2px; background: var(--panel2); border-radius: 8px; padding: 2px; }
+  .legenda .abas button { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 4px 10px; border-radius: 6px; }
+  .legenda .abas button[aria-pressed="true"] { background: var(--panel3); color: var(--text); }
+  /* idioma: mesmo segmentado das abas, discreto, colado no "ocultar" */
+  .legenda .cab .idioma { margin-left: auto; margin-right: 6px; }
+  .legenda .cab .idioma button { margin: 0; padding: 4px 7px; font-size: 11px; font-weight: 600; letter-spacing: .04em; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out); }
+  .legenda .cab .idioma button:hover { color: var(--text); }
+  .legenda .cab .idioma + button { margin-left: 0; }
+  .marcaItem { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: 9px; padding: 6px 8px; text-align: left; font-size: 13px; }
+  .marcaItem:hover { background: var(--panel2); }
+  .marcaItem[aria-current="true"] { background: var(--panel3); }
+  .marcaItem canvas { width: 32px; height: 32px; flex: none; }
+  .marcaItem span { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .marcaItem small { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 11px; color: var(--muted); font-weight: 400; margin-top: 1px; }
+  .marcaItem small .atr { color: var(--atraso); }
+  .marcaItem small .ab { color: var(--aberta); }
+  .legenda .cab { display: flex; align-items: center; padding: 8px 8px 6px; font-size: 12px; color: var(--muted); }
+  .legenda .cab button { margin-left: auto; background: none; border: 0; color: var(--muted); font-size: 12px; }
+  .legenda .grupos { overflow: auto; padding: 0 6px 8px; }
+  .legenda h4 { margin: 8px 6px 4px; font-size: 11px; font-weight: 600; color: var(--dim); }
+  .item { display: flex; align-items: center; gap: 9px; width: 100%; background: none; border: 0; border-radius: 8px; padding: 4px 6px; text-align: left; font-size: 13px; }
+  .item:hover { background: var(--panel2); }
+  .item canvas { width: 26px; height: 26px; flex: none; }
+  .item span { flex: 1; min-width: 0; }
+  .item span small { display: block; color: var(--muted); font-size: 11px; line-height: 1.25; }
+  .item b { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .item[aria-pressed="false"] { opacity: .38; }
+  .item.estado.so { background: var(--panel3); }
+  .legenda.fechada .grupos { display: none; }
+
+  /* filtro rápido: tipos no pé do mapa */
+  .rapido { position: fixed; bottom: 14px; left: calc(50% + 128px); transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 2px; padding: 4px; max-width: calc(100vw - 300px); overflow-x: auto; }
+  .rapido[hidden] { display: none; }
+  .tg { display: flex; align-items: center; gap: 6px; padding: 5px 9px 5px 6px; border-radius: 8px; background: none; border: 0; color: var(--text); font-size: 12px; white-space: nowrap; }
+  .tg:hover { background: var(--panel2); }
+  .tg canvas { width: 22px; height: 22px; flex: none; }
+  .tg b { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tg kbd { font: 10px ui-monospace, monospace; color: var(--dim); }
+  .tg[aria-pressed="false"] { opacity: .35; }
+  .tg[aria-pressed="false"] span { text-decoration: line-through; }
+  .rapido .sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--line); }
+  .tg.tudo { color: var(--muted); padding-left: 9px; }
+
+  /* prévia no hover */
+  .previa { position: fixed; z-index: 6; pointer-events: none; width: 270px; padding: 10px; display: none; gap: 10px; }
+  .previa.on { display: flex; }
+  .previa .vis { width: 56px; height: 56px; flex: none; border-radius: 8px; background: var(--panel3); display: grid; place-items: center; overflow: hidden; }
+  .previa .vis img { width: 100%; height: 100%; object-fit: cover; }
+  .previa .vis img.logo { object-fit: contain; padding: 8px; }
+  .previa .vis canvas { width: 40px; height: 40px; }
+  .previa .tx { min-width: 0; }
+  .previa .tp { font-size: 11px; color: var(--muted); }
+  .previa .tt { font-weight: 600; line-height: 1.25; }
+  .previa .ln { font-size: 12px; color: var(--muted); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* painel lateral: fechado = fora da tela E invisível */
+  aside { position: fixed; top: 68px; right: 14px; bottom: 14px; width: 388px; display: flex; flex-direction: column; z-index: 5; transform: translateX(calc(100% + 24px)); visibility: hidden; transition: transform var(--dur-slow) var(--ease-drawer), visibility 0s var(--dur-slow); }
+  aside.aberto { transform: none; visibility: visible; transition: transform var(--dur-slow) var(--ease-drawer); }
+  aside .topo { display: flex; align-items: center; gap: 8px; padding: 14px 16px 0; }
+  aside .topo canvas { width: 22px; height: 22px; }
+  aside .topo .tipo { font-size: 12px; color: var(--muted); }
+  aside .fechar { margin-left: auto; background: none; border: 0; color: var(--muted); font-size: 22px; line-height: 1; }
+  aside .corpo { overflow: auto; padding: 6px 16px 16px; scroll-behavior: smooth; }
+  /* trilho de seções: ícones colados na borda esquerda do painel, marcam onde a leitura está */
+  aside .trilho { display: none; }
+  aside.com-trilho .trilho { display: flex; position: absolute; left: 0; top: 46px; bottom: 0; width: 46px; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border-right: 1px solid var(--line); }
+  aside.com-trilho .corpo { margin-left: 46px; }
+  aside .corpo > [data-rail] + [data-rail] { margin-top: 18px; }
+  .trilho button { position: relative; width: 34px; height: 34px; border: 0; border-radius: 9px; background: none; display: grid; place-items: center; opacity: .5; transition: opacity var(--dur-fast) ease, background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out); }
+  .trilho button:hover { opacity: .85; background: var(--panel2); }
+  .trilho button[aria-current="true"] { opacity: 1; background: var(--panel3); }
+  .trilho button img { width: 16px; }
+  .trilho button b { position: absolute; top: 2px; right: 1px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--panel3); color: var(--muted); font-size: 9.5px; font-weight: 600; line-height: 14px; font-variant-numeric: tabular-nums; }
+  .trilho button[aria-current="true"] b { background: var(--text); color: var(--bg); }
+  .trilho .marcador { position: absolute; left: 0; top: 6px; width: 2px; height: 34px; border-radius: 0 2px 2px 0; background: var(--text); transition: transform var(--dur-base) var(--ease-out); }
+  .trilho button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+  /* ligações: um controle segmentado filtra por tipo */
+  .segL { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 8px; }
+  .segL button { border: 0; background: var(--panel2); color: var(--muted); border-radius: 999px; padding: 3px 10px; font-size: 12px; transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out); }
+  .segL button b { font-weight: 500; color: var(--dim); margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .segL button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+  .segL button[aria-pressed="true"] b { color: var(--bg); opacity: .6; }
+  aside h2 { font-size: 20px; line-height: 1.25; margin: 4px 0 12px; font-weight: 600; }
+  aside .img { width: 100%; border-radius: 9px; background: #000; margin-bottom: 12px; display: block; }
+  aside .img.logo { object-fit: contain; padding: 28px; max-height: 180px; background: var(--panel2); }
+  .campo { margin: 0 0 12px; }
+  .campo dt { font-size: 12px; color: var(--muted); margin-bottom: 1px; }
+  .campo dd { margin: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .chip { font-size: 12px; background: var(--panel3); border-radius: 999px; padding: 3px 10px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .chip canvas { width: 16px; height: 16px; margin-left: -5px; }
+  .chip.forte { color: var(--text); }
+  .chip.aberta, .chip.revisar { color: #000; background: var(--aberta); }
+  .chip.atrasada { color: #fff; background: var(--atraso); }
+  .swatches { display: flex; gap: 4px; margin-bottom: 12px; }
+  .swatches span { flex: 1; height: 36px; border-radius: 6px; }
+  .fonte { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); word-break: break-word; }
+  .mini { flex: none; background: var(--panel3); border: 0; color: var(--text); border-radius: 7px; padding: 4px 9px; font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+  .mini img { width: 13px; }
+  .ligacoes { margin-top: 16px; }
+  /* ficha do cliente (board): seções relacionais, chips categorizáveis, links */
+  .ficha { display: flex; flex-direction: column; gap: 14px; margin-bottom: 4px; }
+  .ficha .chips { margin: 0; }
+  .ficha .chip[data-tipo] { cursor: pointer; }
+  .ficha .chip[data-tipo]:hover, .chip[data-ir]:hover { color: var(--text); background: var(--line); }
+  .ficha .chip.ganho { color: #000; background: var(--text); }
+  .ficha .chip.perdido { text-decoration: line-through; }
+  .ficha .chip.ativo { color: #000; background: var(--aberta); }
+  .ficha .chip.cat { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+  .sec h3 { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+  .sec h3 b { font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .reg { background: var(--panel2); border-radius: 10px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .reg + .reg { margin-top: 6px; }
+  .reg .tt { font-size: 13px; font-weight: 550; line-height: 1.3; display: flex; gap: 8px; align-items: flex-start; }
+  .reg .tt a { margin-left: auto; flex: none; color: var(--muted); }
+  .reg .tt a img { width: 13px; }
+  .reg .chips { gap: 4px; }
+  .reg .chip { font-size: 11px; padding: 2px 8px; }
+  .reg .prox { font-size: 12px; color: var(--muted); }
+  .reg[data-ir] { cursor: pointer; } .reg[data-ir]:hover { background: var(--panel3); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 12px; margin: 0; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; word-break: break-word; }
+  .links { display: flex; flex-wrap: wrap; gap: 6px; }
+  .links .mini { max-width: 100%; } .links .mini span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ligacoes h4 { font-size: 11px; color: var(--dim); text-transform: lowercase; margin: 10px 0 2px; font-weight: 500; }
+  .ligacoes h3, .bloco h3 { font-size: 12px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+  .lig { display: flex; gap: 9px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 4px 6px; margin: 0 -6px; border-radius: 8px; font-size: 13px; }
+  .lig:hover { background: var(--panel2); }
+  .lig canvas { width: 24px; height: 24px; flex: none; }
+  .lig[hidden] { display: none; }
+  .lig span { flex: 1; min-width: 0; }
+  .lig em { display: block; color: var(--muted); font-style: normal; font-size: 11px; }
+  .bloco { margin-top: 16px; padding: 12px; border-radius: 10px; background: var(--panel2); display: flex; flex-direction: column; gap: 8px; }
+  .bloco .linha { display: flex; gap: 8px; }
+  .bloco .btn { height: 34px; }
+  .bloco .btn.sec { backdrop-filter: none; background: var(--panel3); border: 0; }
+  textarea, input.txt, select.txt { width: 100%; background: var(--panel3); border: 0; border-radius: 8px; padding: 8px 10px; font-size: 13px; resize: vertical; }
+
+  /* quadro: organizar e operar */
+  #quadro { position: fixed; inset: 0; padding: 76px 14px 14px 286px; display: none; gap: 12px; overflow-x: auto; z-index: 3; background: var(--bg); }
+  #quadro.on { display: flex; }
+  body.com-painel #quadro { padding-right: 416px; }
+  .sync { cursor: pointer; } .sync:hover { color: var(--text); } .sync img { width: 13px; opacity: .7; } .sync.girando img { animation: gira 1s linear infinite; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+  .marcar { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); } .marcar input { accent-color: var(--text); }
+  .col { flex: 0 0 276px; display: flex; flex-direction: column; min-height: 0; }
+  .col .ct { display: flex; align-items: center; gap: 8px; padding: 4px 4px 10px; font-weight: 600; font-size: 13px; }
+  .col .ct canvas { width: 20px; height: 20px; }
+  .col .ct b { margin-left: auto; color: var(--muted); font-weight: 500; }
+  .col .cards { overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 20px; }
+  .card { flex: none; background: var(--panel); border: 0; border-radius: 10px; padding: 0; text-align: left; overflow: hidden; display: block; width: 100%; transition: background .12s, transform var(--dur-press) var(--ease-out); }
+  .card:hover { background: var(--panel2); }
+  .card .th { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
+  .card .cb { padding: 10px 12px 12px; display: flex; gap: 10px; }
+  .card .cb > canvas { width: 26px; height: 26px; flex: none; margin-top: 1px; }
+  .card .tt { font-weight: 600; font-size: 13px; line-height: 1.3; }
+  .card .ln { font-size: 12px; color: var(--muted); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .card .chips { margin: 8px 0 0; gap: 4px; }
+  .card .chip { font-size: 11px; padding: 2px 8px; }
+
+  /* demandas: lista por marca */
+  #quadro.lista { display: none; }
+  #quadro.lista.on { display: block; overflow-y: auto; }
+  .dem { max-width: 980px; }
+  .dem .filtros { display: flex; gap: 6px; margin: 4px 0 18px; flex-wrap: wrap; }
+  .fchip { background: var(--panel2); border: 0; border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+  .fchip b { font-weight: 500; opacity: .7; }
+  .fchip[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+  .grupo { margin-bottom: 22px; }
+  .grupo h3 { display: flex; align-items: center; gap: 10px; font-size: 15px; margin: 0 0 8px; }
+  .grupo h3 canvas { width: 30px; height: 30px; }
+  .grupo h3 b { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .grupo h3 a { margin-left: auto; }
+  .linhaD { display: grid; grid-template-columns: 28px 1fr auto auto 150px 28px; gap: 12px; align-items: center; width: 100%; background: var(--panel); border: 0; border-radius: 10px; padding: 10px 12px; text-align: left; margin-bottom: 6px; }
+  .linhaD:hover { background: var(--panel2); }
+  .linhaD > canvas { width: 26px; height: 26px; }
+  .linhaD .tt { font-weight: 600; font-size: 13px; line-height: 1.3; }
+  .linhaD .sub { font-size: 12px; color: var(--muted); }
+  .linhaD .chip { margin: 0; white-space: nowrap; }
+  .chip i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .av { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .av canvas { width: 22px; height: 22px; flex: none; }
+  .linhaD a { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; }
+  .linhaD a:hover { background: var(--panel3); }
+  .linhaD a img { width: 15px; }
+  .vazio { color: var(--muted); padding: 30px 0; }
+
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; width: min(720px, 94vw); max-height: 88vh; padding: 0; }
+  dialog::backdrop { background: var(--veu); }
+  dialog .cab { display: flex; align-items: center; gap: 6px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  dialog .cab h2 { margin: 0 auto 0 0; font-size: 16px; }
+  dialog .aba { background: none; border: 0; color: var(--muted); padding: 6px 10px; border-radius: 7px; }
+  dialog .aba[aria-current] { background: var(--panel3); color: var(--text); }
+  dialog .miolo { padding: 16px 18px; overflow: auto; max-height: calc(88vh - 60px); display: flex; flex-direction: column; gap: 10px; }
+  .prop { background: var(--panel2); border-radius: 10px; padding: 12px; display: grid; gap: 4px; }
+  .prop .t { font-weight: 600; }
+  .prop .q { color: var(--muted); font-size: 13px; }
+  .prop .linha { display: flex; gap: 8px; margin-top: 6px; }
+  .prop .btn { height: 34px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .dica { color: var(--muted); font-size: 12px; margin: 0; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); border-radius: 9px; padding: 8px 14px; font-size: 13px; font-weight: 600; opacity: 0; transition: opacity .2s; z-index: 9; pointer-events: none; }
+  .toast.on { opacity: 1; }
+
+  /* ---------- espera e entrada (visant-motion): só transform/opacity, ease-out, UI ≤300ms ---------- */
+  /* o carregamento conta uma história: docks no lugar (≤200ms), depois o grafo entra sem pulo */
+  #grafo { opacity: 0; transform: scale(.95); transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out); }
+  body.vivo #grafo { opacity: 1; transform: none; }
+  header > *, .legenda, .rapido { transition: opacity var(--dur-base) var(--ease-out), translate var(--dur-base) var(--ease-out); }
+  body:not(.pronto) header > *, body:not(.pronto) .legenda, body:not(.pronto) .rapido { opacity: 0; translate: 0 -4px; }
+  /* esqueleto: só onde o conteúdo demora; aparece depois de 300ms, fica ao menos 500ms */
+  .esq { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; }
+  .esq i { position: relative; overflow: hidden; display: block; height: 40px; border-radius: 9px; background: var(--panel2); }
+  .esq i:nth-child(3n+2) { width: 86%; } .esq i:nth-child(3n) { width: 72%; }
+  .esq i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 6%, transparent), transparent); transform: translateX(-100%); animation: brilho 1.4s linear infinite; }
+  #quadro .esq { max-width: 980px; } #quadro .esq i { height: 48px; }
+  @keyframes brilho { to { transform: translateX(100%); } }
+  .surge { animation: surge var(--dur-base) var(--ease-out); }
+  @keyframes surge { from { opacity: 0; } }
+  .falha { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 8; padding: 14px 16px; display: flex; gap: 12px; align-items: center; font-size: 13px; }
+  .lat-erro { margin: 8px; color: var(--muted); font-size: 13px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  /* miniaturas em HTML: crossfade ao chegar, sem pulo (a caixa já tem a proporção) */
+  img.fade { opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
+  img.fade.ok { opacity: 1; }
+  /* toque: o botão cede um pouco no clique */
+  :where(button, .mini, .sel li) { transition: transform var(--dur-press) var(--ease-out); }
+  :where(button, .mini):active:not(:disabled) { transform: scale(.97); }
+  :where(.card, .linhaD, .marcaItem, .lig, .sel li):active { transform: scale(.99); }
+  /* contador que mudou rola curto, uma vez */
+  .rola { display: inline-block; animation: rola var(--dur-fast) var(--ease-out); }
+  .n.rola { display: inline-grid; }
+  @keyframes rola { from { opacity: 0; transform: translateY(40%); } }
+  @media (prefers-reduced-motion: reduce) { /* sem movimento: fica só a opacidade */
+    #grafo { transform: none !important; transition: opacity var(--dur-base) linear !important; }
+    header > *, .legenda, .rapido { translate: none !important; transition: opacity var(--dur-base) linear !important; }
+    img.fade, .surge { transition: opacity var(--dur-base) linear !important; animation-duration: var(--dur-base) !important; }
+    .esq i::after, .rola { animation: none !important; }
+    :where(button, .mini, .card, .linhaD, .marcaItem, .lig, .sel li):active { transform: none !important; }
+  }
+
+  @media (max-width: 820px) {
+    header { gap: 6px; }
+    .busca input { width: 80px; }
+    .seg button span, .btn .rot { display: none; }
+    .marca .sel > button { max-width: 150px; }
+    .legenda { width: auto; right: 14px; top: auto; max-height: 62vh; }
+    .legenda.fechada { bottom: 14px; }
+    .sync { display: none; }
+    .rapido { left: 8px; right: 8px; transform: none; max-width: none; bottom: 64px; }
+    .tg span, .tg kbd { display: none; }
+    .linhaD { grid-template-columns: 26px 1fr auto; } .linhaD .av, .linhaD a, .linhaD .chip.est { display: none; }
+    .legenda:not(.aberta-mobile) .grupos { display: none; }
+    aside { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 62vh; transform: translateY(calc(100% + 20px)); }
+    #quadro { padding: 160px 10px 70px; }
+  }
+</style>
+</head>
+<body>
+<div id="grafo"></div>
+<div id="quadro"></div>
+<header>
+  <div class="dock marca"><canvas id="marcaGlifo" width="60" height="60"></canvas><div><small>Visant Atlas</small><div class="sel" id="trocaMapa"></div></div></div>
+  <div class="dock seg" id="visoes"></div>
+  <label class="dock busca"><img data-icon="search" alt="" /><input id="busca" data-i18n-placeholder="search.placeholder" /></label>
+  <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div></div>
+  <div class="direita" id="direita"></div>
+</header>
+<section class="dock legenda" id="legenda"><div class="cab"><div class="abas" id="abasLat"><button data-a="marcas" data-i18n="side.brands"></button><button data-a="legenda" data-i18n="side.legend"></button></div><div class="abas idioma" id="idioma" role="group" data-i18n-aria="lang.aria"><button data-l="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></div><button id="legToggle" data-i18n="side.hide"></button></div><div class="grupos" id="legGrupos"></div></section>
+<div class="dock rapido" id="rapido" role="toolbar" data-i18n-aria="quick.aria"></div>
+<div class="dock previa" id="previa"></div>
+<aside class="dock" id="painel"><div class="topo"><canvas id="pGlifo" width="44" height="44"></canvas><span class="tipo" id="pTipo"></span><button class="fechar" id="pFechar" data-i18n-aria="common.close">×</button></div><nav class="trilho" id="pTrilho" data-i18n-aria="panel.sections"></nav><div class="corpo" id="pCorpo"></div></aside>
+<dialog id="dlg"></dialog>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+// Um arquivo por lib (build autocontido do esm.sh, imutável) em vez de ~80 módulos em cascata.
+// Mesmas versões que "force-graph@1.49" e "d3-force@3" resolviam. Não usar "?bundle": o stub dele quebra no navegador (145 × 404).
+import ForceGraph from "https://esm.sh/force-graph@1.49.6/es2022/force-graph.bundle.mjs";
+import { forceCollide, forceRadial } from "https://esm.sh/d3-force@3.0.1/es2022/d3-force.bundle.mjs";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s = "") => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+// ---------- i18n: o JSON do idioma saiu no <head> junto com os dados; só o texto da interface passa por t() ----------
+const LANG = document.documentElement.lang || "pt-BR";
+const MSG = await window.__boot.i18n.catch(() => ({}));
+/** t("chave", { var }) com {var} e plural simples: se vars.n existir e houver chave_one/_other, usa ela. */
+function t(key, vars) {
+  if (vars && typeof vars.n === "number") { const k = `${key}_${vars.n === 1 ? "one" : "other"}`; if (k in MSG) key = k; }
+  const s = MSG[key] ?? key;
+  return vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)) : s;
+}
+/** Rótulo de um valor de enum vindo dos dados (status, tipo de ligação…); sem tradução, mostra o valor cru. */
+const rot = (ns, v) => MSG[`${ns}.${v}`] ?? v;
+document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
+for (const [d, attr] of [["i18nTitle", "title"], ["i18nPlaceholder", "placeholder"], ["i18nAria", "aria-label"]])
+  document.querySelectorAll(`[data-${d.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}]`).forEach((el) => el.setAttribute(attr, t(el.dataset[d])));
+$("idioma").querySelectorAll("button").forEach((b) => {
+  b.setAttribute("aria-pressed", String(b.dataset.l === LANG));
+  b.onclick = () => { if (b.dataset.l === LANG) return; try { localStorage.setItem("atlas.lang", b.dataset.l); } catch {} const u = new URLSearchParams(location.search); u.set("lang", b.dataset.l); location.search = u; };
+});
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const COR = Object.fromEntries(["gosto", "fonte", "aberta", "atraso", "elemento", "ref", "text", "muted", "dim", "bg", "panel", "panel2", "panel3", "licao"].map((k) => [k, css(`--${k}`)]));
+const params = new URLSearchParams(location.search);
+const slug = params.get("mapa") || "agencia";
+const REVISAR_DIAS = 180;
+const hoje = new Date().toISOString().slice(0, 10);
+const dias = (d) => (Date.now() - new Date(d).getTime()) / 864e5;
+const fmtData = (d) => (d ? new Date(d + (d.length === 10 ? "T12:00" : "")).toLocaleDateString(LANG) : "");
+const toast = (t) => { $("toast").textContent = t; $("toast").classList.add("on"); setTimeout(() => $("toast").classList.remove("on"), 1800); };
+
+// ---------- ícones Phosphor (regular no HTML, bold no canvas), recoloridos e guardados como imagem ----------
+// O código fala os nomes antigos; PH traduz. Software e integração usam o logo de verdade (Simple Icons / logo da casa).
+const PHOSPHOR = "https://unpkg.com/@phosphor-icons/core@2.1.1/assets/";
+const PH = { banknote: "money", bookmark: "bookmark-simple", bot: "robot", brush: "paint-brush", "calendar-clock": "calendar-dots", "chevron-down": "caret-down",
+  clapperboard: "film-slate", film: "film-strip", "external-link": "arrow-square-out", "file-check": "seal-check", "file-pen-line": "note-pencil", gem: "diamond", "grid-3x3": "grid-nine",
+  "heart-handshake": "hand-heart", map: "map-trifold", "message-square-plus": "chat-text", "message-square-quote": "quotes", orbit: "graph", "pen-line": "pencil-line",
+  "pen-tool": "pen-nib", "refresh-cw": "arrows-clockwise", search: "magnifying-glass", server: "hard-drives", sparkles: "sparkle", "square-kanban": "kanban",
+  "text-cursor-input": "cursor-text", trees: "tree", type: "text-t", video: "video-camera", pointer: "cursor" };
+const LOGO_SOFT = { figma: "https://cdn.simpleicons.org/figma", linear: "https://cdn.simpleicons.org/linear", drive: "https://cdn.simpleicons.org/googledrive", board: "/midia/_logos/visant.png" };
+const svgTxt = {}, icones = {};
+let redesenhar = () => {}, acordar = () => {};
+function icone(nome, cor = "#ededed", peso = "regular") {
+  const k = nome + cor + peso;
+  if (icones[k]) return icones[k];
+  const im = new Image(); icones[k] = im;
+  if (LOGO_SOFT[nome]) { im.onload = () => redesenhar(); im.src = LOGO_SOFT[nome]; return im; }
+  const ph = PH[nome] || nome, url = `${PHOSPHOR}${peso}/${ph}${peso === "regular" ? "" : "-" + peso}.svg`;
+  (svgTxt[url] ||= fetch(url).then((r) => (r.ok ? r.text() : null)).catch(() => null)).then((t) => {
+    if (!t) return;
+    im.onload = () => redesenhar();
+    im.src = "data:image/svg+xml;utf8," + encodeURIComponent(t.replace(/currentColor/g, cor));
+  });
+  return im;
+}
+function iconesEm(raiz, cor = "#ededed") {
+  raiz.querySelectorAll("img[data-icon]").forEach((el) => { const im = icone(el.dataset.icon, el.dataset.cor || cor); const set = () => (el.src = im.src); im.src ? set() : im.addEventListener("load", set); });
+}
+iconesEm(document);
+// <img class="fade"> aparece em crossfade quando chega (ou falha: aí mostra o que o navegador mostrar)
+for (const ev of ["load", "error"]) document.addEventListener(ev, (e) => e.target.classList?.contains("fade") && e.target.classList.add("ok"), true);
+
+/** Ícone pelo assunto: o desenho diz do que a decisão trata. */
+function iconeDe(n) {
+  if (n.icone) return n.icone;
+  const t = `${n.titulo} ${n.oque || ""}`.toLowerCase();
+  if (n.tipo === "projeto") return n.job ? "briefcase" : "folder-open";
+  if (n.tipo === "tarefa") return "ticket";
+  if (n.tipo === "licao") return "lightbulb";
+  if (n.tipo === "referencia") return /filme|cinema|diretor/.test(t) ? "clapperboard" : /pint|artista|arte/.test(t) ? "brush" : "bookmark";
+  if (n.tipo === "decisao" && n.classe === "fonte") {
+    if (/preço|preco|r\$|valor|custo/.test(t)) return "banknote";
+    if (/prazo|data|antes da|até/.test(t)) return "calendar-clock";
+    if (/lona|m²|medida|metragem|depósito|deposito|mobili|refletor/.test(t)) return "ruler";
+    if (/inpi|domínio|dominio|registro|signa|pepi|marca viva/.test(t)) return "stamp";
+    if (/deploy|repo|mcp|migration|bucket|auth|api|token|vercel|coolify/.test(t)) return "server";
+    if (/fórmula|formula|planilha|tabela/.test(t)) return "table";
+    return "file-check";
+  }
+  if (/cor|paleta|rosa|laranja|verde|marrom|ciano|chumbo|dourado|bege|neon|madeira escura/.test(t)) return "palette";
+  if (/tipogr|fonte |sans|manrope|letra|funnel/.test(t)) return "type";
+  if (/logo|símbolo|simbolo/.test(t)) return "pen-tool";
+  if (/nome|naming|rodada|grifad|sufix|grafia|raiz "|finalist|candara|inglês|ingles|portugu/.test(t)) return "text-cursor-input";
+  if (/foto|imagem|estande vazio|palco|pintura/.test(t)) return "image";
+  if (/voz|discurso|linguagem|tom|frio|corporativ|manifesto/.test(t)) return "message-square-quote";
+  if (/portf|segmento|perfil|agro|arquitet|públic|public|casais/.test(t)) return "users";
+  if (/vídeo|video|motion/.test(t)) return "video";
+  if (/site|web|home|hero|webgl|carrossel/.test(t)) return "globe";
+  if (/estampa|tapeçaria|tapecaria|pattern|marchetaria|textura/.test(t)) return "grid-3x3";
+  if (/madeira|mdf|lâmina|lamina|matéria|materia|material/.test(t)) return "trees";
+  if (/agente|ia |ia$|cérebro|cerebro/.test(t)) return "bot";
+  if (/livro|e-book|ebook|curso|mentoria/.test(t)) return "book-open";
+  if (/luxo|ostenta|alta-costura/.test(t)) return "gem";
+  if (/cuidado|acolh|essência|essencia/.test(t)) return "heart-handshake";
+  return n.tipo === "decisao" ? "check" : "sparkles";
+}
+
+// ---------- tipos e estados: a legenda e o mapa usam o MESMO desenho ----------
+const TIPOS = [
+  { id: "marca", teste: (n) => n.tipo === "marca" },
+  { id: "projeto", teste: (n) => n.tipo === "projeto" },
+  { id: "elemento", teste: (n) => n.tipo === "elemento" },
+  { id: "gosto", teste: (n) => n.tipo === "decisao" && n.classe !== "fonte" },
+  { id: "fonte", teste: (n) => n.tipo === "decisao" && n.classe === "fonte" },
+  { id: "peca", teste: (n) => n.tipo === "peca" },
+  { id: "referencia", teste: (n) => n.tipo === "referencia" },
+  { id: "tarefa", teste: (n) => n.tipo === "tarefa" },
+  { id: "pessoa", teste: (n) => n.tipo === "pessoa" },
+  { id: "licao", teste: (n) => n.tipo === "licao" },
+].map((tp) => ({ ...tp, nome: t(`type.${tp.id}.name`), sub: t(`type.${tp.id}.sub`), curto: t(`type.${tp.id}.short`) }));
+const precisaRevisar = (n) => n.tipo === "decisao" && n.status === "vigente" && dias(n.revisadaEm || n.quando) > REVISAR_DIAS;
+const ESTADOS = [
+  { id: "restricao", teste: (n) => n.tipo === "decisao" && n.forca === "restricao" && n.status === "vigente", exemplo: { tipo: "decisao", classe: "gosto", forca: "restricao", status: "vigente", titulo: "x" } },
+  { id: "preferencia", teste: (n) => n.tipo === "decisao" && n.forca !== "restricao" && n.status === "vigente", exemplo: { tipo: "decisao", classe: "gosto", forca: "preferencia", status: "vigente", titulo: "x" } },
+  { id: "aberta", teste: (n) => n.status === "aberta", exemplo: { tipo: "decisao", classe: "gosto", status: "aberta", titulo: "x" } },
+  { id: "revisar", teste: precisaRevisar, exemplo: { tipo: "decisao", classe: "gosto", forca: "preferencia", status: "vigente", quando: "2000-01-01", titulo: "x" } },
+  { id: "substituida", teste: (n) => n.status === "substituida", exemplo: { tipo: "decisao", classe: "gosto", status: "substituida", titulo: "x" } },
+  { id: "atrasada", teste: (n) => n.tipo === "tarefa" && n.atrasada, exemplo: { tipo: "tarefa", id: "VSN", titulo: "x", estado: "Em progresso", atrasada: true } },
+  { id: "proposta", teste: (n) => n.tipo === "licao" && n.status === "proposta", exemplo: { tipo: "licao", status: "proposta", titulo: "x" } },
+].map((e) => ({ ...e, nome: t(`state.${e.id}.name`), sub: t(`state.${e.id}.sub`, { dias: REVISAR_DIAS }) }));
+
+// ---------- estado ----------
+let mapa, selecionado = null, hover = null, busca = "", visao = params.get("visao") || "constelacao", lente = params.get("lente") || "", filtroEstado = null;
+let filtroMarca = params.get("marca") || null, AG = null, abaLat = "marcas", filtroDem = "todas", pessoasMarca = new Set();
+const imgs = {}, logos = {}, fotos = {};
+let revelado = 0; // instante em que o grafo apareceu (antes disso, imagem que chega não precisa de crossfade)
+// Na agência o mapa nasce operacional: marcas, projetos, tarefas, gente e lições. O resto (gosto, fontes, peças…) liga no filtro rápido.
+const PADRAO_AGENCIA = new Set(["marca", "projeto", "tarefa", "pessoa", "licao"]);
+const tipoLigado = Object.fromEntries(TIPOS.map((t) => [t.id, slug !== "agencia" || PADRAO_AGENCIA.has(t.id)]));
+const tipoDe = (n) => TIPOS.find((t) => t.teste(n));
+const pessoaCor = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 45% 46%)`; };
+const iniciais = (s) => s.replace(/[®™]/g, "").split(/[\s·—/-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+const pronta = (im) => im?.complete && im.naturalWidth;
+function carregar(cache, chave, src) {
+  if (!src || cache[chave]) return cache[chave];
+  const im = new Image(); im.decoding = "async"; im.src = src; cache[chave] = im;
+  // chegou: só redesenha (com crossfade no canvas). Reaquecer a física a cada imagem sacudia o grafo dezenas de vezes no boot.
+  im.onload = () => { if (cache === logos) im.__escuro = escuro(im); im.__t = performance.now(); redesenhar(); };
+  return im;
+}
+/** Logo preto some no disco escuro: mede a luminância média dos pixels visíveis. */
+function escuro(im) {
+  const c = document.createElement("canvas"); c.width = c.height = 32; const x = c.getContext("2d"); x.drawImage(im, 0, 0, 32, 32);
+  const d = x.getImageData(0, 0, 32, 32).data; let s = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { s += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; n++; }
+  return n ? s / n / 255 < 0.35 : false;
+}
+const logoDe = (n) => n.logo || (n.raiz && mapa?.logo);
+
+// Lente (agência): o freelancer vê só os clientes em que tem tarefa e as lições já aprovadas.
+function escopo() {
+  if (!mapa.agencia || !lente) return null;
+  const tarefas = mapa.nos.filter((n) => n.tipo === "tarefa" && n.resp === lente);
+  return { marcas: new Set(tarefas.map((t) => t.marca).filter(Boolean)), tarefas: new Set(tarefas.map((t) => t.id)) };
+}
+let ESC = null;
+function emEscopo(n) {
+  if (!ESC) return true;
+  if (n.id === "agencia" || n.id === `p:${lente}`) return true;
+  if (n.tipo === "licao") return n.status === "aprovada";
+  if (n.tipo === "tarefa") return ESC.tarefas.has(n.id);
+  if (n.tipo === "pessoa") return false;
+  return !!n.marca && ESC.marcas.has(n.marca);
+}
+/** Filtro por marca (agência): a marca, quem trabalha nela e as lições que ela gerou. */
+function daMarca(n) {
+  if (!filtroMarca || !mapa.agencia) return true;
+  if (n.id === "agencia") return false;
+  if (n.tipo === "pessoa") return pessoasMarca.has(n.id);
+  if (n.tipo === "licao") return (n.marcas || []).includes(filtroMarca);
+  return n.marca === filtroMarca;
+}
+const pessoasDe = (s) => new Set(mapa.nos.filter((t) => t.tipo === "tarefa" && t.marca === s).map((t) => `p:${t.resp}`));
+// visivel() roda por nó e por aresta a cada frame: guarda o resultado até um filtro mudar (reaplicar() limpa)
+const visMemo = new Map();
+function visivel(n) { let v = visMemo.get(n.id); if (v === undefined) visMemo.set(n.id, (v = visivelCru(n))); return v; }
+function visivelCru(n) {
+  if (!daMarca(n)) return false;
+  const t = tipoDe(n);
+  if (t && !tipoLigado[t.id] && !n.raiz) return false;
+  if (filtroEstado && !n.raiz && !n.raizMarca && n.tipo !== "projeto") { const e = ESTADOS.find((e) => e.id === filtroEstado); if (!e.teste(n)) return false; }
+  return true;
+}
+
+// ---------- desenho único: mapa, legenda, painel e quadro ----------
+function caixa(n, semImg = false) {
+  if (n.raiz) return { w: 36, h: 36 };
+  if (n.raizMarca) return { w: 30, h: 30 };
+  if (n.tipo === "projeto") return { w: 18, h: 18 };
+  if (n.cores) return { w: 30, h: 10 };
+  const im = semImg ? null : imgs[n.id];
+  if (pronta(im)) { // a miniatura respeita a proporção da peça
+    const L = n.tipo === "peca" ? 30 : 22, r = im.naturalWidth / im.naturalHeight;
+    return r >= 1 ? { w: L, h: L / r } : { w: L * r, h: L };
+  }
+  if (n.tipo === "peca") return { w: 8 + n.titulo.length * 3.4, h: 10 };
+  if (n.tipo === "tarefa") return { w: 32, h: 11 };
+  if (n.tipo === "licao") return { w: 20, h: 20 };
+  if (n.tipo === "pessoa") return { w: 14, h: 14 };
+  return { w: 13, h: 13 };
+}
+const lum = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const visivelNoEscuro = (h) => /^#[0-9a-f]{6}$/i.test(h) && lum(h) > 0.18 && lum(h) < 0.92;
+const corMarca = (n) => n.cor || (n.coresMarca || n.cores || []).find?.(visivelNoEscuro) || COR.text;
+const ESTADO_TAREFA = { "Em aprovação": COR.aberta, "Em progresso": COR.fonte, Agendado: "#9b8cff", "Stand-by": COR.dim };
+
+function glifo(ctx, n, x, y, mini = false, semImg = false) {
+  const { w, h } = caixa(n, semImg);
+  const icon = (nome, cor, s) => { const im = icone(nome, cor, "bold"); if (pronta(im)) ctx.drawImage(im, x - s / 2, y - s / 2, s, s); };
+  const badge = (bx, by, cor, sim) => { ctx.beginPath(); ctx.arc(bx, by, 2.8, 0, 7); ctx.fillStyle = cor; ctx.fill(); ctx.lineWidth = 0.6; ctx.strokeStyle = COR.bg; ctx.stroke(); if (sim) { ctx.fillStyle = "#000"; ctx.font = "700 3.8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(sim, bx, by + 0.2); } };
+  const im = semImg ? null : imgs[n.id];
+
+  if (n.raiz || n.raizMarca) { // selo da marca: o logo dela, num disco com anel na cor da marca
+    const r = w / 2, cor = n.agencia ? COR.text : n.raiz ? (window.__corRaiz || COR.text) : corMarca(n);
+    const lg = logoDe(n) && carregar(logos, n.id, logoDe(n));
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
+    if (pronta(lg)) {
+      ctx.fillStyle = lg.__escuro ? "#ecebe7" : COR.panel2; ctx.fill(); ctx.lineWidth = 1.4; ctx.strokeStyle = cor; ctx.stroke();
+      const s = r * 1.25, k = Math.min(s / lg.naturalWidth, s / lg.naturalHeight);
+      ctx.drawImage(lg, x - (lg.naturalWidth * k) / 2, y - (lg.naturalHeight * k) / 2, lg.naturalWidth * k, lg.naturalHeight * k);
+    } else {
+      ctx.fillStyle = cor; ctx.fill();
+      ctx.fillStyle = lum(/^#/.test(cor) ? cor : "#888888") > 0.55 ? "#111" : "#fff";
+      ctx.font = `700 ${r * 0.78}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(n.agencia ? "V" : iniciais(n.marcaNome || n.titulo), x, y + 0.5);
+    }
+    if (n.semMapa) { ctx.beginPath(); ctx.arc(x, y, r + 2.2, 0, 7); ctx.setLineDash([2, 1.6]); ctx.lineWidth = 0.8; ctx.strokeStyle = COR.muted; ctx.stroke(); ctx.setLineDash([]); }
+  } else if (n.tipo === "projeto") {
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = COR.panel2; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = n.job ? COR.fonte : COR.text; ctx.stroke();
+    icon(iconeDe(n), n.job ? COR.fonte : COR.text, 10);
+  } else if (n.cores) {
+    const s = w / n.cores.length;
+    ctx.save(); ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 2); ctx.clip();
+    n.cores.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(x - w / 2 + i * s, y - h / 2, s + 0.3, h); }); ctx.restore();
+  } else if (pronta(im)) {
+    ctx.save(); ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 2); ctx.clip(); ctx.drawImage(im, x - w / 2, y - h / 2, w, h); ctx.restore();
+    if (n.tipo === "referencia") { ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 2); ctx.lineWidth = 0.8; ctx.strokeStyle = COR.ref; ctx.stroke(); }
+    if (n.status === "em revisão" || n.status === "em análise") badge(x + w / 2 - 1, y - h / 2 + 1, COR.aberta, "!");
+  } else if (n.tipo === "peca") { // nome candidato vira etiqueta: o nome é o próprio desenho
+    const cor = n.status === "finalista" ? COR.gosto : n.status === "descartada" ? COR.dim : COR.elemento;
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2);
+    ctx.fillStyle = n.status === "finalista" ? COR.gosto : COR.panel3; ctx.fill();
+    if (n.status === "em análise") { ctx.setLineDash([1.6, 1.2]); ctx.lineWidth = 0.8; ctx.strokeStyle = COR.elemento; ctx.stroke(); ctx.setLineDash([]); }
+    ctx.font = "600 5.6px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = n.status === "finalista" ? "#111" : cor;
+    ctx.fillText(n.titulo, x, y + 0.3);
+    if (n.status === "descartada") { ctx.beginPath(); ctx.moveTo(x - w / 2 + 3, y + 0.3); ctx.lineTo(x + w / 2 - 3, y + 0.3); ctx.strokeStyle = COR.dim; ctx.lineWidth = 0.6; ctx.stroke(); }
+  } else if (n.tipo === "decisao") {
+    const cor = n.classe === "fonte" ? COR.fonte : COR.gosto;
+    ctx.beginPath(); ctx.arc(x, y, 6.5, 0, 7);
+    if (n.status === "aberta") { ctx.fillStyle = COR.panel2; ctx.fill(); ctx.setLineDash([1.8, 1.3]); ctx.lineWidth = 1.3; ctx.strokeStyle = COR.aberta; ctx.stroke(); ctx.setLineDash([]); icon(iconeDe(n), COR.aberta, 7); badge(x + 5, y - 5, COR.aberta, "?"); }
+    else if (n.forca === "restricao" && n.status !== "substituida") { ctx.fillStyle = cor; ctx.fill(); icon(iconeDe(n), "#111111", 7.5); }
+    else { ctx.fillStyle = COR.panel2; ctx.fill(); ctx.lineWidth = 1.3; ctx.strokeStyle = n.status === "substituida" ? COR.dim : cor; ctx.stroke(); icon(iconeDe(n), n.status === "substituida" ? COR.dim : cor, 7.5); }
+    if (n.status === "substituida") { ctx.beginPath(); ctx.moveTo(x - 7, y + 7); ctx.lineTo(x + 7, y - 7); ctx.strokeStyle = COR.dim; ctx.lineWidth = 1; ctx.stroke(); }
+    if (precisaRevisar(n)) badge(x + 5, y - 5, COR.aberta, "↻");
+  } else if (n.tipo === "pessoa") { // avatar: a foto do Linear; sem foto, iniciais na cor da pessoa; bot é um robô, não gente
+    const ft = n.foto && carregar(fotos, n.foto, n.foto);
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, 7);
+    if (n.bot) { ctx.fillStyle = COR.panel3; ctx.fill(); ctx.lineWidth = 0.8; ctx.strokeStyle = COR.dim; ctx.stroke(); icon("bot", COR.muted, 8.5); }
+    else if (pronta(ft)) { ctx.save(); ctx.clip(); ctx.drawImage(ft, x - 7, y - 7, 14, 14); ctx.restore(); }
+    else { ctx.fillStyle = pessoaCor(n.titulo); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "700 5.4px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(iniciais(n.titulo), x, y + 0.3); }
+  } else if (n.tipo === "tarefa" && mini) { // em miniatura o ticket vira selo: cor do estado + ícone
+    ctx.beginPath(); ctx.roundRect(x - 7, y - 7, 14, 14, 3.5); ctx.fillStyle = COR.panel3; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = ESTADO_TAREFA[n.estado] || COR.muted; ctx.stroke();
+    icon("ticket", ESTADO_TAREFA[n.estado] || COR.muted, 8.5);
+    if (n.atrasada) badge(x + 6, y - 6, COR.atraso, "!");
+  } else if (n.tipo === "tarefa") { // ticket: faixa de estado, código e avatar de quem faz
+    const cor = ESTADO_TAREFA[n.estado] || COR.muted;
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 2.5); ctx.fillStyle = COR.panel3; ctx.fill();
+    ctx.fillStyle = cor; ctx.fillRect(x - w / 2, y - h / 2 + 1.5, 1.8, h - 3);
+    ctx.font = "600 4.6px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillStyle = COR.text; ctx.fillText(/^[A-Z]{2,}-\d+$/.test(n.id) ? n.id : t("type.tarefa.name"), x - w / 2 + 4, y + 0.3);
+    if (n.resp) { const nome = n.respNome || mapa?.nos.find((p) => p.id === `p:${n.resp}`)?.titulo || n.resp, ax = x + w / 2 - 4.2, ft = n.respFoto && carregar(fotos, n.respFoto, n.respFoto); ctx.beginPath(); ctx.arc(ax, y, 3.2, 0, 7);
+      if (pronta(ft)) { ctx.save(); ctx.clip(); ctx.drawImage(ft, ax - 3.2, y - 3.2, 6.4, 6.4); ctx.restore(); }
+      else { ctx.fillStyle = pessoaCor(nome); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "700 2.6px system-ui"; ctx.textAlign = "center"; ctx.fillText(iniciais(nome), ax, y + 0.2); } }
+    if (n.atrasada) badge(x + w / 2 - 1, y - h / 2, COR.atraso, "!");
+  } else if (n.tipo === "licao") {
+    ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; ctx[i ? "lineTo" : "moveTo"](x + 10 * Math.cos(a), y + 10 * Math.sin(a)); } ctx.closePath();
+    if (n.status === "aprovada") { ctx.fillStyle = COR.licao; ctx.fill(); icon("lightbulb", "#111111", 9); }
+    else { ctx.fillStyle = COR.panel2; ctx.fill(); ctx.setLineDash([2, 1.5]); ctx.lineWidth = 1.2; ctx.strokeStyle = COR.licao; ctx.stroke(); ctx.setLineDash([]); icon("lightbulb", COR.licao, 9); }
+  } else { // elemento / referência sem imagem: ladrilho com ícone do assunto
+    const ref = n.tipo === "referencia", cor = ref ? COR.ref : COR.elemento;
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, ref ? 6.5 : 3); ctx.fillStyle = COR.panel3; ctx.fill();
+    icon(iconeDe(n), cor, 8);
+  }
+  return { w, h };
+}
+
+/** O mesmo glifo num canvas pequeno (legenda, painel, quadro, ligações). */
+function glifoEm(canvas, n) {
+  const ctx = canvas.getContext("2d"), W = canvas.width;
+  const pinta = () => { const { w, h } = n.tipo === "tarefa" ? { w: 14, h: 14 } : caixa(n), s = (W * 0.82) / Math.max(w, h, 16); ctx.clearRect(0, 0, W, W); ctx.save(); ctx.translate(W / 2, W / 2); ctx.scale(s, s); glifo(ctx, n, 0, 0, true); ctx.restore(); };
+  pinta(); canvas.__pinta = pinta;
+}
+const glifoHTML = (n, px = 26) => { const c = document.createElement("canvas"); c.width = c.height = px * 2; glifoEm(c, n); return c; };
+// dezenas de imagens chegam juntas no boot: um repinte por frame basta
+let repinte = 0;
+redesenhar = () => { acordar(); if (!repinte) repinte = requestAnimationFrame(() => { repinte = 0; document.querySelectorAll("canvas").forEach((c) => c.__pinta?.()); }); };
+
+// ---------- grafo ----------
+// Fade por nó: ligar/desligar um tipo, estado ou marca faz o nó sumir/surgir em ~200ms (opacidade + escala .95→1), sem pop.
+// Aquecimento da física fora da tela, por tamanho: ~2ms/tick com 248 nós (agência), bem menos num mapa de marca.
+// Medido: sem aquecer, o enquadramento inicial errava 60–185% (por isso o grafo nascia longe e pulava).
+const aquecePara = (nos) => Math.max(40, Math.min(150, Math.round(8000 / Math.max(1, nos))));
+const DUR_NO = 200, suave =(a) => 1 - (1 - a) ** 3; // ease-out
+function alfa(n) {
+  const alvo = visivel(n) ? 1 : 0, t = performance.now();
+  if (n.__a === undefined) { n.__a = alvo; n.__ta = t; return alvo; }
+  if (n.__a !== alvo) { const dt = t - n.__ta > 50 ? 16 : t - n.__ta; /* canvas estava pausado: o fade começa agora, sem pular o tempo parado */ n.__a = alvo ? Math.min(1, n.__a + dt / DUR_NO) : Math.max(0, n.__a - dt / DUR_NO); acordar(120); }
+  n.__ta = t; return n.__a;
+}
+const desenhado = (n) => (n.__a ?? (visivel(n) ? 1 : 0)) > 0;
+const G = new ForceGraph($("grafo")).minZoom(0.06).maxZoom(12)
+  .backgroundColor(COR.bg).nodeId("id") // autoPauseRedraw fica ligado: parado, o canvas não repinta; acordar() religa quando algo muda
+  .nodeVisibility((n) => alfa(n) > 0)
+  .linkVisibility((l) => desenhado(l.source) && desenhado(l.target))
+  .linkColor((l) => {
+    const a = suave(Math.min(l.source.__a ?? 1, l.target.__a ?? 1)), rgba = (rgb, x) => `rgba(${rgb},${x * a})`;
+    if (ESC && (!emEscopo(l.source) || !emEscopo(l.target))) return rgba("255,255,255", 0.02);
+    const f = foco(); if (!f.size) return rgba("255,255,255", 0.11);
+    return f.has(l.source.id) && f.has(l.target.id) ? rgba("237,237,237", 0.5) : rgba("255,255,255", 0.025);
+  })
+  .linkWidth((l) => (selecionado && (l.source.id === selecionado.id || l.target.id === selecionado.id) ? 1.4 : 0.6))
+  .linkLineDash((l) => (l.tipo === "substitui" || l.tipo === "vem de" ? [2, 2] : null))
+  .linkDirectionalParticles((l) => (selecionado && (l.source.id === selecionado.id || l.target.id === selecionado.id) ? 2 : 0))
+  .linkDirectionalParticleWidth(2)
+  .linkCanvasObjectMode(() => "after")
+  .linkCanvasObject((l, ctx, k) => {
+    if (!selecionado || (l.source.id !== selecionado.id && l.target.id !== selecionado.id) || k < 1.1) return;
+    ctx.font = `${10 / k}px system-ui`; ctx.fillStyle = COR.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(rot("link", l.tipo), (l.source.x + l.target.x) / 2, (l.source.y + l.target.y) / 2);
+  })
+  .nodeCanvasObject(desenhar)
+  .nodePointerAreaPaint((n, cor, ctx) => { if (!emEscopo(n)) return; const { w, h } = caixa(n); ctx.fillStyle = cor; ctx.fillRect(n.x - w / 2 - 2, n.y - h / 2 - 2, w + 4, h + 4); })
+  .nodeLabel(() => "")
+  .onNodeHover((n) => { hover = n && emEscopo(n) ? n : null; $("grafo").style.cursor = hover ? "pointer" : ""; previa(hover); acordar(); })
+  .onNodeClick((n) => emEscopo(n) && irPara(n.id))
+  .onBackgroundClick(() => fechar())
+  // a física começa já arrumada (aquecimento fora da tela) e assenta o resto visível; total de ticks igual ao de antes (220)
+  .cooldownTicks(180);
+let dormir = 0;
+acordar = (ms = 400) => { G.autoPauseRedraw(false); clearTimeout(dormir); dormir = setTimeout(() => G.autoPauseRedraw(true), ms); };
+for (const ev of ["pointermove", "pointerdown", "wheel", "keydown", "input"]) document.addEventListener(ev, () => acordar(), { capture: true, passive: true });
+// reaplica filtros: limpa o memo de visibilidade e repinta (o fade por nó faz a transição)
+function reaplicar() { visMemo.clear(); G.nodeVisibility((n) => alfa(n) > 0); acordar(); }
+G.d3Force("collide", forceCollide((n) => (n.raizMarca ? (mapa?.agencia ? 72 : 46) : Math.max(caixa(n).w, caixa(n).h) / 2 + 3))); // marcas com folga pro rótulo
+document.addEventListener("pointermove", (e) => { const p = $("previa"); p.style.left = Math.min(e.clientX + 16, innerWidth - 290) + "px"; p.style.top = Math.min(e.clientY + 16, innerHeight - 90) + "px"; });
+
+function forcas() {
+  const camadas = visao === "camadas";
+  const anel = { marca: 0, projeto: 90, licao: 120, elemento: 170, gosto: 270, fonte: 270, tarefa: 330, peca: 370, referencia: 370, pessoa: 430 };
+  G.d3Force("charge").strength((n) => (camadas ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200)); // na agência as marcas se afastam umas das outras
+  G.d3Force("link").distance((l) => (l.tipo === "cliente" ? 170 : l.tipo === "marca da casa" ? 120 : l.tipo === "de" || l.tipo === "define" ? 56 : 40)).strength(camadas ? 0.05 : 0.6);
+  G.d3Force("radial", camadas ? forceRadial((n) => (n.raiz ? 0 : n.raizMarca ? (mapa.agencia ? 120 : 0) : anel[tipoDe(n)?.id] ?? 300)).strength(0.9) : null);
+  G.onRenderFramePre((ctx, k) => {
+    if (!camadas) return;
+    for (const [nome, r] of [[t("layers.elements"), 170], [t("layers.decisions"), 270], [t("layers.pieces"), 370]]) {
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.strokeStyle = "rgba(255,255,255,.05)"; ctx.lineWidth = 1 / k; ctx.stroke();
+      ctx.font = `${11 / k}px system-ui`; ctx.fillStyle = COR.dim; ctx.textAlign = "center"; ctx.fillText(nome, 0, -r - 6 / k);
+    }
+  });
+  G.d3ReheatSimulation();
+}
+
+// foco() era recalculado por nó e por aresta a cada frame (O(nós × arestas)); agora só quando alvo, busca ou mapa mudam
+let focoMemo = null;
+function foco() {
+  const alvo = selecionado || hover;
+  if (focoMemo && focoMemo.alvo === alvo && focoMemo.busca === busca && focoMemo.mapa === mapa) return focoMemo.s;
+  const s = new Set();
+  if (busca) mapa.nos.forEach((n) => `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca) && s.add(n.id));
+  if (alvo) { s.add(alvo.id); mapa.arestas.forEach((a) => { if (a.de === alvo.id) s.add(a.para); if (a.para === alvo.id) s.add(a.de); }); }
+  focoMemo = { alvo, busca, mapa, s };
+  return s;
+}
+
+function desenhar(n, ctx, k) {
+  const a = suave(n.__a ?? 1), esc = 0.95 + 0.05 * a; // fade do filtro: opacidade + escala .95→1
+  if (!emEscopo(n)) { ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(n.x, n.y, 1.6, 0, 7); ctx.fillStyle = "rgba(255,255,255,.09)"; ctx.fill(); ctx.globalAlpha = 1; return; } // névoa: fora do acesso
+  const f = foco(), apagado = f.size && !f.has(n.id);
+  const base = (apagado ? 0.13 : n.status === "substituida" ? 0.45 : 1) * a;
+  ctx.globalAlpha = base;
+  const z = (n.raiz || n.raizMarca ? Math.max(1, 0.9 / k) : 1) * esc; // selo da marca não encolhe abaixo de um tamanho legível
+  const pinta = (semImg) => {
+    if (z === 1) return glifo(ctx, n, n.x, n.y, false, semImg);
+    ctx.save(); ctx.translate(n.x, n.y); ctx.scale(z, z); const r = glifo(ctx, n, 0, 0, false, semImg); ctx.restore(); return { w: r.w * z, h: r.h * z };
+  };
+  // miniatura que chegou depois do grafo na tela: crossfade do ladrilho pra imagem em 200ms
+  if (n.img && !imgs[n.id]) carregar(imgs, n.id, n.img); // tipo que estava desligado acabou de ligar
+  const im = imgs[n.id], fase = revelado && pronta(im) && im.__t > revelado ? Math.min(1, (performance.now() - im.__t) / 200) : 1;
+  if (fase < 1) { ctx.globalAlpha = base * (1 - suave(fase)); pinta(true); ctx.globalAlpha = base * suave(fase); acordar(120); }
+  let { w, h } = pinta(false);
+  ctx.globalAlpha = base;
+  if (selecionado?.id === n.id) { ctx.lineWidth = 1.6 / k; ctx.strokeStyle = COR.text; ctx.beginPath(); if (Math.abs(w - h) < 1) ctx.arc(n.x, n.y, w / 2 + 3, 0, 7); else ctx.roundRect(n.x - w / 2 - 3, n.y - h / 2 - 3, w + 6, h + 6, 4); ctx.stroke(); }
+  // rótulo: sempre nos itens visuais; nas decisões só com zoom ou em foco
+  const visual = (n.raiz || n.raizMarca) ? "sempre" : n.raiz || n.raizMarca || ["projeto", "pessoa", "licao", "tarefa", "referencia"].includes(n.tipo) || pronta(imgs[n.id]) || n.cores;
+  const mostra = visual === "sempre" || (visual && k > 0.55) || k > 1.25 || (f.size && f.has(n.id) && !apagado);
+  if (mostra && !(n.tipo === "peca" && !pronta(imgs[n.id]))) {
+    const fs = (n.raiz || n.raizMarca ? 12.5 : 10.5) / k;
+    ctx.font = `${n.raiz || n.raizMarca ? 600 : 450} ${fs}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillStyle = apagado ? COR.dim : n.raiz || n.raizMarca ? COR.text : "rgba(237,237,237,.82)";
+    const t = n.titulo;
+    ctx.fillText(t.length > 30 ? t.slice(0, 29) + "…" : t, n.x, n.y + h / 2 + 3 / k);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function dadosGrafo() {
+  const antigos = Object.fromEntries((G.graphData().nodes || []).map((n) => [n.id, n]));
+  const nodes = mapa.nos.map((n) => { const o = antigos[n.id]; return o ? Object.assign(o, n) : { ...n }; });
+  // miniatura só de quem aparece; o resto carrega quando for desenhado pela 1ª vez (e entra em crossfade)
+  for (const n of mapa.nos) { if (visivel(n)) carregar(imgs, n.id, n.img); carregar(logos, n.id, logoDe(n)); }
+  if (mapa.agencia) { // agência no centro; clientes ainda sem mapa num anel fixo em volta, sem se amontoar
+    const hub = nodes.find((n) => n.id === "agencia"); if (hub) { hub.fx = 0; hub.fy = 0; }
+    const anel = nodes.filter((n) => n.semMapa);
+    anel.forEach((n, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / anel.length; n.fx = Math.cos(a) * 400; n.fy = Math.sin(a) * 400; });
+  }
+  return { nodes, links: mapa.arestas.map((a) => ({ source: a.de, target: a.para, tipo: a.tipo })) };
+}
+
+// ---------- prévia no hover ----------
+function previa(n) {
+  const p = $("previa");
+  if (!n) return p.classList.remove("on");
+  const linha = n.oque || n.texto || (n.tipo === "tarefa" ? t("task.line", { estado: rot("taskState", n.estado), prazo: fmtData(n.prazo) }) : "");
+  const vis = n.img ? `<img src="${n.img}" alt="" />` : logoDe(n) ? `<img class="logo" src="${logoDe(n)}" alt="" />` : "";
+  p.innerHTML = `<div class="vis">${vis}</div><div class="tx"><div class="tp">${esc(rotuloTipo(n))}${n.marcaNome && !n.raizMarca ? ` · ${esc(n.marcaNome)}` : ""}</div><div class="tt">${esc(n.titulo)}</div>${linha ? `<div class="ln">${esc(linha)}</div>` : ""}</div>`;
+  if (!vis) p.querySelector(".vis").append(glifoHTML(n, 20));
+  p.classList.add("on");
+}
+function rotuloTipo(n) {
+  if (n.tipo === "decisao") return `${t(n.classe === "fonte" ? "type.fonte.name" : "type.gosto.name")} · ${n.status === "aberta" ? t("status.aberta") : n.status === "substituida" ? t("status.substituida") : t(n.forca === "restricao" ? "force.restricao" : "force.preferencia")}`;
+  if (n.tipo === "peca" && !n.img) return t("label.name", { status: rot("status", n.status || "") });
+  if (n.tipo === "tarefa") return t("label.task", { id: n.id, estado: rot("taskState", n.estado) });
+  if (n.tipo === "licao") return t("label.lesson", { status: rot("status", n.status) });
+  if (n.raizMarca) return n.semMapa ? t("label.clientNoMap") : t("label.brand");
+  return tipoDe(n)?.nome || n.tipo;
+}
+const chipMarca = (s) => { const raiz = mapa.nos.find((x) => x.id === `${s}:raiz`); return raiz ? { raiz, html: `<span class="chip forte" data-marca="${esc(raiz.id)}">${esc(raiz.titulo)}</span>` } : null; };
+function pintarChipsMarca(el) { el.querySelectorAll("[data-marca]").forEach((c) => { const n = mapa.nos.find((x) => x.id === c.dataset.marca); if (n) c.prepend(glifoHTML(n, 8)); }); }
+
+// contador que mudou desde o último desenho rola curto, uma vez (na 1ª vez não: nasce parado)
+const ultimos = new Map();
+const num = (chave, v, tag = "b", cls = "") => { const ant = ultimos.get(chave); ultimos.set(chave, v); const c = [cls, ant !== undefined && ant !== v ? "rola" : ""].filter(Boolean).join(" "); return `<${tag}${c ? ` class="${c}"` : ""}>${v}</${tag}>`; };
+
+// ---------- legenda viva ----------
+function legendaTipos() {
+  const conta = (teste) => mapa.nos.filter((n) => teste(n) && emEscopo(n)).length;
+  const tipos = TIPOS.filter((t) => conta(t.teste));
+  const estados = ESTADOS.filter((e) => conta(e.teste));
+  const exemplo = (t) => mapa.nos.find((n) => t.teste(n) && emEscopo(n) && (t.id === "marca" ? logoDe(n) : !n.img && !n.cores && n.status !== "substituida" && n.status !== "aberta")) || mapa.nos.find((n) => t.teste(n) && emEscopo(n));
+  $("legGrupos").innerHTML = `<h4>${t("legend.onMap")}</h4><div id="lgT"></div>${estados.length ? `<h4>${t("legend.states")}</h4><div id="lgE"></div>` : ""}`;
+  for (const t of tipos) {
+    const b = document.createElement("button"); b.className = "item"; b.setAttribute("aria-pressed", tipoLigado[t.id]);
+    b.append(glifoHTML(exemplo(t), 13)); b.insertAdjacentHTML("beforeend", `<span>${t.nome}<small>${t.sub}</small></span>${num(`lt:${t.id}`, conta(t.teste))}`);
+    b.onclick = (e) => alternarTipo(t.id, e.shiftKey);
+    $("lgT").append(b);
+  }
+  for (const e of estados) {
+    const b = document.createElement("button"); b.className = "item estado" + (filtroEstado === e.id ? " so" : ""); b.setAttribute("aria-pressed", filtroEstado === e.id || !filtroEstado);
+    b.append(glifoHTML(e.exemplo, 13)); b.insertAdjacentHTML("beforeend", `<span>${e.nome}<small>${e.sub}</small></span>${num(`le:${e.id}`, conta(e.teste))}`);
+    b.title = filtroEstado === e.id ? t("legend.showAll") : t("legend.showOnly", { name: e.nome.toLocaleLowerCase(LANG) });
+    b.onclick = () => { filtroEstado = filtroEstado === e.id ? null : e.id; legenda(); rapido(); reaplicar(); quadro(); if (filtroEstado && visao !== "quadro") setTimeout(() => enquadrar(600, 100, visivel), 60); };
+    $("lgE").append(b);
+  }
+}
+function legenda() {
+  $("abasLat").querySelectorAll("button").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.a === abaLat); b.onclick = () => { abaLat = b.dataset.a; $("legenda").classList.remove("fechada"); legenda(); }; });
+  abaLat === "marcas" ? trilho() : legendaTipos();
+}
+/** Marcas: logo, tarefas, atrasadas e decisões em aberto. Clique filtra (agência) ou abre o mapa (marca). */
+function trilho() {
+  const g = $("legGrupos");
+  if (!AG) return aguardarAG(g, 7);
+  g.innerHTML = "";
+  const conta = (s) => { const d = AG.nos.filter((n) => n.marca === s); return { t: d.filter((n) => n.tipo === "tarefa").length, atr: d.filter((n) => n.tipo === "tarefa" && n.atrasada).length, ab: d.filter((n) => n.status === "aberta").length }; };
+  const escM = mapa.agencia ? escopo() : null;
+  const marcas = AG.nos.filter((n) => n.raizMarca && (!escM || escM.marcas.has(n.marca))).map((n) => ({ n, c: conta(n.marca) }))
+    .sort((a, b) => b.c.atr - a.c.atr || b.c.t + b.c.ab - (a.c.t + a.c.ab) || a.n.titulo.localeCompare(b.n.titulo));
+  const linha = (glifoNo, nome, c, atual, ir) => {
+    const b = document.createElement("button"); b.className = "marcaItem"; b.setAttribute("aria-current", atual);
+    b.append(glifoHTML(glifoNo, 16));
+    const sub = c ? [c.t ? `<i>${t("side.tasks", { n: c.t })}</i>` : "", c.atr ? `<i class="atr">${t("side.late", { n: c.atr })}</i>` : "", c.ab ? `<i class="ab">${t("side.open", { n: c.ab })}</i>` : ""].join("") : "";
+    b.insertAdjacentHTML("beforeend", `<span>${esc(nome)}${sub ? `<small>${sub}</small>` : ""}</span>`);
+    b.onclick = ir; g.append(b);
+    return b;
+  };
+  const tot = { t: AG.nos.filter((n) => n.tipo === "tarefa").length, atr: AG.nos.filter((n) => n.tipo === "tarefa" && n.atrasada).length, ab: AG.nos.filter((n) => n.status === "aberta").length };
+  linha(AG.nos.find((n) => n.id === "agencia"), t("side.allBrands"), escM ? null : tot, mapa.agencia && !filtroMarca, () => (mapa.agencia ? setMarca(null) : (location.search = "?mapa=agencia")));
+  for (const { n, c } of marcas) {
+    const atual = mapa.agencia ? filtroMarca === n.marca : slug === n.marca;
+    const b = linha(n, n.titulo, c, atual, () => {
+      if (mapa.agencia) return setMarca(filtroMarca === n.marca ? null : n.marca);
+      location.search = n.semMapa ? `?mapa=agencia&marca=${n.marca}` : `?mapa=${n.marca}${visao !== "constelacao" ? `&visao=${visao}` : ""}`;
+    });
+    if (!mapa.agencia && !n.semMapa) b.onpointerenter = () => preBuscar(n.marca); // provável próximo passo: o mapa dessa marca
+  }
+  surgir(g);
+}
+// ---------- espera inteligente ----------
+// Nada de spinner piscando: o esqueleto só entra se a espera passar de 300ms e, se entrar, fica ao menos 500ms.
+// Erro de rede não vira "0": a área diz que não carregou e oferece tentar de novo.
+let agFalhou = false;
+function aguardarAG(el, linhas) {
+  if (agFalhou) {
+    el.innerHTML = `<div class="lat-erro">${t("side.loadError")}<button class="mini" type="button">${t("common.retry")}</button></div>`;
+    el.querySelector("button").onclick = () => { agFalhou = false; legenda(); quadro(); buscarAG(fetch("/api/mapa/agencia").then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))); };
+    return;
+  }
+  if (el.querySelector(".esq")) return;
+  el.innerHTML = ""; clearTimeout(el.__esq);
+  el.__esq = setTimeout(() => { if (AG || agFalhou) return; el.innerHTML = `<div class="esq" aria-busy="true" aria-label="${t("common.loading")}">${"<i></i>".repeat(linhas)}</div>`; el.__esqDesde = performance.now(); }, 300);
+}
+/** Conteúdo que substitui um esqueleto entra em crossfade (--dur-base). */
+function surgir(el) {
+  if (!el.__esqDesde) return;
+  el.__esqDesde = 0; el.classList.remove("surge"); void el.offsetWidth; el.classList.add("surge");
+}
+function buscarAG(p) {
+  p.then((ag) => {
+    const esperas = [$("legGrupos"), $("quadro")].map((el) => { clearTimeout(el.__esq); return el.__esqDesde ? el.__esqDesde + 500 - performance.now() : 0; });
+    setTimeout(() => { AG = ag; legenda(); if (visao === "demandas") quadro(); }, Math.max(0, ...esperas));
+  }).catch((e) => { console.warn("agência não carregou:", e.message); agFalhou = true; legenda(); if (visao === "demandas") quadro(); });
+}
+const preBuscados = new Set();
+function preBuscar(s) { // <link rel=prefetch>: o navegador baixa ocioso e a próxima página acha no cache
+  if (!s || s === slug || preBuscados.has(s)) return;
+  preBuscados.add(s);
+  const l = document.createElement("link"); l.rel = "prefetch"; l.as = "fetch"; l.crossOrigin = "anonymous"; l.href = `/api/mapa/${s}`; document.head.append(l);
+}
+document.addEventListener("pointerover", (e) => { const a = e.target.closest?.('a[href^="?mapa="]'); if (a) preBuscar(new URLSearchParams(a.getAttribute("href")).get("mapa")); }, { passive: true });
+/** Filtro rápido: clique esconde/mostra; Shift+clique (ou de novo no único ligado) mostra só este tipo. */
+const tiposPresentes = () => TIPOS.filter((t) => mapa.nos.some((n) => t.teste(n) && emEscopo(n) && daMarca(n) && !n.raiz));
+function alternarTipo(id, solo) {
+  const ids = tiposPresentes().map((t) => t.id), ligados = ids.filter((i) => tipoLigado[i]);
+  if (solo) { const jaSo = ligados.length === 1 && ligados[0] === id; ids.forEach((i) => (tipoLigado[i] = jaSo || i === id)); }
+  else tipoLigado[id] = !tipoLigado[id];
+  aplicarTipos();
+}
+function mostrarTudo() { TIPOS.forEach((t) => (tipoLigado[t.id] = true)); filtroEstado = null; aplicarTipos(); }
+function aplicarTipos() { legenda(); topo(); reaplicar(); quadro(); }
+function rapido() {
+  const el = $("rapido"); el.hidden = visao === "demandas";
+  if (el.hidden) return;
+  el.innerHTML = "";
+  const presentes = tiposPresentes();
+  const exemplo = (t) => mapa.nos.find((n) => t.teste(n) && emEscopo(n) && (t.id === "marca" ? logoDe(n) : !n.img && !n.cores && n.status !== "substituida" && n.status !== "aberta")) || mapa.nos.find((n) => t.teste(n));
+  presentes.forEach((tp, i) => {
+    const qtd = mapa.nos.filter((n) => tp.teste(n) && emEscopo(n) && daMarca(n)).length;
+    const b = document.createElement("button"); b.className = "tg"; b.setAttribute("aria-pressed", tipoLigado[tp.id]);
+    b.title = t("quick.title", { name: tp.nome }) + (i < 9 ? t("quick.key", { k: i + 1 }) : "");
+    b.append(glifoHTML(exemplo(tp), 11));
+    b.insertAdjacentHTML("beforeend", `<span>${tp.curto}</span>${num(`tg:${tp.id}`, qtd)}${i < 9 ? `<kbd>${i + 1}</kbd>` : ""}`);
+    b.onclick = (e) => alternarTipo(tp.id, e.shiftKey);
+    el.append(b);
+  });
+  if (presentes.some((t) => !tipoLigado[t.id]) || filtroEstado) {
+    el.insertAdjacentHTML("beforeend", `<span class="sep"></span>`);
+    const b = document.createElement("button"); b.className = "tg tudo"; b.innerHTML = `${t("quick.showAll")} <kbd>0</kbd>`; b.onclick = mostrarTudo; el.append(b);
+  }
+}
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, textarea, select") || $("dlg").open || e.ctrlKey || e.metaKey || e.altKey || visao === "demandas") return;
+  if (e.key === "0") return mostrarTudo();
+  const i = Number(e.key) - 1, t = tiposPresentes()[i];
+  if (i >= 0 && i < 9 && t) alternarTipo(t.id, e.shiftKey);
+});
+document.addEventListener("keydown", (e) => { if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && !e.target.closest("input, textarea, select") && !$("dlg").open && visao !== "demandas") { const t = tiposPresentes()[Number(e.code.slice(5)) - 1]; if (t) alternarTipo(t.id, true); } });
+function setMarca(s) {
+  filtroMarca = s || null; pessoasMarca = s ? pessoasDe(s) : new Set();
+  urlSet(); fechar(); reaplicar(); legenda(); topo(); quadro();
+  if (visao !== "quadro" && visao !== "demandas") setTimeout(() => enquadrar(700, 110, (n) => visivel(n) && emEscopo(n)), 80);
+}
+$("legToggle").onclick = () => { const l = $("legenda"); l.classList.toggle("fechada"); l.classList.toggle("aberta-mobile"); $("legToggle").textContent = l.classList.contains("fechada") ? t("side.show") : t("side.hide"); };
+if (matchMedia("(max-width: 820px)").matches) { $("legenda").classList.add("fechada"); $("legToggle").textContent = t("side.show"); }
+
+// ---------- topo ----------
+const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["quadro", "kanban"], ["demandas", "list-checks"]].map(([id, ic]) => [id, ic, t(`view.${id}`)]);
+function topo() {
+  const atr = mapa.nos.filter((n) => n.tipo === "tarefa" && n.atrasada && emEscopo(n) && daMarca(n)).length;
+  $("visoes").innerHTML = VISOES.map(([id, ic, nome]) => `<button data-v="${id}" aria-pressed="${visao === id}" title="${nome}"><img data-icon="${ic}" alt="" /><span>${nome}</span>${id === "demandas" && atr ? num("atr", atr, "span", "n atraso") : ""}</button>`).join("");
+  $("visoes").querySelectorAll("button").forEach((b) => (b.onclick = () => trocarVisao(b.dataset.v)));
+  const rev = mapa.nos.filter(precisaRevisar).length;
+  $("direita").innerHTML = mapa.agencia
+    ? `<button class="dock sync" id="btnSync" title="${t("top.syncTitle")}"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })} <img data-icon="refresh-cw" alt="" /></button>`
+    : `<button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${rev}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="#0d0d0e" alt="" /><span class="rot">${t("top.capture")}</span></button>`;
+  iconesEm($("visoes")); iconesEm($("direita"));
+  $("btnRevisar") && ($("btnRevisar").onclick = abrirRevisar);
+  $("btnSync") && ($("btnSync").onclick = async () => {
+    const b = $("btnSync"); b.classList.add("girando");
+    try { const r = await post("/api/board/sincronizar", {}); atualizar(await fetch("/api/mapa/agencia").then((x) => x.json())); toast(t("top.synced", { t: r.tarefas, j: r.jobs })); }
+    catch (e) { toast(e.message); b.classList.remove("girando"); }
+  });
+  $("btnCapturar") && ($("btnCapturar").onclick = () => abaCapturar("ia"));
+  $("lenteDock").hidden = !mapa.agencia;
+  rapido();
+  if (mapa.agencia) {
+    const time = mapa.nos.filter((n) => n.tipo === "pessoa" && n.time && !n.bot);
+    const tarefasDe = (id) => mapa.nos.filter((t) => t.tipo === "tarefa" && t.resp === id).length;
+    const op = (p) => ({ valor: p.pessoaId, rotulo: p.titulo, no: p, q: tarefasDe(p.pessoaId) || "" });
+    const raiz = mapa.nos.find((n) => n.id === "agencia");
+    const grupos = [
+      { titulo: "", ops: [{ valor: "", rotulo: t("lens.wholeAgency"), no: raiz, q: mapa.nos.filter((t) => t.tipo === "tarefa").length }] },
+      { titulo: t("lens.house"), ops: time.filter((p) => p.papel !== "freelancer" && p.papel !== "conta compartilhada").map(op) },
+      { titulo: t("lens.freelancers"), ops: time.filter((p) => p.papel === "freelancer").map(op) },
+      { titulo: t("lens.accounts"), ops: time.filter((p) => p.papel === "conta compartilhada").map(op) },
+    ];
+    seletor($("lente"), { grupos, valor: lente, rotulo: t("lens.label"), aoMudar: (v) => { lente = v; ESC = escopo(); urlSet(); legenda(); rapido(); quadro(); fechar(); if (visao !== "quadro") setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n) && visivel(n)), 80); } });
+  }
+}
+function urlSet() { const u = new URLSearchParams({ mapa: slug }); if (visao !== "constelacao") u.set("visao", visao); if (lente) u.set("lente", lente); if (filtroMarca) u.set("marca", filtroMarca); history.replaceState(null, "", "?" + u); }
+function trocarVisao(v) { visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", v === "quadro" || v === "demandas"); $("quadro").classList.toggle("lista", v === "demandas"); if (v !== "quadro" && v !== "demandas") { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } quadro(); }
+$("busca").oninput = (e) => { busca = e.target.value.trim().toLowerCase(); const f = foco(); if (busca && f.size && visao !== "quadro") enquadrar(600, 120, (n) => f.has(n.id)); quadro(); };
+
+// ---------- quadro: organizar e operar ----------
+function quadro() {
+  if (visao === "demandas") return demandasLista();
+  if (visao !== "quadro") return;
+  const vale = (n) => emEscopo(n) && visivel(n) && (!busca || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca));
+  const T = (estado) => ({ tipo: "tarefa", id: "VSN", estado, titulo: "x" });
+  const cols = mapa.agencia ? [
+    [t("board.waiting"), ESTADOS[2].exemplo, (n) => n.tipo === "decisao" && n.status === "aberta"],
+    [t("board.approval"), T("Em aprovação"), (n) => n.tipo === "tarefa" && n.estado === "Em aprovação"],
+    [t("board.production"), T("Em progresso"), (n) => n.tipo === "tarefa" && ["Em progresso", "Agendado"].includes(n.estado)],
+    [t("board.stopped"), T("Stand-by"), (n) => n.tipo === "tarefa" && n.estado === "Stand-by"],
+    [t("board.jobsToStart"), { tipo: "projeto", job: true, titulo: "x" }, (n) => n.job],
+    [t("board.lessons"), { tipo: "licao", status: "proposta", titulo: "x" }, (n) => n.tipo === "licao"],
+  ] : [
+    [t("board.open"), ESTADOS[2].exemplo, (n) => n.status === "aberta"],
+    [t("board.taste"), ESTADOS[1].exemplo, (n) => TIPOS[3].teste(n) && n.status !== "aberta"],
+    [t("board.source"), { tipo: "decisao", classe: "fonte", forca: "restricao", status: "vigente", titulo: "x" }, (n) => TIPOS[4].teste(n) && n.status !== "aberta"],
+    [t("board.pieces"), { tipo: "peca", titulo: t("type.peca.name"), status: "aprovada" }, TIPOS[5].teste],
+    [t("board.brand"), { tipo: "elemento", titulo: "x" }, TIPOS[2].teste],
+    [t("board.refs"), { tipo: "referencia", titulo: "x" }, TIPOS[6].teste],
+  ];
+  const ordem = (a, b) => (b.atrasada ? 1 : 0) - (a.atrasada ? 1 : 0) || (a.prazo || a.quando || "").localeCompare(b.prazo || b.quando || "");
+  $("quadro").innerHTML = "";
+  for (const [nome, ex, teste] of cols) {
+    const itens = mapa.nos.filter((n) => teste(n) && vale(n)).sort(ordem);
+    const col = document.createElement("section"); col.className = "col";
+    col.innerHTML = `<div class="ct"></div><div class="cards"></div>`;
+    col.querySelector(".ct").append(glifoHTML(ex, 10)); col.querySelector(".ct").insertAdjacentHTML("beforeend", `${nome}<b>${itens.length}</b>`);
+    for (const n of itens) {
+      const c = document.createElement("button"); c.className = "card";
+      const chips = [];
+      if (n.marca && mapa.agencia) { const m = chipMarca(n.marca); if (m) chips.push(m.html); }
+      if (n.tipo === "licao") for (const s of n.marcas || []) { const m = chipMarca(s); if (m) chips.push(m.html); }
+      if (n.tipo === "tarefa") { chips.push(`<span class="chip ${n.atrasada ? "atrasada" : ""}">${n.atrasada ? t("task.lateDate", { d: fmtData(n.prazo) }) : fmtData(n.prazo)}</span>`); const p = mapa.nos.find((x) => x.id === `p:${n.resp}`); if (p) chips.push(`<span class="chip forte" data-marca="${esc(p.id)}">${esc(p.titulo)}</span>`); }
+      if (precisaRevisar(n)) chips.push(`<span class="chip revisar">${t("chip.review")}</span>`);
+      if (n.tipo === "decisao" && n.quem) chips.push(`<span class="chip">${esc(n.quem)}</span>`);
+      c.innerHTML = `${n.img ? `<img class="th fade" src="${n.img}" alt="" loading="lazy" decoding="async" />` : ""}<div class="cb"><div><div class="tt">${esc(n.titulo)}</div>${n.oque || n.texto ? `<div class="ln">${esc(n.oque || n.texto)}</div>` : ""}${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}</div></div>`;
+      if (!n.img) c.querySelector(".cb").prepend(glifoHTML(n, 13));
+      pintarChipsMarca(c);
+      c.onclick = () => abrir(n);
+      col.querySelector(".cards").append(c);
+    }
+    $("quadro").append(col);
+  }
+}
+
+// ---------- demandas: tudo que está em produção, por marca ----------
+const FILTROS_DEM = [["todas", t("dem.all"), () => true], ["atrasadas", t("dem.late"), (n) => n.atrasada], ["aprovacao", t("dem.approval"), (n) => n.estado === "Em aprovação"], ["producao", t("dem.production"), (n) => ["Em progresso", "Agendado"].includes(n.estado)], ["parado", t("dem.stopped"), (n) => n.estado === "Stand-by"]];
+function demandasLista() {
+  if (!AG) return aguardarAG($("quadro"), 8); // no mapa de uma marca o agrupamento usa os selos da agência
+  const base =mapa.nos.filter((n) => n.tipo === "tarefa" && emEscopo(n) && daMarca(n) && (!busca || `${n.titulo} ${n.id} ${n.respNome || ""}`.toLowerCase().includes(busca)));
+  const teste = FILTROS_DEM.find((f) => f[0] === filtroDem)[2];
+  const box = document.createElement("div"); box.className = "dem";
+  const fil = document.createElement("div"); fil.className = "filtros";
+  for (const [id, nome, tf] of FILTROS_DEM) { const b = document.createElement("button"); b.className = "fchip"; b.setAttribute("aria-pressed", filtroDem === id); b.innerHTML = `${nome} ${num(`dem:${id}`, base.filter(tf).length)}`; b.onclick = () => { filtroDem = id; quadro(); }; fil.append(b); }
+  box.append(fil);
+  const itens = base.filter(teste).sort((a, b) => (b.atrasada ? 1 : 0) - (a.atrasada ? 1 : 0) || a.prazo.localeCompare(b.prazo));
+  const grupos = {}; for (const n of itens) (grupos[n.marca || "_"] ||= []).push(n);
+  const ordem = Object.entries(grupos).sort((a, b) => b[1].filter((n) => n.atrasada).length - a[1].filter((n) => n.atrasada).length || b[1].length - a[1].length);
+  if (!itens.length) box.insertAdjacentHTML("beforeend", `<p class="vazio">${t("dem.empty")}</p>`);
+  for (const [s, lista] of ordem) {
+    const raiz = AG.nos.find((x) => x.marca === s && x.raizMarca) || AG.nos.find((x) => x.id === "agencia");
+    const sec = document.createElement("section"); sec.className = "grupo";
+    const h = document.createElement("h3"); h.append(glifoHTML(raiz, 15));
+    h.insertAdjacentHTML("beforeend", `${esc(s === "_" ? t("dem.internal") : raiz.titulo)} <b>${lista.length}</b>${mapa.agencia && raiz && !raiz.semMapa && s !== "_" ? `<a class="mini" href="?mapa=${s}"><img data-icon="map" alt="" />${t("dem.brandMap")}</a>` : ""}`);
+    sec.append(h);
+    for (const n of lista) {
+      const ligada = mapa.arestas.find((a) => a.de === n.id && a.tipo === "executa"), dec = ligada && mapa.nos.find((x) => x.id === ligada.para);
+      const r = document.createElement("div"); r.className = "linhaD"; r.setAttribute("role", "button"); r.tabIndex = 0;
+      r.append(glifoHTML(n, 13));
+      r.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div><div class="sub">${n.id}${dec ? ` · ${t("dem.executes", { x: esc(dec.titulo) })}` : ""}</div></div>
+        <span class="chip est"><i style="background:${ESTADO_TAREFA[n.estado] || COR.muted}"></i>${esc(rot("taskState", n.estado))}</span>
+        <span class="chip ${n.atrasada ? "atrasada" : ""}">${n.atrasada ? t("task.lateDate", { d: fmtData(n.prazo) }) : fmtData(n.prazo)}</span>
+        <span class="av"></span><a href="${n.url}" target="_blank" rel="noopener" title="${t("common.openLinear")}" aria-label="${t("common.openLinear")}"><img data-icon="linear" alt="" /></a>`);
+      if (n.respNome) { r.querySelector(".av").append(glifoHTML({ tipo: "pessoa", titulo: n.respNome, foto: n.respFoto }, 11)); r.querySelector(".av").insertAdjacentHTML("beforeend", esc(n.respNome)); }
+      r.querySelector("a").onclick = (e) => e.stopPropagation();
+      r.onclick = () => abrir(n); r.onkeydown = (e) => e.key === "Enter" && abrir(n);
+      sec.append(r);
+    }
+    box.append(sec);
+  }
+  $("quadro").innerHTML = ""; $("quadro").append(box); iconesEm($("quadro")); surgir($("quadro"));
+}
+
+// ---------- ficha do cliente (vem do board no sync) ----------
+const dinheiro = (v) => (v == null ? "" : v.toLocaleString(LANG, { style: "currency", currency: "BRL", maximumFractionDigits: 0 }));
+const ICONE_LINK = { board: "board", linear: "linear", figma: "figma", drive: "drive", proposta: "file-text" };
+const ROTULO_LINK = { board: "Board", linear: "Linear", figma: "Figma", drive: "Drive", proposta: t("file.proposalLabel") };
+const FAIXA = Object.fromEntries(["ate_5k", "5k_10k", "10k_20k", "20k_50k", "acima_50k"].map((k) => [k, t(`range.${k}`)]));
+const linkMini = (l) => `<a class="mini" href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.rotulo)}"><img data-icon="${ICONE_LINK[l.tipo] || "external-link"}" alt="" /><span>${esc(l.tipo === "board" ? "Board" : l.rotulo)}</span></a>`;
+const filtroChip = (tipo, valor, txt, cls = "") => `<span class="chip ${cls}" data-tipo="${esc(tipo)}" data-valor="${esc(valor)}" title="${esc(t("file.seeAllWith", { x: txt }))}">${esc(txt)}</span>`;
+function fichaHTML(f) {
+  const sec = (titulo, n, corpo, ic) => (corpo ? `<section class="sec" data-rail="${ic}" data-rotulo="${titulo}" data-n="${n ?? ""}"><h3>${titulo}${n != null ? ` <b>${n}</b>` : ""}</h3>${corpo}</section>` : "");
+  const topo = [];
+  if (f.status) topo.push(`<span class="chip forte">${esc(f.status === "active" ? t("file.active") : f.status)}</span>`);
+  if (f.area) topo.push(filtroChip("area", f.area, f.area));
+  for (const c of f.categorias || []) topo.push(filtroChip("categoria", c, c, "cat"));
+  for (const a of f.aliases || []) topo.push(`<span class="chip" title="${t("file.alsoAs")}">${esc(a)}</span>`);
+  const deals = (f.deals || []).map((d) => {
+    const ch = [`<span class="chip ${d.tipoEtapa === "won" ? "ganho" : d.tipoEtapa === "lost" ? "perdido" : "ativo"}">${esc(d.etapa || t("file.noStage"))}</span>`];
+    if (d.valor) ch.push(`<span class="chip forte">${dinheiro(d.valor)}</span>`); else if (d.faixa) ch.push(`<span class="chip">${esc(FAIXA[d.faixa] || d.faixa)}</span>`);
+    if (d.tipoEtapa === "active" && d.chance != null) ch.push(`<span class="chip">${t("file.chance", { n: d.chance })}</span>`);
+    if (d.origem) ch.push(filtroChip("origem", d.origem, t("file.via", { x: d.origem })));
+    if (d.contato) ch.push(`<span class="chip">${esc(d.contato)}${d.decisor ? t("file.decides") : ""}</span>`);
+    if (d.criado) ch.push(`<span class="chip">${t("file.since", { d: fmtData(d.criado) })}</span>`);
+    return `<div class="reg"><div class="tt">${esc(d.nome)}</div><div class="chips">${ch.join("")}</div>${d.proximo ? `<div class="prox">${t("file.next", { x: esc(d.proximo) })}${d.proximoEm ? ` · ${fmtData(d.proximoEm)}` : ""}</div>` : ""}</div>`;
+  }).join("");
+  const contratos = (f.contratos || []).map((j) => {
+    const no = mapa.nos.find((x) => x.id === `job-${j.id.slice(0, 8)}`);
+    const ch = [`<span class="chip ${["Iniciar", "Doing", "Aprovar"].includes(j.status) ? "ativo" : "forte"}">${esc(j.status || t("file.noStatus"))}</span>`];
+    if (j.tipo) ch.push(filtroChip("categoria", j.tipo, j.tipo, "cat"));
+    if (j.horas) ch.push(`<span class="chip">${t("file.hours", { n: j.horas })}</span>`);
+    if (j.inicio) ch.push(`<span class="chip">${fmtData(j.inicio)}${j.fim ? ` → ${fmtData(j.fim)}` : ""}</span>`);
+    if (j.pgto) ch.push(`<span class="chip ${/pend/i.test(j.pgto) ? "atrasada" : ""}">${t("file.payment", { x: esc(j.pgto.toLowerCase()) })}</span>`);
+    const lk = [j.figma && `<a href="${esc(j.figma)}" target="_blank" rel="noopener" title="Figma"><img data-icon="figma" alt="Figma" /></a>`, j.link && `<a href="${esc(j.link)}" target="_blank" rel="noopener" title="${t("file.file")}"><img data-icon="${/drive\.google|docs\.google/.test(j.link) ? "drive" : "folder"}" alt="${t("file.file")}" /></a>`].filter(Boolean).join("");
+    return `<div class="reg"${no ? ` data-ir="${esc(no.id)}" title="${t("file.seeOnMap")}"` : ""}><div class="tt">${esc(j.titulo)}${lk}</div><div class="chips">${ch.join("")}</div></div>`;
+  }).join("");
+  const props = (f.propostas || []).map((p) => `<div class="reg"><div class="tt">${t("file.proposal", { v: p.versao })}${p.link ? `<a href="${esc(p.link)}" target="_blank" rel="noopener"><img data-icon="external-link" alt="${t("common.open")}" /></a>` : ""}</div><div class="chips">${p.valor ? `<span class="chip forte">${dinheiro(p.valor)}</span>` : ""}<span class="chip">${t("file.opens", { n: p.aberturas })}</span><span class="chip ${p.respondeu ? "ganho" : ""}">${p.respondeu ? t("file.replied") : t("file.noReply")}</span>${p.valida ? `<span class="chip">${t("file.validUntil", { d: fmtData(p.valida) })}</span>` : ""}</div></div>`).join("");
+  const pecas = (f.pecas || []).map((p) => `<a class="lig" href="${esc(p.url)}" target="_blank" rel="noopener"><img data-icon="figma" alt="" style="width:14px" /><span><em>${esc(p.formato || t("file.piece"))} · ${fmtData(p.em)}</em>${esc(p.nome)}</span></a>`).join("");
+  const kv = [[t("file.onBoardAs"), f.nome], [t("file.folder"), f.drive]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+  return `<div class="ficha">${topo.length ? `<div class="chips">${topo.join("")}</div>` : ""}`
+    + sec(t("file.commercial"), f.deals?.length || null, deals, "handshake")
+    + sec(t("file.contracts"), f.contratos?.length || null, contratos, "file-pen-line")
+    + sec(t("file.proposals"), f.propostas?.length || null, props, "file-text")
+    + sec(t("file.delivered"), f.pecas?.length || null, pecas, "shapes")
+    + sec(t("file.links"), f.links?.length || null, f.links?.length ? `<div class="links">${f.links.map(linkMini).join("")}</div>` : "", "link")
+    + (kv ? `<dl class="kv">${kv}</dl>` : "") + `</div>`;
+}
+/** Chip de categoria/área/origem: lista os outros clientes com o mesmo valor (só na agência). */
+function clientesCom(tipo, valor) {
+  const casa = (f) => tipo === "area" ? f.area === valor : tipo === "origem" ? (f.deals || []).some((d) => d.origem === valor) : (f.categorias || []).includes(valor);
+  return mapa.nos.filter((n) => n.raizMarca && n.ficha && casa(n.ficha));
+}
+
+// ---------- painel ----------
+const campo = (t, v) => (v ? `<dl class="campo">${t ? `<dt>${t}</dt>` : ""}<dd>${esc(v)}</dd></dl>` : "");
+function abrir(n) {
+  selecionado = G.graphData().nodes.find((x) => x.id === n.id) || n;
+  const no = mapa.nos.find((x) => x.id === n.id);
+  glifoEm($("pGlifo"), no);
+  $("pTipo").textContent = rotuloTipo(no) + (no.marcaNome && mapa.agencia && !no.raizMarca ? ` · ${no.marcaNome}` : "");
+  let h = `<h2>${esc(no.titulo)}</h2>`;
+  if (no.img) { const im = imgs[no.id]; h += `<img class="img fade" src="${no.img}" alt="" decoding="async"${pronta(im) ? ` style="aspect-ratio:${im.naturalWidth}/${im.naturalHeight}"` : ""} />`; }
+  else if (logoDe(no)) h += `<img class="img logo fade" src="${logoDe(no)}" alt="${esc(t("panel.logo", { x: no.titulo }))}" decoding="async" />`;
+  if (no.ficha) h += fichaHTML(no.ficha);
+  if (no.cores) h += `<div class="swatches">${no.cores.map((c) => `<span style="background:${c}" title="${c}"></span>`).join("")}</div>`;
+  const chips = [];
+  if (no.tipo === "decisao") {
+    chips.push(`<span class="chip ${no.status === "aberta" ? "aberta" : "forte"}">${rot("status", no.status)}</span>`);
+    chips.push(`<span class="chip">${t(no.forca === "restricao" ? "force.restricao" : "force.preferencia")}</span>`, `<span class="chip">${t(no.alcance === "projeto" ? "scope.projeto" : "scope.marca")}</span>`);
+    if (precisaRevisar(no)) chips.push(`<span class="chip revisar">${t("chip.review")}</span>`);
+  }
+  if (no.tipo === "tarefa") { const p = mapa.nos.find((x) => x.id === `p:${no.resp}`); chips.push(`<span class="chip forte">${esc(rot("taskState", no.estado))}</span>`, `<span class="chip ${no.atrasada ? "atrasada" : ""}">${t(no.atrasada ? "task.dueLate" : "task.due", { d: fmtData(no.prazo) })}</span>`); if (p) chips.push(`<span class="chip forte" data-marca="${esc(p.id)}">${esc(p.titulo)}</span>`); }
+  if (no.tipo === "licao") { chips.push(`<span class="chip ${no.status === "proposta" ? "aberta" : "forte"}">${esc(rot("status", no.status))}</span>`); for (const s of no.marcas || []) { const m = chipMarca(s); if (m) chips.push(m.html); } }
+  if (no.tipo === "peca" && no.status) chips.push(`<span class="chip ${no.status === "finalista" ? "forte" : ""}">${esc(rot("status", no.status))}</span>`);
+  if (no.marca && mapa.agencia && !no.raizMarca && no.tipo !== "licao") { const m = chipMarca(no.marca); if (m) chips.unshift(m.html); }
+  if (chips.length) h += `<div class="chips">${chips.join("")}</div>`;
+
+  if (no.tipo === "decisao") h += campo(t("field.what"), no.oque) + campo(t("field.why"), no.porque || t("field.noReason")) + campo(t("field.answer"), no.resposta) + campo(t("field.who"), no.quem) + campo(t("field.when"), fmtData(no.quando)) + campo(t("field.lastReview"), fmtData(no.revisadaEm));
+  else if (no.tipo !== "tarefa" && !(no.semMapa && no.ficha)) h += campo("", no.texto);
+  if (no.fonte) h += `<dl class="campo"><dt>${t("field.source")}</dt><dd class="fonte"><span>${esc(no.fonte)}${no.trecho ? ` · ${esc(no.trecho)}` : ""}</span>${no.fonte.includes("·") || mapa.agencia ? "" : `<button class="mini" id="abrirFonte"><img data-icon="folder-open" alt="" />${t("common.openLower")}</button>`}</dd></dl>`;
+
+  const acoes = [];
+  if (no.url) acoes.push(`<a class="mini" href="${no.url}" target="_blank" rel="noopener"><img data-icon="linear" alt="" />${t("common.openLinear")}</a>`);
+  if (no.origem) acoes.push(`<a class="mini" href="?mapa=${no.origem.slug}&no=${encodeURIComponent(no.origem.id)}"><img data-icon="map" alt="" />${t("panel.openBrandMap")}</a>`);
+  if (no.raizMarca && !no.semMapa && mapa.agencia) acoes.push(`<a class="mini" href="?mapa=${no.marca}"><img data-icon="map" alt="" />${t("panel.openMapOf", { x: esc(no.titulo) })}</a>`);
+  if (acoes.length) h += `<div class="chips">${acoes.join("")}</div>`;
+
+  if (!mapa.agencia && no.tipo === "decisao" && no.status === "aberta")
+    { const exec = mapa.arestas.filter((a) => a.para === no.id && a.tipo === "executa").map((a) => a.de).filter((id) => /^[A-Z]{2,}-\d+$/.test(id));
+      h += `<div class="bloco" data-rail="pen-line" data-rotulo="${t("panel.recordAnswer")}"><h3>${t("panel.recordAnswer")}</h3><textarea id="resp" rows="3" placeholder="${t("panel.answerPh")}"></textarea>${exec.length ? `<label class="marcar"><input type="checkbox" id="comentar" checked /> ${t("panel.commentOn", { ids: exec.join(", ") })}</label>` : ""}<div class="linha"><button class="btn" id="bResp">${t("panel.decided")}</button></div></div>`; }
+  else if (!mapa.agencia && no.tipo === "decisao" && no.status === "vigente")
+    h += `<div class="bloco" data-rail="pen-line" data-rotulo="${t("panel.stillValidQ")}"><h3>${t("panel.stillValidQ")}</h3><div class="linha"><button class="btn" id="bVale">${t("panel.stillValid")}</button><button class="btn sec" id="bMudou">${t("panel.changed")}</button></div><div id="subst" hidden><textarea id="sOque" rows="2" placeholder="${t("panel.nowPh")}"></textarea><textarea id="sPorque" rows="2" placeholder="${t("panel.whyChangedPh")}"></textarea><button class="btn" id="bSubst">${t("panel.replace")}</button></div></div>`;
+  if (no.tipo === "licao" && no.status === "proposta" && !lente)
+    h += `<div class="bloco" data-rail="pen-line" data-rotulo="${t("panel.approveLesson")}"><h3>${t("panel.approveQ")}</h3><div class="linha"><button class="btn" id="bAprovar">${t("panel.approveLesson")}</button><button class="btn sec" id="bDescartar">${t("common.discard")}</button></div></div>`;
+
+  const ligs = mapa.arestas.filter((a) => a.de === no.id || a.para === no.id).map((a) => ({ a, outro: mapa.nos.find((x) => x.id === (a.de === no.id ? a.para : a.de)) })).filter((x) => x.outro && emEscopo(x.outro));
+  if (ligs.length) h += `<div class="ligacoes sec" data-rail="git-fork" data-rotulo="${t("panel.links")}" data-n="${ligs.length}"><h3>${t("panel.links")} <b>${ligs.length}</b></h3><div class="segL" id="segL"></div><div id="ligs"></div></div>`;
+  $("pCorpo").innerHTML = `<div data-rail="info" data-rotulo="${t("panel.summary")}">${h}</div>`;
+  // o resumo é o primeiro bloco do corpo; as seções que estavam dentro dele sobem a irmãs pra rolagem achar cada uma
+  const resumo = $("pCorpo").firstElementChild; for (const el of [...resumo.querySelectorAll(":scope > [data-rail], :scope > .ficha > [data-rail]")]) $("pCorpo").append(el);
+  pintarChipsMarca($("pCorpo"));
+  const grupos = Object.groupBy ? Object.groupBy(ligs, (x) => x.a.tipo) : ligs.reduce((g, x) => ((g[x.a.tipo] ||= []).push(x), g), {});
+  const tiposLig = Object.keys(grupos);
+  if (tiposLig.length > 1) {
+    const seg = $("segL"); let atual = "";
+    const pintar = () => { seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.t === atual))); $("ligs").querySelectorAll(".lig").forEach((x) => (x.hidden = !!atual && x.dataset.t !== atual)); };
+    seg.innerHTML = [["", t("common.all"), ligs.length], ...tiposLig.map((tl) => [tl, rot("link", tl), grupos[tl].length])].map(([t, r, q]) => `<button data-t="${esc(t)}">${esc(r)}<b>${q}</b></button>`).join("");
+    seg.onclick = (e) => { const b = e.target.closest("button"); if (b) { atual = b.dataset.t; pintar(); } };
+    queueMicrotask(pintar);
+  }
+  for (const [tipo, lista] of Object.entries(grupos)) for (const { a, outro } of lista) {
+    const b = document.createElement("button"); b.className = "lig"; b.dataset.t = tipo;
+    b.append(glifoHTML(outro, 12)); b.insertAdjacentHTML("beforeend", `<span><em>${esc(rot("link", a.tipo))}${outro.marcaNome && mapa.agencia && !outro.raizMarca ? ` · ${esc(outro.marcaNome)}` : ""}</em>${esc(outro.titulo)}</span>`);
+    b.onclick = () => irPara(outro.id); $("ligs").append(b);
+  }
+  for (const el of $("pCorpo").querySelectorAll("[data-ir]")) el.onclick = (e) => { if (!e.target.closest("a")) irPara(el.dataset.ir); };
+  for (const el of $("pCorpo").querySelectorAll(".ficha [data-tipo]")) el.onclick = () => {
+    const outros = clientesCom(el.dataset.tipo, el.dataset.valor).filter((n) => n.id !== no.id);
+    $("pCorpo").querySelector(".mesmos")?.remove(); const alvo = el.closest(".chips");
+    alvo.insertAdjacentHTML("afterend", `<div class="mesmos sec" style="margin:8px 0"><h3>${t("file.alsoCount", { x: esc(el.textContent) })} <b>${outros.length}</b></h3><div class="chips">${outros.length ? outros.map((n) => `<span class="chip forte" data-ir="${esc(n.id)}">${esc(n.titulo)}</span>`).join("") : `<span class="chip">${t("file.onlyThis")}</span>`}</div></div>`);
+    for (const c of $("pCorpo").querySelectorAll(".mesmos [data-ir]")) c.onclick = () => irPara(c.dataset.ir);
+  };
+  iconesEm($("pCorpo"));
+  trilhoPainel();
+  $("painel").classList.add("aberto"); document.body.classList.add("com-painel");
+  $("abrirFonte") && ($("abrirFonte").onclick = () => fetch(`/api/mapa/${slug}/abrir/${no.id}`, { method: "POST" }).then((r) => toast(r.ok ? t("toast.openingExplorer") : t("toast.fileNotFound"))));
+  $("bVale") && ($("bVale").onclick = () => patch(no.id, { revisadaEm: hoje }, t("toast.confirmed")));
+  $("bMudou") && ($("bMudou").onclick = () => { $("subst").hidden = false; $("sOque").focus(); });
+  $("bSubst") && ($("bSubst").onclick = async () => { const oque = $("sOque").value.trim(); if (!oque) return $("sOque").focus(); const r = await post(`/api/mapa/${slug}/substituir/${no.id}`, { oque, porque: $("sPorque").value.trim(), titulo: oque.slice(0, 60) }); atualizar(r.mapa); irPara(r.no.id); toast(t("toast.replaced")); });
+  $("bResp") && ($("bResp").onclick = () => { const v = $("resp").value.trim(); if (!v) return $("resp").focus(); patch(no.id, { status: "vigente", resposta: v, decididaEm: hoje, comentar: !!$("comentar")?.checked }, t("toast.recorded")); });
+  const licao = (status) => post(`/api/licao/${no.licaoId}`, { status }, "PATCH").then((m) => { atualizar(m); status === "aprovada" ? irPara(no.id) : fechar(); toast(status === "aprovada" ? t("toast.lessonApproved") : t("toast.lessonDiscarded")); });
+  $("bAprovar") && ($("bAprovar").onclick = () => licao("aprovada"));
+  $("bDescartar") && ($("bDescartar").onclick = () => licao("descartada"));
+}
+/** Trilho do painel: um ícone por seção, com contagem; clicar rola até ela, rolar acende o ícone dela. */
+function trilhoPainel() {
+  const corpo = $("pCorpo"), nav = $("pTrilho"), secs = [...corpo.querySelectorAll(":scope > [data-rail]")];
+  $("painel").classList.toggle("com-trilho", secs.length >= 3);
+  corpo.scrollTop = 0;
+  if (secs.length < 3) { nav.innerHTML = ""; corpo.onscroll = null; return; }
+  nav.innerHTML = `<span class="marcador"></span>` + secs.map((el, i) => `<button data-i="${i}" title="${esc(el.dataset.rotulo)}" aria-label="${esc(el.dataset.rotulo)}"><img data-icon="${el.dataset.rail}" alt="" />${el.dataset.n ? `<b>${el.dataset.n}</b>` : ""}</button>`).join("");
+  iconesEm(nav);
+  const bts = [...nav.querySelectorAll("button")], marc = nav.querySelector(".marcador");
+  const acender = (i) => { bts.forEach((b, j) => b.setAttribute("aria-current", String(j === i))); marc.style.transform = `translateY(${bts[i].offsetTop - 6}px)`; };
+  bts.forEach((b, i) => (b.onclick = () => { corpo.scrollTo({ top: secs[i].offsetTop - corpo.offsetTop - 6 }); acender(i); }));
+  corpo.onscroll = () => {
+    const y = corpo.scrollTop + 24, fim = corpo.scrollTop + corpo.clientHeight >= corpo.scrollHeight - 4;
+    let i = 0; secs.forEach((el, j) => { if (el.offsetTop - corpo.offsetTop <= y) i = j; });
+    acender(fim ? secs.length - 1 : i);
+  };
+  acender(0);
+}
+function fechar() { selecionado = null; $("painel").classList.remove("aberto"); document.body.classList.remove("com-painel"); }
+function irPara(id) { const n = G.graphData().nodes.find((x) => x.id === id); if (!n) return; abrir(n); if (visao !== "quadro") { const z = Math.max(G.zoom(), 1.6); if (z !== G.zoom()) G.zoom(z, 600); G.centerAt(n.x + 200 / z, n.y, 600); } }
+$("pFechar").onclick = fechar;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("dlg").open) fechar(); });
+
+const post = (url, body, method = "POST") => fetch(url, { method, body: JSON.stringify(body) }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.erro); return j; });
+async function patch(id, mud, msg) {
+  const r = await post(`/api/mapa/${slug}/no/${id}`, mud, "PATCH"); atualizar(r.mapa); irPara(id);
+  toast(r.erroComentario ? t("toast.commentFailed", { msg }) : r.comentadas?.length ? t("toast.commentedOn", { msg, ids: r.comentadas.join(", ") }) : msg);
+}
+function atualizar(novo) {
+  if (novo.agencia) AG = novo;
+  else if (!novo.nos.some((n) => n.board)) { const ids = new Set(novo.nos.map((n) => n.id)); novo.nos.push(...mapa.nos.filter((n) => n.board && !ids.has(n.id))); novo.arestas.push(...mapa.arestas.filter((a) => a.board)); } // demandas do board não são gravadas no mapa
+  for (const n of novo.nos) if ((n.raiz || n.raizMarca) && !n.ficha) n.ficha = mapa.nos.find((x) => x.id === n.id)?.ficha;
+  mapa = novo; ESC = escopo(); visMemo.clear(); G.graphData(dadosGrafo()); legenda(); topo(); quadro(); acordar(); }
+
+// ---------- revisar ----------
+function abrirRevisar() {
+  const lista = mapa.nos.filter(precisaRevisar), abertas = mapa.nos.filter((n) => n.status === "aberta");
+  dialogo(t("review.title"), `<div id="rv1"></div><div id="rv2"></div>`);
+  const bloco = (el, titulo, itens, sub) => {
+    el.insertAdjacentHTML("beforeend", `<h3 style="margin:4px 0;font-size:13px">${titulo} · ${itens.length}</h3>`);
+    for (const n of itens) { const b = document.createElement("button"); b.className = "lig"; b.append(glifoHTML(n, 12)); b.insertAdjacentHTML("beforeend", `<span><em>${esc(sub(n))}</em>${esc(n.titulo)}</span>`); b.onclick = () => { $("dlg").close(); irPara(n.id); }; el.append(b); }
+  };
+  bloco($("rv1"), t("review.confirm"), lista, (n) => t("review.since", { d: fmtData(n.revisadaEm || n.quando) }));
+  bloco($("rv2"), t("review.waiting"), abertas, (n) => n.quem || "");
+}
+
+// ---------- capturar ----------
+function abaCapturar(aba) {
+  const pend = mapa.pendentes || [];
+  const corpoIA = `<p class="dica">${t("capture.hint")}</p>
+    <input class="txt" id="cOrigem" placeholder="${t("capture.originPh")}" />
+    <textarea id="cTexto" rows="8" placeholder="${t("capture.textPh")}"></textarea>
+    <div><button class="btn" id="cExtrair">${t("capture.extract")}</button></div><div id="cProps" style="display:grid;gap:8px">${pend.map(cardPend).join("")}</div>`;
+  const opcoes = mapa.nos.filter((n) => n.tipo !== "decisao" && n.tipo !== "pessoa").map((n) => `<option value="${n.id}">${esc(n.titulo)}</option>`).join("");
+  const corpoMao = `<input class="txt" id="mTitulo" placeholder="${t("capture.titlePh")}" />
+    <textarea id="mOque" rows="2" placeholder="${t("capture.whatPh")}"></textarea><textarea id="mPorque" rows="2" placeholder="${t("capture.whyPh")}"></textarea>
+    <div class="grid2"><input class="txt" id="mQuem" placeholder="${t("capture.whoPh")}" /><input class="txt" id="mFonte" placeholder="${t("capture.wherePh")}" />
+      <select class="txt" id="mClasse"><option value="gosto">${t("capture.classTaste")}</option><option value="fonte">${t("capture.classSource")}</option></select>
+      <select class="txt" id="mForca"><option value="preferencia">${t("capture.forcePref")}</option><option value="restricao">${t("capture.forceRestr")}</option></select>
+      <select class="txt" id="mStatus"><option value="vigente">${t("capture.statusDecided")}</option><option value="aberta">${t("capture.statusOpen")}</option></select>
+      <select class="txt" id="mAlcance"><option value="marca">${t("capture.scopeBrand")}</option><option value="projeto">${t("capture.scopeProject")}</option></select></div>
+    <select class="txt" id="mAlvos" multiple size="6" aria-label="${t("capture.affects")}">${opcoes}</select>
+    <div><button class="btn" id="mSalvar">${t("capture.save")}</button></div>`;
+  dialogo(t("capture.title"), aba === "ia" ? corpoIA : corpoMao, `<button class="aba" data-aba="ia" ${aba === "ia" ? "aria-current" : ""}>${t("capture.tabPaste")}</button><button class="aba" data-aba="mao" ${aba === "mao" ? "aria-current" : ""}>${t("capture.tabManual")}</button>`);
+  $("dlg").querySelectorAll("[data-aba]").forEach((b) => (b.onclick = () => abaCapturar(b.dataset.aba)));
+  if (aba === "ia") {
+    ligarPend();
+    $("cExtrair").onclick = async () => {
+      const texto = $("cTexto").value; if (!texto.trim()) return $("cTexto").focus();
+      $("cExtrair").disabled = true; $("cExtrair").textContent = t("capture.reading");
+      try { const r = await post(`/api/mapa/${slug}/extrair`, { texto, origem: $("cOrigem").value.trim() }); atualizar(r.mapa); abaCapturar("ia"); }
+      catch (e) { toast(e.message); $("cExtrair").disabled = false; $("cExtrair").textContent = t("capture.extract"); }
+    };
+  } else {
+    $("mSalvar").onclick = async () => {
+      const titulo = $("mTitulo").value.trim(), oque = $("mOque").value.trim(); if (!titulo || !oque) return (titulo ? $("mOque") : $("mTitulo")).focus();
+      const r = await post(`/api/mapa/${slug}/decisao`, { titulo, oque, porque: $("mPorque").value.trim(), quem: $("mQuem").value.trim(), fonte: $("mFonte").value.trim(), classe: $("mClasse").value, forca: $("mForca").value, status: $("mStatus").value, alcance: $("mAlcance").value, alvos: [...$("mAlvos").selectedOptions].map((o) => o.value) });
+      $("dlg").close(); atualizar(r.mapa); setTimeout(() => irPara(r.no.id), 400);
+    };
+  }
+}
+function cardPend(p) {
+  const alvos = p.alvos.map((a) => mapa.nos.find((n) => n.id === a)?.titulo).filter(Boolean).join(", ");
+  const resolve = p.resolve && mapa.nos.find((n) => n.id === p.resolve)?.titulo;
+  return `<div class="prop" data-pid="${p.pid}"><span class="t">${esc(p.titulo)}</span><span>${esc(p.oque)}</span>${p.porque ? `<span class="q">${t("capture.why", { x: esc(p.porque) })}</span>` : ""}${p.trecho ? `<span class="q">“${esc(p.trecho)}”</span>` : ""}
+    ${resolve ? `<span class="q" style="color:var(--aberta)">${t("capture.answers", { x: esc(resolve) })}</span>` : ""}
+    <span class="q">${t(p.classe === "fonte" ? "capture.kindSource" : "capture.kindTaste")} · ${t(p.forca === "restricao" ? "force.restricao" : "force.preferencia")} · ${t(p.status === "aberta" ? "status.aberta" : "status.decidida")}${p.quem ? " · " + esc(p.quem) : ""}${alvos ? " · " + t("capture.affectsList", { x: esc(alvos) }) : ""}</span>
+    <div class="linha"><button class="btn" data-ok>${t("common.confirm")}</button><button class="btn sec" data-no>${t("common.discard")}</button></div></div>`;
+}
+function ligarPend() {
+  $("dlg").querySelectorAll(".prop").forEach((el) => {
+    const pid = el.dataset.pid;
+    el.querySelector("[data-ok]").onclick = async () => { const r = await post(`/api/mapa/${slug}/pendente/${pid}`, {}); atualizar(r.mapa); el.remove(); };
+    el.querySelector("[data-no]").onclick = async () => { const r = await post(`/api/mapa/${slug}/pendente/${pid}`, {}, "DELETE"); atualizar(r.mapa); el.remove(); };
+  });
+}
+function dialogo(titulo, html, abas = "") {
+  $("dlg").innerHTML = `<div class="cab"><h2>${titulo}</h2>${abas}<button class="aba" id="dFechar" aria-label="${t("common.close")}">×</button></div><div class="miolo">${html}</div>`;
+  $("dFechar").onclick = () => $("dlg").close();
+  if (!$("dlg").open) $("dlg").showModal();
+}
+
+// ---------- enquadrar: zoomToFit com teto ----------
+// Com 1 ou 2 nós o fit vira um logo do tamanho da tela. O teto mantém o mapa legível como mapa; o piso, que ninguém se perca.
+const ZOOM_MAX = 2.4, ZOOM_MIN = 0.08;
+function enquadrar(ms = 700, pad = 90, filtro = () => true) {
+  const bb = G.getGraphBbox(filtro); if (!bb || ![...bb.x, ...bb.y].every(Number.isFinite)) return;
+  pad = Math.min(pad, innerWidth * 0.06);
+  const el = $("grafo"), esq = $("legenda") && !$("legenda").classList.contains("fechada") && innerWidth > 720 ? 280 : 0, dir = document.body.classList.contains("com-painel") ? 416 : 0;
+  const W = el.clientWidth - esq - dir - pad * 2, H = el.clientHeight - 140 - pad * 2;
+  const bw = Math.max(1, bb.x[1] - bb.x[0]), bh = Math.max(1, bb.y[1] - bb.y[0]);
+  const k = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(W / bw, H / bh)));
+  // o centro compensa os painéis: o miolo útil fica entre a lateral e o painel
+  const cx = (bb.x[0] + bb.x[1]) / 2 - (esq - dir) / 2 / k, cy = (bb.y[0] + bb.y[1]) / 2 - 30 / k;
+  G.centerAt(cx, cy, ms); G.zoom(k, ms);
+}
+
+// ---------- seletor: porte vanilla do @visant/searchable-select ----------
+// Gatilho com o glifo de quem/o quê está escolhido; lista com busca, grupos e avatar à esquerda; teclado completo.
+function seletor(raiz, { grupos, valor, rotulo, aoMudar, aoApontar, busca, semGlifoNoGatilho }) {
+  const todas = grupos.flatMap((g) => g.ops);
+  const glifo = (o, px) => (o.no ? glifoHTML(o.no, px) : document.createElement("i"));
+  raiz.innerHTML = `<button type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(rotulo)}"></button><div class="lista" role="listbox" aria-label="${esc(rotulo)}"></div>`;
+  const [gat, lista] = raiz.children;
+  let ativo = 0, filtro = "";
+  const pintarGatilho = () => {
+    const o = todas.find((x) => x.valor === valor) || todas[0]; gat.replaceChildren();
+    if (!semGlifoNoGatilho) gat.append(glifo(o, 22));
+    gat.insertAdjacentHTML("beforeend", `<span>${esc(o.rotulo)}</span><img class="chev" data-icon="chevron-down" alt="" />`); iconesEm(gat);
+  };
+  const visiveis = () => grupos.map((g) => ({ ...g, ops: g.ops.filter((o) => !filtro || `${o.rotulo} ${g.titulo}`.toLowerCase().includes(filtro)) })).filter((g) => g.ops.length);
+  const pintarLista = () => {
+    const vs = visiveis(), planas = vs.flatMap((g) => g.ops); ativo = Math.min(ativo, Math.max(0, planas.length - 1));
+    const campo = lista.querySelector("input");
+    lista.querySelectorAll(":scope > :not(input)").forEach((e) => e.remove());
+    let i = 0;
+    for (const g of vs) {
+      if (g.titulo) lista.insertAdjacentHTML("beforeend", `<h6>${esc(g.titulo)}</h6>`);
+      const ul = document.createElement("ul");
+      for (const o of g.ops) {
+        const li = document.createElement("li"); li.setAttribute("role", "option"); li.dataset.i = i; li.dataset.ativo = i === ativo ? "1" : "0";
+        li.setAttribute("aria-selected", String(o.valor === valor));
+        li.append(glifo(o, 22)); li.insertAdjacentHTML("beforeend", `<span>${esc(o.rotulo)}</span><span class="q">${o.q ?? ""}</span>`);
+        li.onpointermove = () => { if (ativo !== +li.dataset.i) { ativo = +li.dataset.i; lista.querySelectorAll("li").forEach((x) => (x.dataset.ativo = x === li ? "1" : "0")); } };
+        li.onclick = () => escolher(o.valor);
+        if (aoApontar) li.onpointerenter = () => aoApontar(o.valor);
+        ul.append(li); i++;
+      }
+      lista.append(ul);
+    }
+    if (!planas.length) lista.insertAdjacentHTML("beforeend", `<div class="nada">${esc(t("common.nothingFor", { q: filtro }))}</div>`);
+    if (campo) lista.prepend(campo);
+  };
+  const abrir = (sim) => {
+    raiz.classList.toggle("aberto", sim); gat.setAttribute("aria-expanded", String(sim));
+    if (sim) {
+      filtro = ""; ativo = Math.max(0, todas.findIndex((o) => o.valor === valor));
+      if (busca && !lista.querySelector("input")) { const c = document.createElement("input"); c.placeholder = t("common.search"); c.oninput = () => { filtro = c.value.toLowerCase().trim(); ativo = 0; pintarLista(); }; c.onkeydown = tecla; lista.prepend(c); }
+      const c = lista.querySelector("input"); if (c) c.value = "";
+      pintarLista(); (c || lista).focus?.(); lista.querySelector('[data-ativo="1"]')?.scrollIntoView({ block: "nearest" });
+    }
+  };
+  const escolher = (v) => { abrir(false); gat.focus(); if (v === valor) return; valor = v; pintarGatilho(); aoMudar(v); };
+  const tecla = (e) => {
+    const planas = visiveis().flatMap((g) => g.ops);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); abrir(false); gat.focus(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); ativo = (ativo + (e.key === "ArrowDown" ? 1 : -1) + planas.length) % planas.length; pintarLista(); lista.querySelector('[data-ativo="1"]')?.scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "Enter" && planas[ativo]) { e.preventDefault(); escolher(planas[ativo].valor); }
+    else if (e.key === "Tab") abrir(false);
+  };
+  lista.tabIndex = -1; lista.onkeydown = tecla;
+  gat.onclick = () => abrir(!raiz.classList.contains("aberto"));
+  gat.onkeydown = (e) => { if (e.key === "ArrowDown" && !raiz.classList.contains("aberto")) { e.preventDefault(); abrir(true); } };
+  document.addEventListener("pointerdown", (e) => { if (!raiz.contains(e.target)) abrir(false); });
+  raiz.__escolher = escolher;
+  pintarGatilho();
+}
+
+// ---------- início ----------
+// Os dados já saíram lá no <head> (window.__boot), em paralelo com o motor do grafo. O mapa e o índice do seletor
+// destravam a tela; a agência (trilho de marcas, Demandas) chega quando chegar, com esqueleto só se demorar.
+const BOOT = window.__boot;
+const lista = await Promise.all([BOOT.mapa, BOOT.indice.catch(() => null)]).then(([m, l]) => ((mapa = m), l)).catch((e) => {
+  document.body.classList.add("pronto");
+  document.body.insertAdjacentHTML("beforeend", `<div class="dock falha" role="alert">${t("app.loadError")}<button class="btn sec" type="button" onclick="location.reload()">${t("common.retry")}</button></div>`);
+  throw e;
+});
+// seletor: nome, logo e raiz de cada mapa vêm de um índice leve (antes: baixava todos os mapas inteiros)
+const nomes = (lista || [{ slug, marca: mapa.marca, logo: mapa.logo, raiz: mapa.nos.find((n) => n.raiz) || {} }])
+  .map(({ slug: s, marca, logo, raiz: r }) => [s, marca, { ...r, id: `sel:${s}`, titulo: marca, marcaNome: marca, logo: r.logo || logo, raiz: false, raizMarca: true, agencia: s === "agencia" }]);
+seletor($("trocaMapa"), { valor: slug, rotulo: t("mapPicker.label"), semGlifoNoGatilho: true, busca: true,
+  grupos: [{ titulo: "", ops: nomes.filter(([s]) => s === "agencia").map(([s, , raiz]) => ({ valor: s, rotulo: t("mapPicker.agency"), no: raiz })) },
+           { titulo: t("mapPicker.brands"), ops: nomes.filter(([s]) => s !== "agencia").map(([s, nome, raiz]) => ({ valor: s, rotulo: nome, no: raiz })) }],
+  aoMudar: (v) => (location.search = `?mapa=${v}`), aoApontar: preBuscar });
+window.__corRaiz = mapa.cor || mapa.nos.find((n) => n.cores)?.cores.find(visivelNoEscuro) || COR.text; // tempero: o anel da raiz usa a cor da própria marca
+document.title = `${mapa.marca} · Visant Atlas`;
+if (slug === "agencia") AG = mapa; else buscarAG(BOOT.ag);
+if (filtroMarca) pessoasMarca = pessoasDe(filtroMarca);
+ESC = escopo(); G.zoom(0.7);
+// pré-aquece: pede ícones, logos, fotos e miniaturas do que vai aparecer; espera no máximo 250ms (abaixo do limiar de loader)
+{
+  const c = document.createElement("canvas").getContext("2d");
+  for (const n of mapa.nos) { carregar(logos, n.id, logoDe(n)); if (emEscopo(n) && visivel(n)) { carregar(imgs, n.id, n.img); glifo(c, n, 0, 0); } }
+  const imagens = [imgs, logos, fotos].flatMap((o) => Object.values(o)).map((im) => im.decode().catch(() => {}));
+  await Promise.race([Promise.allSettled([...Object.values(svgTxt), ...imagens]), new Promise((r) => setTimeout(r, 250))]);
+}
+topo(); legenda();
+{ const aq = aquecePara(mapa.nos.length); G.warmupTicks(aq).cooldownTicks(220 - aq); } // total de ticks igual ao de antes (220)
+G.graphData(dadosGrafo());
+glifoEm($("marcaGlifo"), mapa.nos.find((n) => n.raiz));
+forcas();
+if (visao === "quadro" || visao === "demandas") trocarVisao(visao);
+document.body.classList.add("pronto"); // docks entram no lugar
+// o grafo aparece no 1º tick depois do aquecimento, já enquadrado: nada de nascer longe e pular pro enquadramento
+const revelar = (forcar) => {
+  if (revelado) return;
+  // o 1º tick pode vir antes do force-graph processar o graphData (é assíncrono): espera os nós terem posição
+  if (forcar !== true && !G.graphData().nodes.every((n) => Number.isFinite(n.x))) return;
+  revelado = performance.now();
+  if (visao !== "quadro") enquadrar(0, 110, (n) => emEscopo(n) && visivel(n));
+  requestAnimationFrame(() => document.body.classList.add("vivo"));
+  const alvo = params.get("no"); if (alvo) setTimeout(() => irPara(alvo), 350);
+};
+G.onEngineTick(revelar); setTimeout(() => revelar(true), 1500);
+// quando a física assenta: se o grafo cresceu além da tela e ninguém mexeu na câmera, um ajuste suave (passagem, 600ms)
+let mexeu = false;
+for (const ev of ["pointerdown", "wheel"]) $("grafo").addEventListener(ev, () => (mexeu = true), { passive: true, once: true });
+G.onEngineStop(() => {
+  if (mexeu || selecionado || visao === "quadro" || visao === "demandas" || params.get("no")) return;
+  const f = (n) => emEscopo(n) && visivel(n), bb = G.getGraphBbox(f); if (!bb) return;
+  const a = G.graph2ScreenCoords(bb.x[0], bb.y[0]), b = G.graph2ScreenCoords(bb.x[1], bb.y[1]);
+  if (a.x < 8 || a.y < 8 || b.x > innerWidth - 8 || b.y > innerHeight - 8) enquadrar(600, 110, f);
+}); // rede: se o motor não tickar (grafo vazio), aparece mesmo assim
+window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)
+</script>
+</body>
+</html>

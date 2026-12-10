@@ -1,0 +1,7 @@
+# gitleaks: default rules + paths that never reach git (the same ones .gitignore excludes).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local files excluded by .gitignore"
+paths = ['''(^|/)\.env(\.[^/]*)?$''', '''(^|/)workspace/''', '''(^|/)node_modules/''']

@@ -1,0 +1,170 @@
+{
+  "slug": "atelier-lumen",
+  "marca": "Atelier Lumen",
+  "logo": "/midia/_logos/atelier-lumen.svg",
+  "atualizado": "2026-12-01",
+  "nos": [
+    {
+      "id": "raiz",
+      "tipo": "marca",
+      "raiz": true,
+      "titulo": "Atelier Lumen",
+      "texto": "Handmade lighting studio. Lamps that read as furniture, not fixtures."
+    },
+    {
+      "id": "proj-id",
+      "tipo": "projeto",
+      "titulo": "Visual identity",
+      "texto": "Logo, palette, type and the first catalog.",
+      "quando": "2026-11-10"
+    },
+    {
+      "id": "proj-site",
+      "tipo": "projeto",
+      "titulo": "Website",
+      "texto": "Catalog site with one product per screen.",
+      "quando": "2026-12-15"
+    },
+    {
+      "id": "pes-cliente",
+      "tipo": "pessoa",
+      "titulo": "Lia Moreau",
+      "texto": "Founder. Decides taste and naming."
+    },
+    {
+      "id": "m-paleta",
+      "tipo": "elemento",
+      "titulo": "Palette",
+      "texto": "Warm paper, brass and one deep ink."
+    },
+    {
+      "id": "m-voz",
+      "tipo": "elemento",
+      "titulo": "Voice",
+      "texto": "Quiet, precise, a little poetic."
+    },
+    {
+      "id": "d-sem-neon",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "restricao",
+      "status": "vigente",
+      "titulo": "No neon, ever",
+      "oque": "Client vetoed any neon or saturated accent.",
+      "porque": "The light is the product; the brand must not compete with it.",
+      "quem": "cliente",
+      "quando": "2026-11-04",
+      "trecho": "the lamp is the only thing that glows"
+    },
+    {
+      "id": "d-papel",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "preferencia",
+      "status": "vigente",
+      "titulo": "Paper over white",
+      "oque": "Backgrounds use warm paper, never pure white.",
+      "porque": "Pure white looked like a hardware store.",
+      "quem": "cliente",
+      "quando": "2026-11-06"
+    },
+    {
+      "id": "d-serif",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "preferencia",
+      "status": "aberta",
+      "titulo": "Serif for headlines?",
+      "oque": "Still open: a light serif for headlines or keep everything sans.",
+      "quem": "estudio",
+      "quando": "2026-11-20"
+    },
+    {
+      "id": "d-catalogo",
+      "tipo": "decisao",
+      "classe": "fonte",
+      "forca": "restricao",
+      "status": "vigente",
+      "titulo": "The price list is the source",
+      "oque": "Prices on the site come only from the shared price sheet.",
+      "quando": "2026-11-12"
+    },
+    {
+      "id": "p-logo",
+      "tipo": "peca",
+      "titulo": "Logo, final",
+      "texto": "Wordmark with a filament-thin crossbar.",
+      "status": "aprovada"
+    },
+    {
+      "id": "ref-japao",
+      "tipo": "referencia",
+      "titulo": "Paper lanterns",
+      "texto": "Akari lamps: light as a material.",
+      "trecho": "moodboard, slide 3"
+    }
+  ],
+  "arestas": [
+    {
+      "de": "proj-id",
+      "para": "raiz",
+      "tipo": "de"
+    },
+    {
+      "de": "proj-site",
+      "para": "raiz",
+      "tipo": "de"
+    },
+    {
+      "de": "pes-cliente",
+      "para": "raiz",
+      "tipo": "de"
+    },
+    {
+      "de": "m-paleta",
+      "para": "proj-id",
+      "tipo": "compõe"
+    },
+    {
+      "de": "m-voz",
+      "para": "raiz",
+      "tipo": "compõe"
+    },
+    {
+      "de": "d-sem-neon",
+      "para": "m-paleta",
+      "tipo": "restringe"
+    },
+    {
+      "de": "d-papel",
+      "para": "m-paleta",
+      "tipo": "define"
+    },
+    {
+      "de": "d-serif",
+      "para": "proj-id",
+      "tipo": "questiona"
+    },
+    {
+      "de": "d-catalogo",
+      "para": "proj-site",
+      "tipo": "trava"
+    },
+    {
+      "de": "p-logo",
+      "para": "proj-id",
+      "tipo": "gerou"
+    },
+    {
+      "de": "ref-japao",
+      "para": "d-sem-neon",
+      "tipo": "inspira"
+    },
+    {
+      "de": "pes-cliente",
+      "para": "d-sem-neon",
+      "tipo": "decidiu"
+    }
+  ],
+  "pendentes": []
+}

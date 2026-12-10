@@ -1,0 +1,102 @@
+{
+  "slug": "orla",
+  "marca": "Orla Coffee",
+  "logo": "/midia/_logos/orla.svg",
+  "atualizado": "2026-12-03",
+  "nos": [
+    {
+      "id": "raiz",
+      "tipo": "marca",
+      "raiz": true,
+      "titulo": "Orla Coffee",
+      "texto": "Seaside coffee bar. Slow mornings, salt air, good beans."
+    },
+    {
+      "id": "proj-emb",
+      "tipo": "projeto",
+      "titulo": "Packaging",
+      "texto": "Bags for three blends and a cold-brew can.",
+      "quando": "2026-12-05"
+    },
+    {
+      "id": "pes-cliente",
+      "tipo": "pessoa",
+      "titulo": "Davi Rocha",
+      "texto": "Owner and roaster."
+    },
+    {
+      "id": "m-cor",
+      "tipo": "elemento",
+      "titulo": "Color",
+      "texto": "Sand, sea glass and a burnt orange for the roast."
+    },
+    {
+      "id": "d-sem-clichê",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "restricao",
+      "status": "vigente",
+      "titulo": "No beach clichés",
+      "oque": "No palm trees, waves or surfboards on the packaging.",
+      "porque": "Every café on the coast already uses them.",
+      "quem": "cliente",
+      "quando": "2026-11-15"
+    },
+    {
+      "id": "d-mapa",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "preferencia",
+      "status": "vigente",
+      "titulo": "Origin as a map",
+      "oque": "Each blend shows its origin as a hand-drawn map fragment.",
+      "quem": "estudio",
+      "quando": "2026-11-18"
+    },
+    {
+      "id": "p-saco",
+      "tipo": "peca",
+      "titulo": "Blend bag, round 2",
+      "texto": "Kraft bag with the map band.",
+      "status": "em revisão"
+    }
+  ],
+  "arestas": [
+    {
+      "de": "proj-emb",
+      "para": "raiz",
+      "tipo": "de"
+    },
+    {
+      "de": "pes-cliente",
+      "para": "raiz",
+      "tipo": "de"
+    },
+    {
+      "de": "m-cor",
+      "para": "raiz",
+      "tipo": "compõe"
+    },
+    {
+      "de": "d-sem-clichê",
+      "para": "proj-emb",
+      "tipo": "restringe"
+    },
+    {
+      "de": "d-mapa",
+      "para": "proj-emb",
+      "tipo": "define"
+    },
+    {
+      "de": "p-saco",
+      "para": "proj-emb",
+      "tipo": "gerou"
+    },
+    {
+      "de": "d-mapa",
+      "para": "p-saco",
+      "tipo": "moldou"
+    }
+  ],
+  "pendentes": []
+}

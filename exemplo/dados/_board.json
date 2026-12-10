@@ -1,0 +1,80 @@
+{
+  "fonte": "exemplo",
+  "sincronizado": "2026-12-03T12:00:00Z",
+  "pessoas": [
+    {
+      "id": "ana",
+      "nome": "Ana Souza",
+      "papel": "dono",
+      "casa": [
+        "Ana"
+      ]
+    },
+    {
+      "id": "bia",
+      "nome": "Bia Lins",
+      "papel": "freelancer",
+      "casa": [
+        "Bia"
+      ]
+    }
+  ],
+  "clientes": [
+    {
+      "id": "atelier-lumen",
+      "nome": "Atelier Lumen",
+      "mapa": "atelier-lumen",
+      "logo": "/midia/_logos/atelier-lumen.svg",
+      "busca": [
+        "Lumen"
+      ]
+    },
+    {
+      "id": "orla",
+      "nome": "Orla Coffee",
+      "mapa": "orla",
+      "logo": "/midia/_logos/orla.svg",
+      "busca": [
+        "Orla"
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "id": "job-1",
+      "cliente": "orla",
+      "titulo": "Orla — cold-brew can",
+      "status": "Iniciar",
+      "data": "2026-12-10"
+    }
+  ],
+  "tarefas": [
+    {
+      "id": "T-1",
+      "cliente": "atelier-lumen",
+      "titulo": "Catalog photography brief",
+      "estado": "Em progresso",
+      "resp": "ana",
+      "prazo": "2026-12-12",
+      "liga": "atelier-lumen:proj-site"
+    },
+    {
+      "id": "T-2",
+      "cliente": "atelier-lumen",
+      "titulo": "Test serif headlines",
+      "estado": "Agendado",
+      "resp": "bia",
+      "prazo": "2026-12-08",
+      "liga": "atelier-lumen:d-serif"
+    },
+    {
+      "id": "T-3",
+      "cliente": "orla",
+      "titulo": "Blend bag, round 3",
+      "estado": "Em progresso",
+      "resp": "bia",
+      "prazo": "2026-12-20",
+      "liga": "orla:p-saco"
+    }
+  ]
+}

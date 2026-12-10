@@ -1,0 +1,90 @@
+# Visant Atlas
+
+[English](README.md)
+
+Um mapa das decisões por trás de cada marca que você desenha. O Atlas guarda o que o cliente aprovou, vetou ou deixou em aberto, qual arquivo manda e qual tarefa está esperando qual decisão. Mostra tudo num grafo por marca, e num mapa do estúdio inteiro.
+
+Gosto é histórico de decisões. O Atlas guarda esse histórico num lugar onde um designer novo, um freelancer ou uma IA consegue ler antes de começar.
+
+## Começar
+
+```bash
+git clone https://github.com/pedrojaques99/visant-atlas
+cd visant-atlas
+npm install
+npm run init -- "Seu estúdio"
+npm run dev
+```
+
+Abra http://localhost:5208. Ele já vem com duas marcas de exemplo, que são fictícias: dá pra mexer à vontade e depois trocar pelas suas.
+
+Precisa de Node 20 ou mais novo. Os scripts em Python (miniaturas, logos, fotos) são opcionais e usam Pillow.
+
+## Seus dados continuam seus
+
+O código é público. Seus dados não fazem parte dele.
+
+| Onde | O quê | Vai pro git? |
+|---|---|---|
+| `workspace/` (ou `ATLAS_DIR`) | `atlas.config.json`, `dados/` (mapas, tarefas, lições, acessos), `midia/` | Não |
+| `.env` | Chaves e tokens | Não |
+| todo o resto | o motor, o exemplo, as receitas, os testes | Sim |
+
+Se quiser histórico e backup do workspace, guarde ele num repositório privado separado.
+
+Antes de cada push, rode `npm run check:secrets`. Ele lê do seu workspace os nomes das suas marcas, clientes e pessoas e falha se algum aparecer num arquivo que o git publicaria. Também roda o [gitleaks](https://github.com/gitleaks/gitleaks), se estiver instalado. O CI roda o gitleaks em todo pull request.
+
+## Conectar suas ferramentas
+
+Toda ferramenta entra por [MCP](https://modelcontextprotocol.io). Qualquer serviço com servidor MCP alimenta o Atlas, por HTTP ou por um comando local. Se a ferramenta não tem MCP, exporte um CSV.
+
+```bash
+npm run connect     # escolhe a receita, diz o nome da variável com a chave, mostra 5 tarefas, salva
+npm run sync        # puxa as tarefas de todos os conectores
+```
+
+O conector fica no `workspace/atlas.config.json` e guarda só o nome da variável de ambiente, nunca a chave:
+
+```json
+{ "id": "linear", "receita": "linear", "tokenEnv": "LINEAR_API_KEY" }
+```
+
+As receitas em `receitas/` dizem como a saída de cada ferramenta vira tarefa no Atlas: qual ferramenta chamar, com quais argumentos, e qual campo é o título, o responsável, o prazo e assim por diante. Pra acrescentar uma ferramenta, copie uma receita e ajuste. Veja [receitas/README.md](receitas/README.md).
+
+| Receita | Situação |
+|---|---|
+| Arquivo CSV | testada |
+| Visant Board | testada |
+| Linear | ainda não testada |
+| GitHub Issues | ainda não testada |
+
+## Captura por IA (opcional)
+
+Cole uma conversa de WhatsApp, a transcrição de uma call ou um e-mail. A IA propõe as decisões que encontrar, e nada entra no mapa sem alguém confirmar. O provedor é escolhido no `atlas.config.json`:
+
+```json
+"ia": { "provedor": "anthropic" }                                   // Claude (ANTHROPIC_API_KEY ou `ant auth login`)
+"ia": { "provedor": "gemini", "tokenEnv": "GEMINI_API_KEY" }
+"ia": { "provedor": "openai", "baseUrl": "http://localhost:11434/v1" } // qualquer endpoint compatível, ex.: Ollama
+```
+
+Sem provedor, a captura continua funcionando à mão.
+
+## Acesso
+
+Na sua máquina, você é o admin. Com o Atlas num servidor, cada pessoa entra por um link pessoal com token (`npm run invite -- <pessoa>`). O cargo decide o que cada um vê: só admin e comercial veem negócios e valores, e o freelancer só vê as marcas onde tem tarefa. O que o cargo não pode ver é cortado no servidor, não só escondido na tela.
+
+## Comandos
+
+| Comando | O que faz |
+|---|---|
+| `npm run dev` | sobe o Atlas na porta 5208 (`PORT` muda) |
+| `npm run init` | cria o workspace a partir do exemplo |
+| `npm run connect` / `sync` | conecta uma ferramenta e puxa as tarefas |
+| `npm run invite -- <pessoa>` | imprime o link pessoal uma vez; `--revogar` revoga |
+| `npm test` | roda os testes |
+| `npm run check:secrets` | procura nomes privados e segredos antes do push |
+
+## Licença
+
+[Apache 2.0](LICENSE).

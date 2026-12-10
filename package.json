@@ -1,0 +1,33 @@
+{
+  "name": "visant-atlas",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "init": "node scripts/init.mjs",
+    "connect": "node scripts/conectar.mjs",
+    "sync": "node scripts/sync.mjs",
+    "invite": "node scripts/convite.mjs",
+    "icons": "node scripts/catalogo-icones.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "check:secrets": "node scripts/sem-segredos.mjs",
+    "board": "node scripts/sync-board.mjs",
+    "miniaturas": "python scripts/miniaturas.py",
+    "logos": "python scripts/logos.py",
+    "avatares": "python scripts/avatares.py"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@modelcontextprotocol/client": "^2.5.0",
+    "csv-parse": "^7.0.3"
+  },
+  "version": "0.1.0",
+  "description": "A map of the decisions behind every brand you design: taste, sources of truth, tasks and lessons, connected to your own tools over MCP.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pedrojaques99/visant-atlas"
+  }
+}

@@ -1,0 +1,304 @@
+// Visant Atlas: servidor. Node puro, sem dependências.
+// npm run dev → http://localhost:5208 (dados em ATLAS_DIR, padrão ./workspace)
+import { createServer } from "node:http";
+import { readFileSync, writeFileSync, existsSync, readdirSync, renameSync, statSync } from "node:fs";
+import { extname, join, resolve, normalize, dirname } from "node:path";
+import { spawn } from "node:child_process";
+import { gzipSync, brotliCompressSync, constants as ZC } from "node:zlib";
+import { createHash } from "node:crypto";
+import { RAIZ, ATLAS, DADOS, MIDIA, CONFIG_ARQ, config } from "./scripts/lugar.mjs";
+import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
+import { gerarJson } from "./scripts/ia.mjs";
+import { identificar, trocarToken, veMarca } from "./scripts/identidade.mjs";
+import { podarMapa } from "./scripts/acessos.mjs";
+import { sincronizar } from "./scripts/sync-board.mjs";
+
+const PORTA = Number(process.env.PORT) || 5208;
+
+const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json" };
+const arqMapa = (slug) => join(DADOS, `${slug.replace(/[^a-z0-9-]/g, "")}.json`);
+const lerMapa = (slug) => JSON.parse(readFileSync(arqMapa(slug), "utf8"));
+function gravarMapa(slug, mapa) { // grava atômico: nunca deixa JSON pela metade
+  mapa.atualizado = new Date().toISOString();
+  const tmp = arqMapa(slug) + ".tmp";
+  writeFileSync(tmp, JSON.stringify(mapa, null, 2));
+  renameSync(tmp, arqMapa(slug));
+}
+const hoje = () => new Date().toISOString().slice(0, 10);
+const novoId = (pref, mapa) => { let i = 1; while (mapa.nos.some((n) => n.id === `${pref}-${i}`)) i++; return `${pref}-${i}`; };
+
+const SEM_ACESSO = `<!DOCTYPE html><meta charset="utf-8"><title>Visant Atlas</title><body style="background:#0c0c0c;color:#ededed;font:15px/1.5 system-ui;display:grid;place-items:center;height:100vh;margin:0"><p>Open Atlas with your personal link. Ask the studio admin for one.<br><span style="opacity:.6">Abra o Atlas pelo seu link pessoal. Peça um ao admin do estúdio.</span></p>`;
+const json = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8" }); res.end(JSON.stringify(obj)); };
+
+// ---------- entrega: compressão + ETag (304) + cache em memória invalidado por mtime ----------
+// A resposta pronta (bytes, br, gzip, etag) só é refeita quando algum arquivo de origem muda (mtime/tamanho) ou o dia vira.
+const COMPRIMIVEL = /^(text\/|application\/json|image\/svg)/;
+function pacote(buf, tipo) {
+  const p = { buf, tipo, etag: `"${createHash("sha1").update(buf).digest("base64url").slice(0, 20)}"` };
+  if (COMPRIMIVEL.test(tipo) && buf.length > 1024) { p.br = brotliCompressSync(buf, { params: { [ZC.BROTLI_PARAM_QUALITY]: 5 } }); p.gz = gzipSync(buf, { level: 6 }); }
+  return p;
+}
+function entregar(req, res, p, cache = "no-cache") {
+  const h = { "content-type": p.tipo, "cache-control": cache, etag: p.etag, vary: "accept-encoding" };
+  if (req.headers["if-none-match"] === p.etag) { res.writeHead(304, h); return res.end(); }
+  const ae = req.headers["accept-encoding"] || ""; let corpo = p.buf;
+  if (p.br && /\bbr\b/.test(ae)) { corpo = p.br; h["content-encoding"] = "br"; } else if (p.gz && /\bgzip\b/.test(ae)) { corpo = p.gz; h["content-encoding"] = "gzip"; }
+  h["content-length"] = corpo.length; res.writeHead(200, h); res.end(corpo);
+}
+const memo = new Map();
+const assinatura = (arqs) => arqs.map((f) => { try { const s = statSync(f); return `${s.mtimeMs}:${s.size}`; } catch { return "-"; } }).join("|");
+const todosDados = () => readdirSync(DADOS).filter((f) => f.endsWith(".json")).sort().map((f) => join(DADOS, f));
+function cacheado(chave, arqs, gerar, tipo = "application/json; charset=utf-8") {
+  const sig = `${arqs.join(",")}#${assinatura(arqs)}#${hoje()}`, m = memo.get(chave);
+  if (m?.sig === sig) return m.p;
+  const v = gerar(), p = pacote(Buffer.isBuffer(v) ? v : Buffer.from(typeof v === "string" ? v : JSON.stringify(v)), tipo);
+  memo.set(chave, { sig, p }); return p;
+}
+const corpo = (req) => new Promise((ok, erro) => { let s = ""; req.on("data", (c) => (s += c)); req.on("end", () => { try { ok(s ? JSON.parse(s) : {}); } catch (e) { erro(e); } }); });
+
+/** Adiciona um nó de decisão e as arestas pros alvos que existem no mapa. */
+function inserirDecisao(mapa, d, autor) {
+  const no = {
+    id: novoId(d.classe === "fonte" ? "f" : "d", mapa), tipo: "decisao",
+    classe: d.classe === "fonte" ? "fonte" : "gosto",
+    titulo: String(d.titulo || "").slice(0, 80), oque: d.oque || "", porque: d.porque || "",
+    quem: d.quem || "", quando: d.quando || hoje(), fonte: d.fonte || d.origem || "", trecho: d.trecho || "",
+    alcance: d.alcance === "projeto" ? "projeto" : "marca", forca: d.forca === "restricao" ? "restricao" : "preferencia",
+    status: d.status === "aberta" ? "aberta" : "vigente", registradoPor: autor, registradoEm: hoje(),
+  };
+  mapa.nos.push(no);
+  for (const alvo of d.alvos || []) if (mapa.nos.some((n) => n.id === alvo)) mapa.arestas.push({ de: no.id, para: alvo, tipo: d.relacao || "afeta" });
+  return no;
+}
+
+/** IA lê a conversa colada e propõe decisões; nada entra no mapa sem confirmação. */
+async function extrair(mapa, texto, origem) {
+  const catalogo = mapa.nos.filter((n) => n.tipo !== "pessoa" && n.status !== "substituida").map((n) => `${n.id} | ${n.tipo}${n.classe ? "/" + n.classe : ""}${n.status === "aberta" ? " EM ABERTO" : ""} | ${n.titulo}${n.oque ? ": " + n.oque : ""}`).join("\n");
+  const prompt = `Você registra DECISÕES de um projeto de design da marca ${mapa.marca}.
+Leia a conversa abaixo (WhatsApp, call ou e-mail) e extraia só decisões reais: algo que foi escolhido, aprovado, elogiado como "é a nossa cara", recusado, definido como regra ou deixado em aberto pra alguém decidir.
+Elogio a uma escolha também é decisão (aprovação): registre o que agradou e por quê.
+Não invente: se não houver porquê na conversa, deixe "porque" vazio. Ignore cumprimentos e logística sem decisão.
+classe: "gosto" (estética, tom, cor, forma, o que agrada ou não) ou "fonte" (qual arquivo, número ou documento manda).
+forca: "restricao" (proibido ou obrigatório) ou "preferencia".
+status: "aberta" se ainda falta alguém decidir; senão "vigente".
+alvos: ids do catálogo que a decisão afeta (0 a 3), do mais específico pro mais geral: prefira a peça ou o elemento de marca (paleta, imagem, voz…) à raiz. Use só ids que existem.
+resolve: se a conversa responde uma decisão que está EM ABERTO no catálogo, o id dela; senão vazio.
+trecho: a frase original curta que prova a decisão.
+
+Catálogo do mapa (id | tipo | título):
+${catalogo}
+
+Conversa (origem: ${origem || "não informada"}):
+"""
+${texto.slice(0, 30000)}
+"""`;
+  const S = (enumv) => (enumv ? { type: "string", enum: enumv } : { type: "string" });
+  const item = { type: "object", additionalProperties: false, properties: {
+    titulo: S(), oque: S(), porque: S(), quem: S(), classe: S(["gosto", "fonte"]), forca: S(["restricao", "preferencia"]),
+    status: S(["vigente", "aberta"]), alcance: S(["marca", "projeto"]), alvos: { type: "array", items: S() }, trecho: S(), resolve: S(),
+  } };
+  item.required = Object.keys(item.properties); // estrito: todo campo vem, vazio quando não houver
+  const saida = await gerarJson(prompt, { type: "object", additionalProperties: false, properties: { decisoes: { type: "array", items: item } }, required: ["decisoes"] });
+  saida.decisoes ||= [];
+  const ids = new Set(mapa.nos.map((n) => n.id));
+  const abertas = new Set(mapa.nos.filter((n) => n.status === "aberta").map((n) => n.id));
+  return saida.decisoes.map((d, k) => ({ ...d, alvos: (d.alvos || []).filter((a) => ids.has(a)), resolve: abertas.has(d.resolve) ? d.resolve : "", origem, pid: `p${Date.now().toString(36)}${k}` }));
+}
+
+/** Ficha do board (cadastro, comercial, contratos, links) do cliente ligado a este mapa. */
+const fichaDe = (slug) => { try { return lerBoard().clientes.find((c) => c.mapa === slug || c.id === slug)?.ficha; } catch { return undefined; } };
+const marcas = () => readdirSync(DADOS).filter((f) => f.endsWith(".json") && !f.startsWith("_")).map((f) => f.slice(0, -5));
+
+/** Mapa da agência: todas as marcas + demandas do board + lições. Ids ganham o prefixo da marca ("orla:d-sem-cliche"). */
+const RAIZ_AGENCIA = () => { const { org } = config(); return { id: "agencia", tipo: "marca", raiz: true, agencia: true, titulo: org.nome, texto: org.resumo, ...(org.logo && { logo: org.logo }) }; };
+function agencia() {
+  const nos = [RAIZ_AGENCIA()];
+  const arestas = [];
+  const cores = {};
+  for (const s of marcas()) {
+    const mp = lerMapa(s);
+    const cor = mp.cor || mp.nos.find((n) => n.cores)?.cores;
+    cores[s] = cor;
+    // "mesmo": um nó que é a própria organização ("agencia") ou uma pessoa do time ("p:<id>") se funde ao nó dela em vez de repetir.
+    const ref = (id) => { const n = mp.nos.find((x) => x.id === id); return n?.mesmo || `${s}:${id}`; };
+    for (const n of mp.nos.filter((n) => !n.mesmo)) nos.push({ ...n, id: `${s}:${n.id}`, marca: s, marcaNome: mp.marca, origem: { slug: s, id: n.id }, raiz: false, raizMarca: !!n.raiz, coresMarca: cor, logo: n.raiz ? mp.logo : undefined, ficha: n.raiz ? fichaDe(s) : undefined });
+    for (const a of mp.arestas) arestas.push({ de: ref(a.de), para: ref(a.para), tipo: a.tipo });
+    arestas.push({ de: `${s}:raiz`, para: "agencia", tipo: "marca da casa" });
+  }
+  const board = JSON.parse(readFileSync(join(DADOS, "_board.json"), "utf8"));
+  const raizDe = (c) => (board.clientes.find((x) => x.id === c)?.mapa ? `${board.clientes.find((x) => x.id === c).mapa}:raiz` : `${c}:raiz`);
+  for (const c of board.clientes.filter((c) => !c.mapa)) {
+    nos.push({ id: `${c.id}:raiz`, tipo: "marca", raizMarca: true, semMapa: true, marca: c.id, marcaNome: c.nome, titulo: c.nome, texto: "Cliente com demanda aberta, ainda sem mapa de decisões.", cor: c.cor, logo: c.logo, ficha: c.ficha });
+    arestas.push({ de: `${c.id}:raiz`, para: "agencia", tipo: "cliente" });
+  }
+  for (const j of board.jobs) { nos.push({ id: j.id, tipo: "projeto", job: true, marca: j.cliente, titulo: j.titulo, texto: `Job no board · ${j.status}`, status: j.status, quando: j.data }); arestas.push({ de: j.id, para: raizDe(j.cliente), tipo: "de" }); }
+  for (const p of board.pessoas) { nos.push({ id: `p:${p.id}`, tipo: "pessoa", time: true, pessoaId: p.id, titulo: p.nome, texto: p.papel, papel: p.papel, foto: p.foto }); if (p.papel === "dono") arestas.push({ de: `p:${p.id}`, para: "agencia", tipo: "dirige" }); }
+  for (const t of board.tarefas) {
+    nos.push({ id: t.id, tipo: "tarefa", marca: t.cliente, respNome: board.pessoas.find((p) => p.id === t.resp)?.nome, respFoto: board.pessoas.find((p) => p.id === t.resp)?.foto, titulo: t.titulo, estado: t.estado, prazo: t.prazo, resp: t.resp, url: t.url, atrasada: t.prazo < new Date().toISOString().slice(0, 10) });
+    arestas.push({ de: t.id, para: t.liga || (t.cliente ? raizDe(t.cliente) : "agencia"), tipo: t.liga ? "executa" : "de" });
+    if (t.liga && t.cliente) arestas.push({ de: t.id, para: raizDe(t.cliente), tipo: "de" });
+    arestas.push({ de: `p:${t.resp}`, para: t.id, tipo: "faz" });
+  }
+  const lic = JSON.parse(readFileSync(join(DADOS, "_licoes.json"), "utf8"));
+  for (const l of lic.licoes) {
+    if (l.status === "descartada") continue;
+    nos.push({ id: `l:${l.id}`, tipo: "licao", licaoId: l.id, titulo: l.titulo, texto: l.texto, status: l.status, marcas: [...new Set(l.liga.map((r) => r.split(":")[0]))] });
+    for (const r of l.liga) arestas.push({ de: `l:${l.id}`, para: r, tipo: "vem de" });
+    arestas.push({ de: `l:${l.id}`, para: "agencia", tipo: "aprendizado" });
+  }
+  const ids = new Set(nos.map((n) => n.id));
+  return { slug: "agencia", marca: config().org.nome, agencia: true, sincronizado: board.sincronizado, nos, arestas: arestas.filter((a) => ids.has(a.de) && ids.has(a.para)), pendentes: [] };
+}
+
+const lerBoard = () => JSON.parse(readFileSync(join(DADOS, "_board.json"), "utf8"));
+const tarefasDe = (slug, id) => lerBoard().tarefas.filter((t) => t.liga === `${slug}:${id}`);
+
+/** Demandas do board entram no mapa da marca como nós (board: true), ligadas à decisão que executam. Só na leitura: nunca são gravadas no JSON da marca. */
+function comDemandas(slug, mp) {
+  const board = JSON.parse(readFileSync(join(DADOS, "_board.json"), "utf8"));
+  const clientes = new Set(board.clientes.filter((c) => c.mapa === slug || c.id === slug).map((c) => c.id));
+  // "mesmo" uma pessoa do time: o nó do mapa veste o nome e a foto dela
+  for (const n of mp.nos) { const pes = n.mesmo?.startsWith("p:") && board.pessoas.find((p) => `p:${p.id}` === n.mesmo); if (pes) Object.assign(n, { titulo: pes.nome, foto: pes.foto, time: true, papel: pes.papel }); }
+  const r0 = mp.nos.find((n) => n.raiz); if (r0) r0.ficha = board.clientes.find((c) => c.mapa === slug || c.id === slug)?.ficha;
+  const raiz = mp.nos.find((n) => n.raiz)?.id, ids = new Set(mp.nos.map((n) => n.id)), hoje = new Date().toISOString().slice(0, 10);
+  for (const t of board.tarefas.filter((t) => clientes.has(t.cliente))) {
+    const pes = board.pessoas.find((p) => p.id === t.resp);
+    const alvo = t.liga?.startsWith(slug + ":") ? t.liga.slice(slug.length + 1) : raiz;
+    mp.nos.push({ id: t.id, board: true, tipo: "tarefa", marca: slug, titulo: t.titulo, estado: t.estado, prazo: t.prazo, resp: t.resp, respNome: pes?.nome, respFoto: pes?.foto, url: t.url, atrasada: t.prazo < hoje });
+    mp.arestas.push({ de: t.id, para: ids.has(alvo) ? alvo : raiz, tipo: alvo !== raiz ? "executa" : "de", board: true });
+    if (pes && !ids.has(`p:${pes.id}`)) { mp.nos.push({ id: `p:${pes.id}`, board: true, time: true, tipo: "pessoa", pessoaId: pes.id, titulo: pes.nome, texto: pes.papel, papel: pes.papel, foto: pes.foto }); ids.add(`p:${pes.id}`); }
+    if (pes) mp.arestas.push({ de: `p:${pes.id}`, para: t.id, tipo: "faz", board: true });
+  }
+  return mp;
+}
+
+createServer(async (req, res) => {
+  const url = new URL(req.url, "http://x");
+  const p = url.pathname;
+  try {
+    // ---------- quem pede (scripts/identidade.mjs) ----------
+    if (trocarToken(req, res, url)) return;
+    const { q, local } = identificar(req);
+    if (!q) {
+      if (p.startsWith("/api/") || p.startsWith("/midia/")) return json(res, 401, { erro: "Use o seu link pessoal do Atlas." });
+      if (!p.startsWith("/ui/") || p === "/ui/index.html") { res.writeHead(401, { "content-type": "text/html; charset=utf-8" }); return res.end(SEM_ACESSO); }
+    }
+    const board = () => { try { return lerBoard(); } catch { return { tarefas: [] }; } };
+    const proibido = (perm) => (perm && !q.permite.has(perm) ? json(res, 403, { erro: `Seu acesso não permite isto (${perm}).` }) : null);
+    // dono na máquina: resposta inteira do cache; qualquer outro: a mesma resposta podada pro que pode ver
+    const servirMapa = (pk) => (local ? entregar(req, res, pk) : json(res, 200, podarMapa(JSON.parse(pk.buf), q)));
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      memo.clear(); // qualquer escrita: o próximo GET recompõe
+      const slugEscrita = p.match(/^\/api\/mapa\/([a-z0-9-]+)\//)?.[1];
+      if (slugEscrita && !veMarca(q, slugEscrita, board())) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
+      const perm = p === "/api/board/sincronizar" ? "sincronizar" : p.startsWith("/api/licao/") ? "aprovarLicao" : /\/abrir\//.test(p) ? null : slugEscrita ? "capturar" : null;
+      if (proibido(perm)) return;
+      if (/\/abrir\//.test(p) && !local) return json(res, 403, { erro: "Abrir arquivo só funciona na própria máquina." });
+    }
+    // API
+    let m;
+    if (p === "/api/board" && req.method === "GET") { const b = lerBoard(); return json(res, 200, { sincronizado: b.sincronizado, temToken: temCredencial() }); }
+    if (p === "/api/board/sincronizar" && req.method === "POST") {
+      if (!temCredencial()) return json(res, 400, { erro: "Falta BOARD_MCP_TOKEN no .env do visant-map" });
+      return json(res, 200, await sincronizar());
+    }
+    if (p === "/api/mapas") { const b = board(); return json(res, 200, ["agencia", ...marcas().filter((s) => veMarca(q, s, b))]); }
+    // índice do seletor: nome, logo e raiz de cada mapa, sem baixar os mapas inteiros
+    if (p === "/api/indice" && req.method === "GET") {
+      const pk = cacheado("indice", [...todosDados(), CONFIG_ARQ], () => ["agencia", ...marcas()].map((s) => {
+        if (s === "agencia") return { slug: s, marca: config().org.nome, raiz: RAIZ_AGENCIA() };
+        const mp = lerMapa(s); return { slug: s, marca: mp.marca, logo: mp.logo, raiz: mp.nos.find((n) => n.raiz) || {} };
+      }));
+      if (local) return entregar(req, res, pk);
+      const b = board(); return json(res, 200, JSON.parse(pk.buf).filter((i) => i.slug === "agencia" || veMarca(q, i.slug, b)));
+    }
+    if (p === "/api/mapa/agencia" && req.method === "GET") return servirMapa(cacheado("agencia", [...todosDados(), CONFIG_ARQ], agencia));
+    if ((m = p.match(/^\/api\/licao\/([\w-]+)$/)) && req.method === "PATCH") {
+      const arq = join(DADOS, "_licoes.json"); const d = JSON.parse(readFileSync(arq, "utf8"));
+      const l = d.licoes.find((x) => x.id === m[1]); if (!l) return json(res, 404, { erro: "lição não existe" });
+      const { status } = await corpo(req); if (["aprovada", "descartada", "proposta"].includes(status)) l.status = status;
+      writeFileSync(arq, JSON.stringify(d, null, 2)); return json(res, 200, local ? agencia() : podarMapa(agencia(), q));
+    }
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)$/)) && req.method === "GET") {
+      if (!existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
+      if (!veMarca(q, m[1], board())) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
+      return servirMapa(cacheado(`mapa:${m[1]}`, [arqMapa(m[1]), join(DADOS, "_board.json")], () => comDemandas(m[1], lerMapa(m[1]))));
+    }
+
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/decisao$/)) && req.method === "POST") {
+      const mapa = lerMapa(m[1]); const no = inserirDecisao(mapa, await corpo(req), "manual"); gravarMapa(m[1], mapa); return json(res, 200, { no, mapa: local ? mapa : podarMapa(mapa, q) });
+    }
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/no\/([\w-]+)$/)) && req.method === "PATCH") {
+      const mapa = lerMapa(m[1]); const no = mapa.nos.find((n) => n.id === m[2]);
+      if (!no) return json(res, 404, { erro: "nó não existe" });
+      const mud = await corpo(req);
+      for (const k of ["status", "revisadaEm", "resposta", "decididaEm", "porque", "oque", "titulo"]) if (k in mud) no[k] = mud[k];
+      gravarMapa(m[1], mapa);
+      // "Decidido" com a caixa marcada: avisa nas tarefas do Linear que executam esta decisão. Falha aqui não desfaz a decisão.
+      let comentadas = [], erroComentario = null;
+      if (mud.comentar && mud.resposta && q.permite.has("comentarLinear")) {
+        const tarefas = tarefasDe(m[1], no.id);
+        try {
+          for (const t of tarefas) { await chamar("tasks_comment", { issue_id: t.uid || t.id, texto: `Decisão registrada no Visant Atlas: **${no.titulo}**\n\n${mud.resposta}` }); comentadas.push(t.id); }
+        } catch (e) { erroComentario = e.message; }
+      }
+      const mc = comDemandas(m[1], mapa); return json(res, 200, { no, mapa: local ? mc : podarMapa(mc, q), comentadas, erroComentario });
+    }
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/substituir\/([\w-]+)$/)) && req.method === "POST") {
+      const mapa = lerMapa(m[1]); const velha = mapa.nos.find((n) => n.id === m[2]);
+      if (!velha) return json(res, 404, { erro: "nó não existe" });
+      const d = await corpo(req);
+      const alvos = mapa.arestas.filter((a) => a.de === velha.id).map((a) => a.para);
+      const nova = inserirDecisao(mapa, { ...velha, ...d, alvos, quando: hoje(), status: "vigente" }, "manual");
+      velha.status = "substituida"; velha.substituidaPor = nova.id;
+      mapa.arestas.push({ de: nova.id, para: velha.id, tipo: "substitui" });
+      gravarMapa(m[1], mapa); return json(res, 200, { no: nova, mapa });
+    }
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/extrair$/)) && req.method === "POST") {
+      const mapa = lerMapa(m[1]); const { texto, origem } = await corpo(req);
+      if (!texto?.trim()) return json(res, 400, { erro: "cole algum texto" });
+      const novas = await extrair(mapa, texto, origem);
+      mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: local ? mapa : podarMapa(mapa, q) });
+    }
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/pendente\/(\w+)$/))) {
+      const mapa = lerMapa(m[1]); const i = (mapa.pendentes || []).findIndex((x) => x.pid === m[2]);
+      if (i < 0) return json(res, 404, { erro: "pendente não existe" });
+      const [pend] = mapa.pendentes.splice(i, 1);
+      let no = null;
+      if (req.method === "POST") {
+        const aberta = pend.resolve && mapa.nos.find((n) => n.id === pend.resolve && n.status === "aberta");
+        if (aberta) { // a conversa respondeu uma pendência: fecha ela em vez de criar nó solto
+          Object.assign(aberta, { status: "vigente", resposta: `${pend.oque}${pend.porque ? " — " + pend.porque : ""}`, decididaEm: hoje(), fonteResposta: pend.origem, trechoResposta: pend.trecho || "" });
+          no = aberta;
+        } else no = inserirDecisao(mapa, { ...pend, ...(await corpo(req)), fonte: pend.origem }, "ia+confirmado");
+      }
+      gravarMapa(m[1], mapa); return json(res, 200, { no, mapa: local ? mapa : podarMapa(mapa, q) });
+    }
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/abrir\/([\w-]+)$/)) && req.method === "POST") {
+      // Só na própria máquina: mostra o arquivo-fonte do nó no gerenciador de arquivos (só caminhos dentro da pasta do cliente).
+      const mapa = lerMapa(m[1]); const no = mapa.nos.find((n) => n.id === m[2]);
+      const alvo = no?.fonte && normalize(join(mapa.base, no.fonte));
+      if (!alvo || !alvo.startsWith(normalize(mapa.base)) || !existsSync(alvo)) return json(res, 404, { erro: "sem arquivo" });
+      const [cmd, args] = process.platform === "win32" ? ["explorer.exe", [`/select,${alvo.replaceAll("/", "\\")}`]] : process.platform === "darwin" ? ["open", ["-R", alvo]] : ["xdg-open", [dirname(alvo)]];
+      spawn(cmd, args, { detached: true, stdio: "ignore" }).unref();
+      return json(res, 200, { ok: true });
+    }
+
+    // Sem ?mapa, abre o mapa inicial do workspace (atlas.config.json → mapaInicial)
+    if (p === "/" && !url.searchParams.has("mapa")) { res.writeHead(302, { location: `/?mapa=${config().mapaInicial || "agencia"}${url.search ? "&" + url.search.slice(1) : ""}` }); return res.end(); }
+    // Estáticos
+    const rel = p === "/" || p === "/ui/" || p === "/ui" ? "/ui/index.html" : p;
+    // /ui/ vem do código; /midia/ vem do workspace. Nada fora dessas duas pastas é servido.
+    // mídia de uma marca só pra quem vê a marca; logos e fotos do time são de todos que entram
+    const pasta = rel.match(/^\/midia\/([^/]+)\//)?.[1];
+    if (pasta && !pasta.startsWith("_") && !veMarca(q, pasta, board())) return json(res, 403, { erro: "sem acesso" });
+    const base = rel.startsWith("/midia/") ? MIDIA : rel.startsWith("/ui/") ? join(RAIZ, "ui") : null;
+    const f = base && normalize(join(base, decodeURIComponent(rel).replace(/^\/(midia|ui)\//, "")));
+    if (!f || !f.startsWith(base) || !existsSync(f) || statSync(f).isDirectory()) return json(res, 404, { erro: "não achei" });
+    // HTML revalida sempre (edição aparece no F5, custa um 304); mídia serve do cache e revalida em segundo plano
+    const pk = cacheado(`arq:${f}`, [f], () => readFileSync(f), TIPOS[extname(f)] || "application/octet-stream");
+    return entregar(req, res, pk, rel.startsWith("/midia/") ? "public, max-age=300, stale-while-revalidate=86400" : "no-cache");
+  } catch (e) {
+    console.error(e); if (!res.headersSent) json(res, 500, { erro: String(e.message || e) }); else res.end();
+  }
+}).listen(PORTA, () => console.log(`Visant Atlas em http://localhost:${PORTA} · workspace ${ATLAS}`));
