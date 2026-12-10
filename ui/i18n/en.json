@@ -311,5 +311,8 @@
   "board.sayPos": "{card}: position {n}",
   "board.sayMoved": "{card} → {col}",
   "board.sayNone": "{card}: no column takes it on this side",
-  "top.views": "View"
+  "top.views": "View",
+  "board.refuse": "“{col}” doesn't take this card",
+  "board.refuseStopped": "Stopped only lets go: the board can't pause a task from here",
+  "board.refuseRole": "Your role can only look: moving this card isn't yours"
 }

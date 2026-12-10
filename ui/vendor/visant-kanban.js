@@ -22,6 +22,9 @@
  *   (desligue com data-sort="false").
  * - Card com `data-fixo` não arrasta. Só filhos com `data-id` são cards.
  *
+ * Evento `visant-refuse` (bubbles): {id, kind, to, label} quando o card é solto sobre coluna que não aceita;
+ * o card volta sozinho, o app decide se explica.
+ *
  * Evento `visant-move` (bubbles, cancelable), disparado depois do gesto. Não é `move`: o SortableJS
  * já dispara um `move` nativo nas listas, que borbulha até aqui sem `detail`.
  *   detail = { id, kind, from, to, index, oldIndex, item, revert() }
@@ -130,7 +133,10 @@ export class VisantKanban extends HTMLElement {
       onStart: (e) => {
         this.classList.add("vk-arrastando");
         this._mao = null;
-        this._segue = () => { const c = document.querySelector("body > .vk-arrasto"); if (c) this._mao = c.getBoundingClientRect(); };
+        this._segue = (ev) => {
+          const c = document.querySelector("body > .vk-arrasto"); if (c) this._mao = c.getBoundingClientRect();
+          const t = ev.touches?.[0] || ev; if (t.clientX != null) this._ponto = [t.clientX, t.clientY];
+        };
         addEventListener("pointermove", this._segue, { passive: true }); addEventListener("mousemove", this._segue, { passive: true }); addEventListener("touchmove", this._segue, { passive: true });
         const origem = this._colDe(e.from);
         for (const c of this._colunas()) {
@@ -142,7 +148,15 @@ export class VisantKanban extends HTMLElement {
         this.classList.remove("vk-arrastando");
         for (const ev of ["pointermove", "mousemove", "touchmove"]) removeEventListener(ev, this._segue);
         if (this._mao) this._pousar(e.item, this._mao, true);
+        // soltou em cima de uma coluna que não aceita: o card volta, e o app ganha a chance de dizer por quê
+        const [x, y] = this._ponto || [];
+        const recusou = x != null && this._colunas().find((c) => c.classList.contains("vk-recusa") && (({ left, right, top, bottom }) => x >= left && x <= right && y >= top && y <= bottom)(c.getBoundingClientRect()));
+        this._ponto = null;
         for (const c of this._colunas()) c.classList.remove("vk-aceita", "vk-recusa");
+        if (recusou) {
+          this._pulso(e.item, "vk-voltou");
+          this.dispatchEvent(new CustomEvent("visant-refuse", { bubbles: true, detail: { id: e.item.dataset.id, kind: e.item.dataset.kind, to: recusou.dataset.col, label: recusou.dataset.label || recusou.dataset.col } }));
+        }
         if (e.from === e.to && e.oldDraggableIndex === e.newDraggableIndex) return;
         this._avisar(e.item, e.from, e.to, e.oldDraggableIndex, e.newDraggableIndex);
       },

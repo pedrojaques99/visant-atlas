@@ -157,7 +157,7 @@
   .icGrade button[data-v=""] { grid-column: span 2; aspect-ratio: auto; }
   .icGrade button[data-v=""] span { font-size: 12px; }
   .dock.sync.so { cursor: default; }
-  #faixaPrevia { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); top: 72px; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; font-size: 13px; border-color: var(--aberta); }
+  #faixaPrevia { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(var(--g) + var(--h-dock) + 8px); /* em cima da barra de baixo: no topo cobria a cabeça das colunas */ display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; font-size: 13px; border-color: var(--aberta); }
   #faixaPrevia img { width: 16px; height: 16px; }
   @media (max-width: 820px) { #faixaPrevia { top: auto; bottom: 120px; max-width: calc(100% - 24px); } }
   .item { display: flex; align-items: center; gap: 9px; width: 100%; background: none; border: 0; border-radius: var(--r-in); padding: 4px 6px; text-align: left; font-size: 13px; }
@@ -1114,7 +1114,10 @@ function topo() {
       { titulo: t("lens.accounts"), ops: time.filter((p) => p.papel === "conta compartilhada").map(op) },
       { titulo: t("preview.group"), ops: EU.opcoesPrevia.map((o) => ({ valor: `como:${o.valor}`, rotulo: o.nome === o.cargo ? o.cargo : `${o.nome} · ${o.cargo}`, no: mapa.nos.find((n) => n.pessoaId === o.valor) })) },
     ].filter((g) => g.ops.length);
-    seletor($("lente"), { grupos, valor: lente, rotulo: t("lens.label"), aoMudar: (v) => { if (v.startsWith("como:")) return irPrevia(v.slice(5)); lente = v; ESC = escopo(); urlSet(); legenda(); rapido(); quadro(); fechar(); if (visao !== "quadro") setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n) && visivel(n)), 80); } });
+    const comoAgora = EU.previa?.como; /* a prévia vive num cookie; o ?como= sai da URL no primeiro redirect */ // na prévia, o seletor diz quem você está vendo
+    if (comoAgora && !grupos.some((g) => g.ops.some((o) => o.valor === `como:${comoAgora}`)))
+      grupos.push({ titulo: t("preview.group"), ops: [{ valor: `como:${comoAgora}`, rotulo: EU.nome && EU.nome !== EU.cargoNome ? `${EU.nome} · ${EU.cargoNome}` : EU.cargoNome }] });
+    seletor($("lente"), { grupos, valor: comoAgora ? `como:${comoAgora}` : lente, rotulo: t("lens.label"), aoMudar: (v) => { if (v.startsWith("como:")) return irPrevia(v.slice(5)); lente = v; ESC = escopo(); urlSet(); legenda(); rapido(); quadro(); fechar(); if (visao !== "quadro") setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n) && visivel(n)), 80); } });
   }
 }
 function urlSet() { const u = new URLSearchParams({ mapa: slug }); if (visao !== "constelacao") u.set("visao", visao); if (lente) u.set("lente", lente); if (filtroMarca) u.set("marca", filtroMarca); history.replaceState(null, "", "?" + u); }
@@ -1125,7 +1128,7 @@ $("busca").oninput = (e) => { busca = e.target.value.trim().toLowerCase(); const
 function quadro() {
   if (visao === "demandas") return demandasLista();
   if (visao !== "quadro") return;
-  const vale = (n) => emEscopo(n) && visivel(n) && (!busca || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca));
+  const vale = (n) => emEscopo(n) && daMarca(n) && (!busca /* camadas do grafo não valem aqui: na agência as decisões vêm desligadas e a coluna "esperando" ficava sempre vazia */ || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca));
   const T = (estado) => ({ tipo: "tarefa", id: "VSN", estado, titulo: "x" });
   // [chave, nome, exemplo do glifo, quem entra, tipos que a coluna recebe ao soltar]
   const tarefa = pode("moverTarefa") ? "tarefa" : "", decide = pode("capturar") ? "aberta decisao" : "";
@@ -1172,6 +1175,9 @@ function quadro() {
   }
   kb.textos = { voltou: t("board.sayBack"), posicao: t("board.sayPos"), moveu: t("board.sayMoved"), semColuna: t("board.sayNone") };
   kb.addEventListener("visant-move", (e) => soltouNoQuadro(e.detail, kb));
+  kb.addEventListener("visant-refuse", ({ detail: d }) => toast(
+    (d.kind === "tarefa" && !pode("moverTarefa")) || (/aberta|decisao/.test(d.kind) && !pode("capturar")) ? t("board.refuseRole")
+    : d.to === "stopped" ? t("board.refuseStopped") : t("board.refuse", { col: d.label })));
   $("quadro").append(kb);
 }
 

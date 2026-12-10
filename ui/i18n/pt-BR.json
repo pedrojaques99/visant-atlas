@@ -311,5 +311,8 @@
   "board.sayPos": "{card}: posição {n}",
   "board.sayMoved": "{card} → {col}",
   "board.sayNone": "{card}: nenhuma coluna aceita para este lado",
-  "top.views": "Visão"
+  "top.views": "Visão",
+  "board.refuse": "“{col}” não recebe este card",
+  "board.refuseStopped": "Parado só sai: o board não tem como pausar uma tarefa daqui",
+  "board.refuseRole": "Seu cargo só vê: mover este card não é com você"
 }
