@@ -129,7 +129,11 @@
   .marcaItem[aria-current="true"] { background: var(--panel3); }
   .marcaItem canvas { width: 32px; height: 32px; flex: none; }
   .marcaItem span { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .marcaItem small { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 11px; color: var(--muted); font-weight: 400; margin-top: 1px; }
+  .marcaItem small { display: flex; gap: 4px; margin: 3px 0 0 -5px; font-size: 11px; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .marcaItem small i { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; border-radius: var(--r-control); }
+  .marcaItem small i img { width: 12px; height: 12px; }
+  .marcaItem small .atr { background: color-mix(in srgb, var(--atraso) 12%, transparent); }
+  .marcaItem small .ab { background: color-mix(in srgb, var(--aberta) 12%, transparent); }
   .marcaItem small i { font-style: normal; } /* Manrope não tem itálico: inclinar à força borra o número */
   .marcaItem small .atr { color: var(--atraso); }
   .marcaItem small .ab { color: var(--aberta); }
@@ -169,7 +173,8 @@
   .legenda.fechada .grupos { display: none; }
 
   /* filtro rápido: tipos no pé do mapa */
-  .rapido { position: fixed; bottom: var(--g); left: calc(var(--esq) + var(--g)); right: calc(var(--dir) + var(--g)); width: fit-content; max-width: calc(100vw - var(--esq) - var(--dir) - 2 * var(--g)); margin-inline: auto; z-index: 4; display: flex; align-items: center; gap: 2px; padding: 4px; overflow-x: auto; }
+  /* flutua centrada na TELA; a largura máxima é simétrica pelo maior painel aberto, então nunca invade nenhum lado */
+  .rapido { position: fixed; bottom: var(--g); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2 * (max(var(--esq), var(--dir)) + var(--g))); z-index: 4; display: flex; align-items: center; gap: 2px; padding: 4px; overflow-x: auto; }
   .rapido.transborda { mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); } /* corta suave, não seco */
   .rapido[hidden] { display: none; }
   .tg { display: flex; align-items: center; gap: 6px; padding: 5px 9px 5px 6px; border-radius: var(--r-in); background: none; border: 0; color: var(--text); font-size: 12px; white-space: nowrap; }
@@ -948,8 +953,11 @@ function trilho() {
   const linha = (glifoNo, nome, c, atual, ir) => {
     const b = document.createElement("button"); b.className = "marcaItem"; b.setAttribute("aria-current", atual);
     b.append(glifoHTML(glifoNo, 16));
-    const sub = c ? [c.t ? `<i>${t("side.tasks", { n: c.t })}</i>` : "", c.atr ? `<i class="atr">${t("side.late", { n: c.atr })}</i>` : "", c.ab ? `<i class="ab">${t("side.open", { n: c.ab })}</i>` : ""].join("") : "";
+    // avisos compactos: ícone + número, o texto inteiro fica no title e no aria-label
+    const sinal = (n, cls, icone, cor, rotulo) => (n ? `<i class="${cls}" title="${esc(rotulo)}" aria-label="${esc(rotulo)}"><img data-icon="${icone}" data-cor="${cor}" alt="" />${n}</i>` : "");
+    const sub = c ? [sinal(c.t, "", "ph:ticket", "#8a8a8a", t("side.tasks", { n: c.t })), sinal(c.atr, "atr", "ph:alarm", "#ff5c5c", t("side.late", { n: c.atr })), sinal(c.ab, "ab", "ph:seal-question", "#ffb020", t("side.open", { n: c.ab }))].join("") : "";
     b.insertAdjacentHTML("beforeend", `<span>${esc(nome)}${sub ? `<small>${sub}</small>` : ""}</span>`);
+    iconesEm(b);
     b.onclick = ir; g.append(b);
     return b;
   };
