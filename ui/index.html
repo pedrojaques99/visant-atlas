@@ -53,6 +53,7 @@
   #grafo { position: fixed; inset: 0; }
 
   /* docks flutuantes: o mapa ocupa tudo, os controles boiam por cima */
+  /* EXCEPTION to noise/backdrop-blur: os docks boiam sobre o grafo, que corre e dá zoom por baixo deles */
   .dock { background: var(--vidro); backdrop-filter: blur(14px) saturate(1.2); border: 0; border-radius: var(--r); box-shadow: var(--contorno), var(--e-raised); }
   header { position: fixed; top: 14px; left: 14px; right: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; pointer-events: none; z-index: 4; }
   header > * { pointer-events: auto; }
@@ -763,7 +764,7 @@ acordar = (ms = 400) => { G.autoPauseRedraw(false); clearTimeout(dormir); dormir
 for (const ev of ["pointermove", "pointerdown", "wheel", "keydown", "input"]) document.addEventListener(ev, () => acordar(), { capture: true, passive: true });
 // reaplica filtros: limpa o memo de visibilidade e repinta (o fade por nó faz a transição)
 function reaplicar() { visMemo.clear(); G.nodeVisibility((n) => alfa(n) > 0); acordar(); }
-G.d3Force("collide", forceCollide((n) => (n.raizMarca ? (mapa?.agencia ? 72 : 46) : Math.max(caixa(n).w, caixa(n).h) / 2 + 3))); // marcas com folga pro rótulo
+G.d3Force("collide", forceCollide((n) => (n.raizMarca ? (mapa?.agencia ? 110 : 46) : Math.max(caixa(n).w, caixa(n).h) / 2 + 3))); // marcas com folga pro rótulo
 document.addEventListener("pointermove", (e) => { const p = $("previa"); p.style.left = Math.min(e.clientX + 16, innerWidth - 290) + "px"; p.style.top = Math.min(e.clientY + 16, innerHeight - 90) + "px"; });
 
 function forcas() {
