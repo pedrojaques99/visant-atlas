@@ -20,11 +20,11 @@ function publicados() {
   }
 }
 
-function termosPrivados() {
+function termosPrivados(dados = DADOS, cfgArq = join(ATLAS, "atlas.config.json")) {
   const t = new Set(), add = (s) => { s = String(s || "").replace(/[®™]/g, "").trim(); if (s.length >= 5) t.add(s.toLowerCase()); };
-  if (!existsSync(DADOS)) return t;
-  for (const f of readdirSync(DADOS).filter((f) => f.endsWith(".json"))) {
-    const d = JSON.parse(readFileSync(join(DADOS, f), "utf8"));
+  if (!existsSync(dados)) return t;
+  for (const f of readdirSync(dados).filter((f) => f.endsWith(".json"))) {
+    const d = JSON.parse(readFileSync(join(dados, f), "utf8"));
     if (f === "_board.json") {
       for (const c of d.clientes || []) { add(c.nome); (c.busca || []).forEach(add); }
       for (const p of d.pessoas || []) { add(p.nome); (p.casa || []).forEach(add); }
@@ -34,13 +34,15 @@ function termosPrivados() {
       for (const n of d.nos || []) if (n.tipo === "pessoa") add(n.titulo);
     }
   }
-  for (const s of JSON.stringify(readFileSync(join(ATLAS, "atlas.config.json"), "utf8")).match(/https?:\/\/[a-z0-9.-]+/gi) || []) add(new URL(s.replace(/\\$/, "")).hostname);
+  for (const s of JSON.stringify(existsSync(cfgArq) ? readFileSync(cfgArq, "utf8") : "").match(/https?:\/\/[a-z0-9.-]+/gi) || []) add(new URL(s.replace(/\\$/, "")).hostname);
   // o que o próprio projeto público usa como nome não conta
   for (const livre of ["visant", "visant atlas", "visant labs", "visant board", "visant.co", "localhost", "example.com"]) t.delete(livre);
   return t;
 }
 
-const arquivos = publicados(), termos = [...termosPrivados()];
+// nomes do exemplo/ são fictícios e públicos de propósito
+const doExemplo = termosPrivados(join(RAIZ, "exemplo", "dados"), join(RAIZ, "exemplo", "atlas.config.json"));
+const arquivos = publicados(), termos = [...termosPrivados()].filter((x) => !doExemplo.has(x));
 const achados = [];
 for (const f of arquivos) {
   if (BINARIO.test(f) || TERCEIROS.has(f)) continue;
