@@ -67,10 +67,9 @@
   .marca small { display: block; color: var(--muted); font-size: 11px; line-height: 1; }
   .seg { display: flex; align-items: stretch; padding: 4px; gap: 2px; }
   /* segmented-control (@visant/ui): trilho + pílula ativa que desliza; a pílula é um só elemento, só o transform anima */
-  .pilula { position: relative; isolation: isolate; }
-  .pilula::before { content: ""; position: absolute; z-index: -1; top: var(--pt, 3px); bottom: var(--pt, 3px); left: 0; width: var(--pw, 0); transform: translateX(var(--px, 0)); border-radius: var(--r-in); background: var(--panel3); box-shadow: var(--contorno); opacity: var(--po, 0); }
-  .pilula.viva::before { transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-fast) linear; }
-  .pilula > button[aria-pressed="true"] { background: transparent !important; }
+  /* <visant-segmented> (registry Visant, trilha sem React): polegar medido que anda por transform. Aqui só os tokens da casa. */
+  visant-segmented { --seg-thumb: var(--panel3); --seg-track: transparent; --seg-inset: 3px; --seg-thumb-radius: var(--r-in); --seg-thumb-shadow: var(--contorno); --seg-line: var(--hair); }
+  visant-segmented > button[aria-pressed="true"] { background: transparent !important; }
   .seg button { background: none; border: 0; color: var(--muted); padding: 6px 11px; border-radius: var(--r-in); font-size: 13px; display: flex; gap: 6px; align-items: center; }
   .seg button img { width: 15px; height: 15px; opacity: .7; }
   .seg button[aria-pressed="true"] { background: var(--panel3); color: var(--text); }
@@ -115,8 +114,7 @@
 
   /* legenda viva = filtro: o desenho é o mesmo do mapa */
   .legenda { position: fixed; left: var(--g); top: var(--topoE, var(--topo)); max-height: calc(100dvh - var(--topoE, var(--topo)) - var(--g) - var(--h-dock) - var(--g)); z-index: 4; width: 256px; display: flex; flex-direction: column; }
-  .legenda .abas { display: flex; gap: 2px; background: var(--panel2); border-radius: var(--r-in); padding: 2px; --pt: 2px; }
-  .legenda .abas::before { border-radius: var(--r-control); }
+  .legenda .abas { display: flex; gap: 2px; background: var(--panel2); border-radius: var(--r-in); padding: 2px; --seg-inset: 2px; --seg-thumb-radius: var(--r-control); }
   .legenda .abas button { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 4px 9px; border-radius: var(--r-control); }
   .legenda .abas button[aria-pressed="true"] { background: var(--panel3); color: var(--text); }
   /* idioma: mesmo segmentado das abas, discreto, colado no "ocultar" */
@@ -430,18 +428,19 @@
 <div id="quadro"></div>
 <header>
   <div class="dock marca"><canvas id="marcaGlifo" width="60" height="60"></canvas><div><small>Visant Atlas</small><div class="sel" id="trocaMapa"></div></div></div>
-  <div class="dock seg" id="visoes"></div>
+  <visant-segmented class="dock seg" id="visoes" data-i18n-aria="top.views"></visant-segmented>
   <label class="dock busca"><img data-icon="search" alt="" /><input id="busca" data-i18n-placeholder="search.placeholder" /></label>
   <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div></div>
   <div class="direita" id="direita"></div>
 </header>
-<section class="dock legenda" id="legenda"><div class="cab"><div class="abas" id="abasLat"><button data-a="marcas" data-i18n="side.brands"></button><button data-a="legenda" data-i18n="side.legend"></button></div><div class="abas idioma" id="idioma" role="group" data-i18n-aria="lang.aria"><button data-l="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></div><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
+<section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button></visant-segmented><visant-segmented class="abas idioma" id="idioma" data-i18n-aria="lang.aria"><button data-l="en" value="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" value="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
 <div class="dock rapido" id="rapido" role="toolbar" data-i18n-aria="quick.aria"></div>
 <div class="dock previa" id="previa"></div>
 <aside class="dock" id="painel"><div class="topo"><canvas id="pGlifo" width="44" height="44"></canvas><span class="tipo" id="pTipo"></span><button class="fechar" id="pFechar" data-i18n-aria="common.close">×</button></div><nav class="trilho" id="pTrilho" data-i18n-aria="panel.sections"></nav><div class="corpo" id="pCorpo"></div></aside>
 <dialog id="dlg"></dialog>
 <div class="toast" id="toast"></div>
 
+<script type="module" src="/ui/vendor/visant-segmented.js"></script>
 <script type="module" src="/ui/vendor/visant-kanban.js"></script>
 <script type="module">
 // Um arquivo por lib (build autocontido do esm.sh, imutável) em vez de ~80 módulos em cascata.
@@ -1086,7 +1085,7 @@ rotLeg();
 const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["quadro", "kanban"], ["demandas", "list-checks"]].map(([id, ic]) => [id, ic, t(`view.${id}`)]);
 function topo() {
   const atr = mapa.nos.filter((n) => n.tipo === "tarefa" && n.atrasada && emEscopo(n) && daMarca(n)).length;
-  $("visoes").innerHTML = VISOES.map(([id, ic, nome]) => `<button data-v="${id}" aria-pressed="${visao === id}" title="${nome}"><img data-icon="${ic}" alt="" /><span>${nome}</span>${id === "demandas" && atr ? num("atr", atr, "span", "n atraso") : ""}</button>`).join("");
+  $("visoes").innerHTML = VISOES.map(([id, ic, nome]) => `<button data-v="${id}" value="${id}" aria-pressed="${visao === id}" title="${nome}"><img data-icon="${ic}" alt="" /><span>${nome}</span>${id === "demandas" && atr ? num("atr", atr, "span", "n atraso") : ""}</button>`).join("");
   $("visoes").querySelectorAll("button").forEach((b) => (b.onclick = () => trocarVisao(b.dataset.v)));
   const rev = mapa.nos.filter(precisaRevisar).length;
   $("direita").innerHTML = mapa.agencia
@@ -1645,20 +1644,6 @@ async function escolherIcone(tp) {
   };
   $("icBusca").oninput = pintar; pintar(); $("icBusca").focus();
 }
-
-// ---------- pílula dos segmentados: segue o botão ativo, em qualquer .seg ou .abas ----------
-function pilulas() {
-  for (const c of document.querySelectorAll(".seg, .abas")) {
-    const b = c.querySelector(':scope > button[aria-pressed="true"]');
-    c.classList.add("pilula");
-    if (!b || !b.offsetWidth) { c.style.setProperty("--po", 0); continue; }
-    c.style.setProperty("--px", `${b.offsetLeft}px`); c.style.setProperty("--pw", `${b.offsetWidth}px`); c.style.setProperty("--po", 1);
-    if (!c.classList.contains("viva")) requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add("viva"))); // nasce no lugar, só depois anima
-  }
-}
-{ let pend = 0; const agenda = () => { if (!pend) pend = requestAnimationFrame(() => { pend = 0; pilulas(); }); };
-  new MutationObserver(agenda).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-pressed"] });
-  addEventListener("resize", agenda); document.fonts?.ready.then(agenda); }
 
 // ---------- início ----------
 // Os dados já saíram lá no <head> (window.__boot), em paralelo com o motor do grafo. O mapa e o índice do seletor

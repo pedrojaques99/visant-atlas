@@ -310,5 +310,6 @@
   "board.sayBack": "{card}: voltou",
   "board.sayPos": "{card}: posição {n}",
   "board.sayMoved": "{card} → {col}",
-  "board.sayNone": "{card}: nenhuma coluna aceita para este lado"
+  "board.sayNone": "{card}: nenhuma coluna aceita para este lado",
+  "top.views": "Visão"
 }

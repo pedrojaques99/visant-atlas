@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const PECAS = ["kanban"]; // o que o Atlas usa
+const PECAS = ["kanban", "segmented"]; // o que o Atlas usa
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
 const i = process.argv.indexOf("--de"), local = i > 0 ? process.argv[i + 1] : null;
 const destino = join(RAIZ, "ui", "vendor");

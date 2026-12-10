@@ -310,5 +310,6 @@
   "board.sayBack": "{card}: back in place",
   "board.sayPos": "{card}: position {n}",
   "board.sayMoved": "{card} → {col}",
-  "board.sayNone": "{card}: no column takes it on this side"
+  "board.sayNone": "{card}: no column takes it on this side",
+  "top.views": "View"
 }
