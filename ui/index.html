@@ -299,7 +299,7 @@
   textarea, input.txt, select.txt { width: 100%; background: var(--panel3); border: 0; border-radius: var(--r-in); padding: 8px 10px; font-size: 13px; resize: vertical; }
 
   /* quadro: organizar e operar */
-  #quadro { position: fixed; inset: 0; padding: 76px 14px 14px 286px; display: none; gap: 12px; overflow-x: auto; z-index: 3; background: var(--bg); }
+  #quadro { position: fixed; inset: 0; padding: var(--topo) var(--g) calc(var(--h-dock) + 2 * var(--g)) calc(var(--esq) + var(--g)); /* medido: header que quebra em 2 linhas, lista lateral fechada, barra de baixo */ display: none; gap: 12px; overflow-x: auto; z-index: 3; background: var(--bg); }
   #quadro.on { display: flex; }
   body.com-painel #quadro { padding-right: 416px; }
   .sync { cursor: pointer; } .sync:hover { color: var(--text); } .sync img { width: 13px; opacity: .7; } .sync.girando img { animation: gira 1s linear infinite; }
@@ -1190,9 +1190,9 @@ const STATUS_DE = { "Em aprovação": "review", "Em progresso": "doing", Agendad
 
 async function soltouNoQuadro(d, kb) {
   const guardar = (col) => localStorage.setItem(chaveOrdem(col), JSON.stringify(cardsDa(kb, col).map((c) => c.dataset.id)));
-  guardar(d.to); if (d.from !== d.to) guardar(d.from);
   recontar(kb);
-  if (d.from === d.to) return;
+  if (d.from === d.to) return guardar(d.to);
+  d.valeu = () => { guardar(d.to); guardar(d.from); }; // a ordem só grava quando o servidor aceitou a mudança; se voltar, nada muda
   const n = mapa.nos.find((x) => x.id === d.id), nomeCol = kb.querySelector(`[data-col="${d.to}"]`).dataset.label;
   if (!n) return d.revert();
   if (n.tipo === "tarefa") return moverTarefa(n, d, kb, nomeCol);
@@ -1200,18 +1200,22 @@ async function soltouNoQuadro(d, kb) {
   if (n.tipo === "decisao") return reclassificar(n, d, kb, nomeCol);
 }
 
+// O quadro é redesenhado a cada atualização: devolve o foco ao card que estava na mão (teclado não perde o lugar).
+const focarCard = (id) => requestAnimationFrame(() => document.querySelector(`#quadro [data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: false }));
+
 // Tarefa: muda o status no board na hora (otimista); se o board recusar, o card volta.
 async function moverTarefa(n, d, kb, nomeCol) {
   const antes = n.estado, para = STATUS_BOARD[d.to];
   n.estado = { review: "Em aprovação", doing: "Em progresso" }[para];
   try {
     await post(`/api/board/tarefa/${encodeURIComponent(n.id)}/estado`, { para });
+    d.valeu();
     const volta = STATUS_DE[antes];
     toast(t("board.movedTo", { id: n.id, col: nomeCol }), volta && { rotulo: t("board.undo"), fazer: async () => {
       try { await post(`/api/board/tarefa/${encodeURIComponent(n.id)}/estado`, { para: volta }); n.estado = antes; quadro(); } catch (e) { toast(e.message); }
     } });
   } catch (e) {
-    n.estado = antes; d.revert(); recontar(kb);
+    n.estado = antes; d.revert(); recontar(kb); focarCard(n.id);
     toast(e.codigo === "boardFora" ? t("board.moveDown") : e.message);
   }
 }
@@ -1227,14 +1231,14 @@ function responderNoQuadro(n, d, kb) {
   f.cancelar = cancelar;
   f.querySelector("[data-x]").onclick = cancelar;
   const ta = f.querySelector("textarea");
-  ta.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); cancelar(); } else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } };
+  ta.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelar(); } /* o Esc é do formulário, não fecha o painel */ else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } };
   f.onsubmit = async (e) => {
     e.preventDefault();
     const v = ta.value.trim(); if (!v) return ta.focus();
     f.querySelectorAll("button, textarea").forEach((x) => (x.disabled = true));
     try {
       const r = await post(`/api/mapa/${slug}/no/${n.id}`, { status: "vigente", resposta: v, decididaEm: hoje, classe: d.to === "source" ? "fonte" : "gosto" }, "PATCH");
-      atualizar(r.mapa); toast(t("toast.recorded"));
+      d.valeu(); atualizar(r.mapa); focarCard(n.id); toast(t("toast.recorded"));
     } catch (err) { toast(err.message); f.querySelectorAll("button, textarea").forEach((x) => (x.disabled = false)); }
   };
   ta.focus();
@@ -1244,7 +1248,7 @@ function responderNoQuadro(n, d, kb) {
 async function reclassificar(n, d, kb, nomeCol) {
   const antes = n.classe || "gosto", classe = d.to === "source" ? "fonte" : "gosto";
   try {
-    const r = await post(`/api/mapa/${slug}/no/${n.id}`, { classe }, "PATCH"); atualizar(r.mapa);
+    const r = await post(`/api/mapa/${slug}/no/${n.id}`, { classe }, "PATCH"); d.valeu(); atualizar(r.mapa); focarCard(n.id);
     toast(t("board.movedTo", { id: n.titulo, col: nomeCol }), { rotulo: t("board.undo"), fazer: async () => { const r2 = await post(`/api/mapa/${slug}/no/${n.id}`, { classe: antes }, "PATCH"); atualizar(r2.mapa); } });
   } catch (e) { d.revert(); recontar(kb); toast(e.message); }
 }

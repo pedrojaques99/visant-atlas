@@ -163,7 +163,12 @@ export class VisantKanban extends HTMLElement {
   }
 
   /** Muda o DOM e anima o card do lugar antigo pro novo. */
-  _moverCom(item, mudar) { const antes = item.getBoundingClientRect(); mudar(); this._pousar(item, antes); }
+  _moverCom(item, mudar) {
+    const foco = item.contains(document.activeElement), antes = item.getBoundingClientRect();
+    mudar(); // mover um nó no DOM tira o foco dele: quem estava no teclado não pode perder o lugar
+    if (foco) item.focus({ preventScroll: true });
+    this._pousar(item, antes);
+  }
 
   /** Põe o card de volta onde estava, voando, com um sinal de que voltou. */
   _desfazer(item, de, i) {
