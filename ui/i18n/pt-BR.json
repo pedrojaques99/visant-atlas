@@ -156,6 +156,7 @@
   "top.review": "Revisar",
   "top.capture": "Capturar decisão",
   "top.synced": "Board atualizado: {t} tarefas, {j} jobs",
+  "top.syncDown": "O board não respondeu. O mapa segue com os dados de {d}.",
   "board.waiting": "Esperando decisão",
   "board.approval": "Em aprovação",
   "board.production": "Em produção",

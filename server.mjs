@@ -203,7 +203,9 @@ createServer(async (req, res) => {
     if (p === "/api/board" && req.method === "GET") { const b = lerBoard(); return json(res, 200, { sincronizado: b.sincronizado, temToken: temCredencial() }); }
     if (p === "/api/board/sincronizar" && req.method === "POST") {
       if (!temCredencial()) return json(res, 400, { erro: "Falta BOARD_MCP_TOKEN no .env do visant-map" });
-      return json(res, 200, await sincronizar());
+      try { return json(res, 200, await sincronizar()); }
+      // board fora do ar ou recusando: o mapa em cache continua valendo; a UI traduz o código
+      catch (e) { console.error("sync do board falhou:", e.message); return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
     }
     // quem sou e o que posso: a UI esconde o que o cargo não faz (o servidor barra de qualquer jeito)
     if (p === "/api/eu" && req.method === "GET") {

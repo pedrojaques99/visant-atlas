@@ -156,6 +156,7 @@
   "top.review": "Review",
   "top.capture": "Capture decision",
   "top.synced": "Board updated: {t} tasks, {j} jobs",
+  "top.syncDown": "The board didn't answer. The map keeps the data from {d}.",
   "board.waiting": "Waiting for decision",
   "board.approval": "Awaiting approval",
   "board.production": "In production",

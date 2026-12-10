@@ -1037,7 +1037,7 @@ function topo() {
   $("btnSync") && ($("btnSync").onclick = async () => {
     const b = $("btnSync"); b.classList.add("girando");
     try { const r = await post("/api/board/sincronizar", {}); atualizar(await fetch("/api/mapa/agencia").then((x) => x.json())); toast(t("top.synced", { t: r.tarefas, j: r.jobs })); }
-    catch (e) { toast(e.message); b.classList.remove("girando"); }
+    catch (e) { toast(e.codigo === "boardFora" ? t("top.syncDown", { d: fmtData(mapa.sincronizado) }) : e.message); b.classList.remove("girando"); }
   });
   $("btnCapturar") && ($("btnCapturar").onclick = () => abaCapturar("ia"));
   $("lenteDock").hidden = !mapa.agencia;
@@ -1299,7 +1299,7 @@ function irPara(id) { const n = G.graphData().nodes.find((x) => x.id === id); if
 $("pFechar").onclick = fechar;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("dlg").open) fechar(); });
 
-const post = (url, body, method = "POST") => fetch(url, { method, body: JSON.stringify(body) }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.erro); return j; });
+const post = (url, body, method = "POST") => fetch(url, { method, body: JSON.stringify(body) }).then(async (r) => { const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.erro), { codigo: j.codigo }); return j; });
 async function patch(id, mud, msg) {
   const r = await post(`/api/mapa/${slug}/no/${id}`, mud, "PATCH"); atualizar(r.mapa); irPara(id);
   toast(r.erroComentario ? t("toast.commentFailed", { msg }) : r.comentadas?.length ? t("toast.commentedOn", { msg, ids: r.comentadas.join(", ") }) : msg);
