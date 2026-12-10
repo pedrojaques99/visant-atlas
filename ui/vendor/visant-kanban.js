@@ -154,8 +154,12 @@ export class VisantKanban extends HTMLElement {
         this._ponto = null;
         for (const c of this._colunas()) c.classList.remove("vk-aceita", "vk-recusa");
         if (recusou) {
-          this._pulso(e.item, "vk-voltou");
+          // o caminho até ali pode ter passado por outra coluna (o Sortable deixa o card na última que aceitou):
+          // soltar numa coluna que recusa é desistir, o card volta pra origem e nenhum visant-move sai
+          if (e.from !== e.to || e.oldDraggableIndex !== e.newDraggableIndex) this._desfazer(e.item, e.from, e.oldDraggableIndex);
+          else this._pulso(e.item, "vk-voltou");
           this.dispatchEvent(new CustomEvent("visant-refuse", { bubbles: true, detail: { id: e.item.dataset.id, kind: e.item.dataset.kind, to: recusou.dataset.col, label: recusou.dataset.label || recusou.dataset.col } }));
+          return;
         }
         if (e.from === e.to && e.oldDraggableIndex === e.newDraggableIndex) return;
         this._avisar(e.item, e.from, e.to, e.oldDraggableIndex, e.newDraggableIndex);
