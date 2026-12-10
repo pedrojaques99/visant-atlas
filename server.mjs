@@ -268,7 +268,7 @@ createServer(async (req, res) => {
     }
 
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/decisao$/)) && req.method === "POST") {
-      const mapa = lerMapa(m[1]); const no = inserirDecisao(mapa, await corpo(req), "manual"); gravarMapa(m[1], mapa); return json(res, 200, { no, mapa: local ? mapa : podarMapa(mapa, q) });
+      const mapa = lerMapa(m[1]), d = await corpo(req); const no = inserirDecisao(mapa, d, d.via === "agente" ? "agente" : "manual"); /* via MCP fica marcado: dá pra revisar o que agente escreveu */ gravarMapa(m[1], mapa); return json(res, 200, { no, mapa: local ? mapa : podarMapa(mapa, q) });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/no\/([\w-]+)$/)) && req.method === "PATCH") {
       const mapa = lerMapa(m[1]); const no = mapa.nos.find((n) => n.id === m[2]);

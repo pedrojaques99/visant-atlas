@@ -78,6 +78,24 @@ Os cargos ficam em `workspace/dados/_acessos.json`. Botão que o cargo não pode
 
 Cada categoria do mapa tem um ícone. Quem tem um cargo que pode trocar ícones abre **Legenda → Trocar ícones** e escolhe entre os 1.500 ícones do Phosphor. A escolha vale pro estúdio todo.
 
+## Agentes (MCP)
+
+O Atlas também é um servidor MCP: um agente lê a marca antes de trabalhar nela e registra o que foi decidido. Ele conversa com o Atlas rodando pela própria API, então cargos e permissões são os mesmos da página. Para registrar no Claude Code:
+
+```
+claude mcp add atlas -- node /caminho/do/visant-atlas/scripts/atlas-mcp.mjs
+```
+
+| Ferramenta | O que faz |
+|---|---|
+| `atlas_marcas` / `atlas_marca` | as marcas, e de uma marca: vetos, gosto, fontes da verdade, perguntas em aberto, referências, peças e tarefas |
+| `atlas_buscar` / `atlas_em_aberto` | busca em todas as marcas visíveis; perguntas esperando resposta |
+| `atlas_referencias_brief` | o briefing de busca de referências a partir do gosto e dos vetos (só lê) |
+| `atlas_registrar_decisao` / `atlas_responder` | registra uma decisão ou responde uma em aberto (fica marcada como escrita por agente) |
+| `atlas_mover_tarefa` | muda o status da tarefa no board |
+
+`ATLAS_URL` aponta para outro Atlas (padrão `http://127.0.0.1:5208`, onde você é o admin). Num servidor, `ATLAS_TOKEN` recebe o token do convite de uma pessoa, e o agente vê só o que ela vê.
+
 ## Comandos
 
 | Comando | O que faz |
@@ -86,6 +104,7 @@ Cada categoria do mapa tem um ícone. Quem tem um cargo que pode trocar ícones 
 | `npm run init` | cria o workspace a partir do exemplo |
 | `npm run connect` / `sync` | conecta uma ferramenta e puxa as tarefas |
 | `npm run invite -- <pessoa>` | imprime o link pessoal uma vez; `--revogar` revoga |
+| `npm run mcp` | sobe o servidor MCP por stdio (normalmente o agente sobe sozinho) |
 | `npm test` | roda os testes |
 | `npm run check:secrets` | procura nomes privados e segredos antes do push |
 

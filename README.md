@@ -78,6 +78,24 @@ Roles live in `workspace/dados/_acessos.json`. A button the role cannot use is n
 
 Each category on the map has an icon. People whose role can change icons open **Legend → Change icons** and pick from the 1,500 Phosphor icons. The choice applies to the whole studio.
 
+## Agents (MCP)
+
+Atlas is also an MCP server, so an agent can read a brand before it works on it and record what was decided. It talks to the running Atlas over its own API, so roles and permissions are the same as in the page. Register it in Claude Code:
+
+```
+claude mcp add atlas -- node /path/to/visant-atlas/scripts/atlas-mcp.mjs
+```
+
+| Tool | What it does |
+|---|---|
+| `atlas_marcas` / `atlas_marca` | the brands, and one brand's vetoes, taste, sources of truth, open questions, references, pieces and tasks |
+| `atlas_buscar` / `atlas_em_aberto` | search every visible brand; questions still waiting for an answer |
+| `atlas_referencias_brief` | a reference-search brief from the brand's taste and vetoes (reads only) |
+| `atlas_registrar_decisao` / `atlas_responder` | record a decision or answer an open one (marked as written by an agent) |
+| `atlas_mover_tarefa` | change a task's status on the board |
+
+`ATLAS_URL` points it at another Atlas (default `http://127.0.0.1:5208`, where you are the admin). On a server, `ATLAS_TOKEN` takes a person's invite token and the agent sees only what that person sees.
+
 ## Scripts
 
 | Command | What it does |
@@ -86,6 +104,7 @@ Each category on the map has an icon. People whose role can change icons open **
 | `npm run init` | creates the workspace from the example |
 | `npm run connect` / `sync` | adds a tool and pulls its tasks |
 | `npm run invite -- <person>` | prints a personal link once; `--revogar` revokes it |
+| `npm run mcp` | starts the MCP server over stdio (agents usually start it themselves) |
 | `npm test` | runs the tests |
 | `npm run check:secrets` | checks for private names and secrets before a push |
 

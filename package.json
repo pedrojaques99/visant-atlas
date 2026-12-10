@@ -14,12 +14,15 @@
     "miniaturas": "python scripts/miniaturas.py",
     "logos": "python scripts/logos.py",
     "avatares": "python scripts/avatares.py",
-    "vendor": "node scripts/vendor-visant.mjs"
+    "vendor": "node scripts/vendor-visant.mjs",
+    "mcp": "node scripts/atlas-mcp.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "@modelcontextprotocol/client": "^2.5.0",
-    "csv-parse": "^7.0.3"
+    "@modelcontextprotocol/server": "^2.5.0",
+    "csv-parse": "^7.0.3",
+    "zod": "^4.6.7"
   },
   "version": "0.1.0",
   "description": "A map of the decisions behind every brand you design: taste, sources of truth, tasks and lessons, connected to your own tools over MCP.",
