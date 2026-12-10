@@ -4,6 +4,9 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Visant Atlas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400..700&display=swap" />
 <link rel="preconnect" href="https://esm.sh" crossorigin />
 <link rel="preconnect" href="https://unpkg.com" crossorigin />
 <link rel="modulepreload" href="https://esm.sh/force-graph@1.49.6/es2022/force-graph.bundle.mjs" />
@@ -26,30 +29,43 @@
 </script>
 <style>
   :root {
-    --bg: #0d0d0e; --panel: #151517; --panel2: #1d1d20; --panel3: #26262a; --line: #2a2a2e; --text: #ededed; --muted: #8b8b92; --dim: #5c5c63;
+    /* tokens do tema @visant/ui (theme-visant): neutros chumbo, hairline em vez de borda, elevação em vez de contorno */
+    --bg: #0d0d0d; --panel: #141414; --panel2: #1b1b1b; --panel3: #242424; --line: rgb(255 255 255 / .07); --hair: rgb(255 255 255 / .055); --text: #ededed; --muted: #8a8a8a; --dim: #5a5a5a;
+    --brand: #52ddeb;
     --gosto: #e8ff3a; --fonte: #6ad1ff; --aberta: #ffb020; --atraso: #ff5c5c; --elemento: #d9d4cc; --ref: #c4a7ff; --licao: #ffffff;
     --veu: color-mix(in srgb, #000 62%, transparent); --vidro: color-mix(in srgb, var(--panel) 86%, transparent);
-    --r: 12px;
+    --r: 10px; --r-in: 7px; --r-control: 6px; /* superfície · dentro de um dock (concêntrico ao padding de 3px) · controle pequeno */
+    --e-raised: 0 1px 2px rgb(0 0 0 / .35), 0 6px 16px rgb(0 0 0 / .32);
+    --e-overlay: 0 2px 6px rgb(0 0 0 / .4), 0 12px 32px rgb(0 0 0 / .45);
+    --e-modal: 0 8px 40px rgb(0 0 0 / .6);
+    --contorno: inset 0 0 0 1px var(--hair);
+    --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--text);
     /* motion: uma fonte só (visant-motion) */
     --ease-out: cubic-bezier(.23,1,.32,1); --ease-drawer: cubic-bezier(.32,.72,0,1);
     --dur-press: .12s; --dur-fast: .16s; --dur-base: .2s; --dur-slow: .3s;
   }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .001ms !important; animation-duration: .001ms !important; } }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
-  button, select, input { font: inherit; color: inherit; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-feature-settings: "ss01", "cv11"; -webkit-font-smoothing: antialiased; overflow: hidden; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  :where(button, a, input, textarea, select, [tabindex]):focus-visible { outline: none; box-shadow: var(--focus); }
   button { cursor: pointer; }
   #grafo { position: fixed; inset: 0; }
 
   /* docks flutuantes: o mapa ocupa tudo, os controles boiam por cima */
-  .dock { background: var(--vidro); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: var(--r); }
+  .dock { background: var(--vidro); backdrop-filter: blur(14px) saturate(1.2); border: 0; border-radius: var(--r); box-shadow: var(--contorno), var(--e-raised); }
   header { position: fixed; top: 14px; left: 14px; right: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; pointer-events: none; z-index: 4; }
   header > * { pointer-events: auto; }
   .marca { padding: 6px 12px 6px 8px; display: flex; align-items: center; gap: 10px; }
   .marca canvas { width: 30px; height: 30px; }
   .marca small { display: block; color: var(--muted); font-size: 11px; line-height: 1; }
   .seg { display: flex; padding: 3px; gap: 2px; }
-  .seg button { background: none; border: 0; color: var(--muted); padding: 6px 11px; border-radius: 8px; font-size: 13px; display: flex; gap: 6px; align-items: center; }
+  /* segmented-control (@visant/ui): trilho + pílula ativa que desliza; a pílula é um só elemento, só o transform anima */
+  .pilula { position: relative; isolation: isolate; }
+  .pilula::before { content: ""; position: absolute; z-index: -1; top: var(--pt, 3px); bottom: var(--pt, 3px); left: 0; width: var(--pw, 0); transform: translateX(var(--px, 0)); border-radius: var(--r-in); background: var(--panel3); box-shadow: var(--contorno); opacity: var(--po, 0); }
+  .pilula.viva::before { transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-fast) linear; }
+  .pilula > button[aria-pressed="true"] { background: transparent !important; }
+  .seg button { background: none; border: 0; color: var(--muted); padding: 6px 11px; border-radius: var(--r-in); font-size: 13px; display: flex; gap: 6px; align-items: center; }
   .seg button img { width: 15px; height: 15px; opacity: .7; }
   .seg button[aria-pressed="true"] { background: var(--panel3); color: var(--text); }
   .seg button[aria-pressed="true"] img { opacity: 1; }
@@ -61,20 +77,20 @@
   .sel { position: relative; }
   header > :has(.sel.aberto) { position: relative; z-index: 10; } /* o dock com a lista aberta passa por cima dos vizinhos (cada dock com blur é uma camada própria) */
   header:has(.sel.aberto) { z-index: 30; }
-  .sel > button { display: flex; align-items: center; gap: 8px; background: var(--panel3); border: 0; border-radius: 8px; padding: 4px 8px 4px 5px; font-size: 13px; font-weight: 600; max-width: 240px; transition: background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out); }
+  .sel > button { display: flex; align-items: center; gap: 8px; background: var(--panel3); border: 0; border-radius: var(--r-in); padding: 4px 8px 4px 5px; font-size: 13px; font-weight: 600; max-width: 240px; transition: background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out); }
   .sel > button:hover, .sel.aberto > button { background: color-mix(in srgb, var(--panel3) 70%, var(--text) 8%); }
   .sel > button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sel > button canvas, .sel li canvas { width: 22px; height: 22px; flex: none; }
   .sel .chev { width: 14px; opacity: .6; transition: transform var(--dur-fast) var(--ease-out); }
   .sel.aberto .chev { transform: rotate(180deg); }
-  .sel .lista { position: absolute; top: calc(100% + 6px); left: 0; min-width: 260px; max-height: min(420px, 70vh); overflow: auto; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 18px 48px rgba(0,0,0,.5); z-index: 20;
+  .sel .lista { position: absolute; top: calc(100% + 6px); left: 0; min-width: 260px; max-height: min(420px, 70vh); overflow: auto; padding: 6px; background: var(--panel); border: 0; border-radius: var(--r); box-shadow: var(--contorno), var(--e-overlay); z-index: 20;
     opacity: 0; transform: scale(.97) translateY(-4px); transform-origin: top left; visibility: hidden; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), visibility 0s var(--dur-fast); }
   .sel.fim .lista { left: auto; right: 0; transform-origin: top right; }
   .sel.aberto .lista { opacity: 1; transform: none; visibility: visible; pointer-events: auto; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
-  .sel .lista input { width: 100%; background: var(--panel2); border: 0; border-radius: 7px; padding: 7px 9px; margin-bottom: 4px; font-size: 13px; outline: none; }
+  .sel .lista input { width: 100%; background: var(--panel2); border: 0; border-radius: var(--r-control); padding: 7px 9px; margin-bottom: 4px; font-size: 13px; outline: none; }
   .sel .lista h6 { margin: 8px 8px 3px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
   .sel ul { list-style: none; margin: 0; padding: 0; }
-  .sel li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 7px; cursor: pointer; font-size: 13.5px; }
+  .sel li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--r-control); cursor: pointer; font-size: 13.5px; }
   .sel li[data-ativo="1"] { background: var(--panel3); }
   .sel li .q { margin-left: auto; color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
   .sel li[aria-selected="true"] { font-weight: 600; }
@@ -83,35 +99,40 @@
   .marca .sel > button { background: transparent; padding: 0; font-size: 16px; margin-left: -3px; }
   .marca .sel > button:hover, .marca .sel.aberto > button { background: transparent; color: var(--text); }
   .direita { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-  .btn { background: var(--text); color: var(--bg); border: 0; border-radius: 9px; padding: 0 14px; height: 40px; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
+  .btn { background: var(--text); color: var(--bg); border: 0; border-radius: var(--r); padding: 0 14px; height: 40px; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
   .btn img { width: 15px; }
-  .btn.sec { background: var(--vidro); backdrop-filter: blur(12px); color: var(--text); border: 1px solid var(--line); font-weight: 500; }
+  .btn.sec { background: var(--vidro); backdrop-filter: blur(14px) saturate(1.2); color: var(--text); border: 0; box-shadow: var(--contorno), var(--e-raised); font-weight: 500; }
   .n.atraso { background: var(--atraso); color: #fff; }
-  .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 9px; background: var(--aberta); color: #000; font-size: 11px; font-weight: 700; padding: 0 5px; }
+  .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: var(--r-in); background: var(--aberta); color: #000; font-size: 11px; font-weight: 700; padding: 0 5px; }
   .sync { font-size: 12px; color: var(--muted); padding: 0 12px; height: 40px; display: flex; align-items: center; gap: 6px; }
   .sync i { width: 7px; height: 7px; border-radius: 50%; background: #5fd38d; }
 
   /* legenda viva = filtro: o desenho é o mesmo do mapa */
   .legenda { position: fixed; left: 14px; top: 68px; bottom: 14px; z-index: 4; width: 256px; display: flex; flex-direction: column; }
   .legenda.fechada { bottom: auto; }
-  .legenda .abas { display: flex; gap: 2px; background: var(--panel2); border-radius: 8px; padding: 2px; }
-  .legenda .abas button { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 4px 10px; border-radius: 6px; }
+  .legenda .abas { display: flex; gap: 2px; background: var(--panel2); border-radius: var(--r-in); padding: 2px; --pt: 2px; }
+  .legenda .abas::before { border-radius: var(--r-control); }
+  .legenda .abas button { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 4px 9px; border-radius: var(--r-control); }
   .legenda .abas button[aria-pressed="true"] { background: var(--panel3); color: var(--text); }
   /* idioma: mesmo segmentado das abas, discreto, colado no "ocultar" */
-  .legenda .cab .idioma { margin-left: auto; margin-right: 6px; }
+  .legenda .cab .idioma { margin-left: auto; margin-right: 4px; }
   .legenda .cab .idioma button { margin: 0; padding: 4px 7px; font-size: 11px; font-weight: 600; letter-spacing: .04em; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out); }
   .legenda .cab .idioma button:hover { color: var(--text); }
   .legenda .cab .idioma + button { margin-left: 0; }
-  .marcaItem { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: 9px; padding: 6px 8px; text-align: left; font-size: 13px; }
+  .marcaItem { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: var(--r-in); padding: 6px 8px; text-align: left; font-size: 13px; }
   .marcaItem:hover { background: var(--panel2); }
   .marcaItem[aria-current="true"] { background: var(--panel3); }
   .marcaItem canvas { width: 32px; height: 32px; flex: none; }
   .marcaItem span { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .marcaItem small { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 11px; color: var(--muted); font-weight: 400; margin-top: 1px; }
+  .marcaItem small i { font-style: normal; } /* Manrope não tem itálico: inclinar à força borra o número */
   .marcaItem small .atr { color: var(--atraso); }
   .marcaItem small .ab { color: var(--aberta); }
-  .legenda .cab { display: flex; align-items: center; padding: 8px 8px 6px; font-size: 12px; color: var(--muted); }
+  .legenda .cab { display: flex; align-items: center; gap: 2px; padding: 8px 8px 6px 6px; font-size: 12px; color: var(--muted); }
   .legenda .cab button { margin-left: auto; background: none; border: 0; color: var(--muted); font-size: 12px; }
+  .legenda .cab .legTg { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: var(--r-control); transition: background-color var(--dur-fast) ease; }
+  .legenda .cab .legTg:hover { background: var(--panel2); }
+  .legenda .cab .legTg img { width: 16px; height: 16px; opacity: .7; }
   .legenda .grupos { overflow: auto; padding: 0 6px 8px; }
   .legenda h4 { margin: 8px 6px 4px; font-size: 11px; font-weight: 600; color: var(--dim); }
   .legenda h4.comAcao { display: flex; align-items: center; justify-content: space-between; }
@@ -120,7 +141,7 @@
   #lgT.editando .item { outline: 1px dashed var(--line); outline-offset: -1px; opacity: 1; }
   #lgT.editando .item:hover { outline-color: var(--muted); }
   .icGrade { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; max-height: 50vh; overflow: auto; margin-top: 10px; }
-  .icGrade button { aspect-ratio: 1; display: grid; place-items: center; background: var(--panel2); border: 1px solid transparent; border-radius: 8px; transition: background-color var(--dur-fast, .16s) ease, border-color var(--dur-fast, .16s) ease; }
+  .icGrade button { aspect-ratio: 1; display: grid; place-items: center; background: var(--panel2); border: 1px solid transparent; border-radius: var(--r-in); transition: background-color var(--dur-fast, .16s) ease, border-color var(--dur-fast, .16s) ease; }
   .icGrade button:hover { background: var(--panel3); }
   .icGrade button[aria-selected="true"] { border-color: var(--text); background: var(--panel3); }
   .icGrade button img { width: 22px; height: 22px; }
@@ -132,7 +153,7 @@
   #faixaPrevia { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); top: 72px; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; font-size: 13px; border-color: var(--aberta); }
   #faixaPrevia img { width: 16px; height: 16px; }
   @media (max-width: 820px) { #faixaPrevia { top: auto; bottom: 120px; max-width: calc(100% - 24px); } }
-  .item { display: flex; align-items: center; gap: 9px; width: 100%; background: none; border: 0; border-radius: 8px; padding: 4px 6px; text-align: left; font-size: 13px; }
+  .item { display: flex; align-items: center; gap: 9px; width: 100%; background: none; border: 0; border-radius: var(--r-in); padding: 4px 6px; text-align: left; font-size: 13px; }
   .item:hover { background: var(--panel2); }
   .item canvas { width: 26px; height: 26px; flex: none; }
   .item span { flex: 1; min-width: 0; }
@@ -145,7 +166,7 @@
   /* filtro rápido: tipos no pé do mapa */
   .rapido { position: fixed; bottom: 14px; left: calc(50% + 128px); transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 2px; padding: 4px; max-width: calc(100vw - 300px); overflow-x: auto; }
   .rapido[hidden] { display: none; }
-  .tg { display: flex; align-items: center; gap: 6px; padding: 5px 9px 5px 6px; border-radius: 8px; background: none; border: 0; color: var(--text); font-size: 12px; white-space: nowrap; }
+  .tg { display: flex; align-items: center; gap: 6px; padding: 5px 9px 5px 6px; border-radius: var(--r-in); background: none; border: 0; color: var(--text); font-size: 12px; white-space: nowrap; }
   .tg:hover { background: var(--panel2); }
   .tg canvas { width: 22px; height: 22px; flex: none; }
   .tg b { font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -158,7 +179,7 @@
   /* prévia no hover */
   .previa { position: fixed; z-index: 6; pointer-events: none; width: 270px; padding: 10px; display: none; gap: 10px; }
   .previa.on { display: flex; }
-  .previa .vis { width: 56px; height: 56px; flex: none; border-radius: 8px; background: var(--panel3); display: grid; place-items: center; overflow: hidden; }
+  .previa .vis { width: 56px; height: 56px; flex: none; border-radius: var(--r-in); background: var(--panel3); display: grid; place-items: center; overflow: hidden; }
   .previa .vis img { width: 100%; height: 100%; object-fit: cover; }
   .previa .vis img.logo { object-fit: contain; padding: 8px; }
   .previa .vis canvas { width: 40px; height: 40px; }
@@ -177,14 +198,14 @@
   aside .corpo { overflow: auto; padding: 6px 16px 16px; scroll-behavior: smooth; }
   /* trilho de seções: ícones colados na borda esquerda do painel, marcam onde a leitura está */
   aside .trilho { display: none; }
-  aside.com-trilho .trilho { display: flex; position: absolute; left: 0; top: 46px; bottom: 0; width: 46px; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border-right: 1px solid var(--line); }
+  aside.com-trilho .trilho { display: flex; position: absolute; left: 0; top: 46px; bottom: 0; width: 46px; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border-right: 1px solid var(--hair); }
   aside.com-trilho .corpo { margin-left: 46px; }
   aside .corpo > [data-rail] + [data-rail] { margin-top: 18px; }
-  .trilho button { position: relative; width: 34px; height: 34px; border: 0; border-radius: 9px; background: none; display: grid; place-items: center; opacity: .5; transition: opacity var(--dur-fast) ease, background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out); }
+  .trilho button { position: relative; width: 34px; height: 34px; border: 0; border-radius: var(--r-in); background: none; display: grid; place-items: center; opacity: .5; transition: opacity var(--dur-fast) ease, background-color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out); }
   .trilho button:hover { opacity: .85; background: var(--panel2); }
   .trilho button[aria-current="true"] { opacity: 1; background: var(--panel3); }
   .trilho button img { width: 16px; }
-  .trilho button b { position: absolute; top: 2px; right: 1px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--panel3); color: var(--muted); font-size: 9.5px; font-weight: 600; line-height: 14px; font-variant-numeric: tabular-nums; }
+  .trilho button b { position: absolute; top: 2px; right: 1px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: var(--r-control); background: var(--panel3); color: var(--muted); font-size: 9.5px; font-weight: 600; line-height: 14px; font-variant-numeric: tabular-nums; }
   .trilho button[aria-current="true"] b { background: var(--text); color: var(--bg); }
   .trilho .marcador { position: absolute; left: 0; top: 6px; width: 2px; height: 34px; border-radius: 0 2px 2px 0; background: var(--text); transition: transform var(--dur-base) var(--ease-out); }
   .trilho button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
@@ -195,7 +216,7 @@
   .segL button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
   .segL button[aria-pressed="true"] b { color: var(--bg); opacity: .6; }
   aside h2 { font-size: 20px; line-height: 1.25; margin: 4px 0 12px; font-weight: 600; }
-  aside .img { width: 100%; border-radius: 9px; background: #000; margin-bottom: 12px; display: block; }
+  aside .img { width: 100%; border-radius: var(--r-in); background: #000; margin-bottom: 12px; display: block; }
   aside .img.logo { object-fit: contain; padding: 28px; max-height: 180px; background: var(--panel2); }
   .campo { margin: 0 0 12px; }
   .campo dt { font-size: 12px; color: var(--muted); margin-bottom: 1px; }
@@ -207,9 +228,9 @@
   .chip.aberta, .chip.revisar { color: #000; background: var(--aberta); }
   .chip.atrasada { color: #fff; background: var(--atraso); }
   .swatches { display: flex; gap: 4px; margin-bottom: 12px; }
-  .swatches span { flex: 1; height: 36px; border-radius: 6px; }
+  .swatches span { flex: 1; height: 36px; border-radius: var(--r-control); }
   .fonte { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); word-break: break-word; }
-  .mini { flex: none; background: var(--panel3); border: 0; color: var(--text); border-radius: 7px; padding: 4px 9px; font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+  .mini { flex: none; background: var(--panel3); border: 0; color: var(--text); border-radius: var(--r-control); padding: 4px 9px; font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
   .mini img { width: 13px; }
   .ligacoes { margin-top: 16px; }
   /* ficha do cliente (board): seções relacionais, chips categorizáveis, links */
@@ -238,17 +259,17 @@
   .links .mini { max-width: 100%; } .links .mini span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ligacoes h4 { font-size: 11px; color: var(--dim); text-transform: lowercase; margin: 10px 0 2px; font-weight: 500; }
   .ligacoes h3, .bloco h3 { font-size: 12px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
-  .lig { display: flex; gap: 9px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 4px 6px; margin: 0 -6px; border-radius: 8px; font-size: 13px; }
+  .lig { display: flex; gap: 9px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 4px 6px; margin: 0 -6px; border-radius: var(--r-in); font-size: 13px; }
   .lig:hover { background: var(--panel2); }
   .lig canvas { width: 24px; height: 24px; flex: none; }
   .lig[hidden] { display: none; }
   .lig span { flex: 1; min-width: 0; }
   .lig em { display: block; color: var(--muted); font-style: normal; font-size: 11px; }
-  .bloco { margin-top: 16px; padding: 12px; border-radius: 10px; background: var(--panel2); display: flex; flex-direction: column; gap: 8px; }
+  .bloco { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--hair); display: flex; flex-direction: column; gap: 8px; } /* seção, não card dentro do painel */
   .bloco .linha { display: flex; gap: 8px; }
   .bloco .btn { height: 34px; }
   .bloco .btn.sec { backdrop-filter: none; background: var(--panel3); border: 0; }
-  textarea, input.txt, select.txt { width: 100%; background: var(--panel3); border: 0; border-radius: 8px; padding: 8px 10px; font-size: 13px; resize: vertical; }
+  textarea, input.txt, select.txt { width: 100%; background: var(--panel3); border: 0; border-radius: var(--r-in); padding: 8px 10px; font-size: 13px; resize: vertical; }
 
   /* quadro: organizar e operar */
   #quadro { position: fixed; inset: 0; padding: 76px 14px 14px 286px; display: none; gap: 12px; overflow-x: auto; z-index: 3; background: var(--bg); }
@@ -294,16 +315,16 @@
   .chip i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
   .av { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; }
   .av canvas { width: 22px; height: 22px; flex: none; }
-  .linhaD a { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; }
+  .linhaD a { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-control); }
   .linhaD a:hover { background: var(--panel3); }
   .linhaD a img { width: 15px; }
   .vazio { color: var(--muted); padding: 30px 0; }
 
-  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; width: min(720px, 94vw); max-height: 88vh; padding: 0; }
+  dialog { background: var(--panel); color: var(--text); border: 0; box-shadow: var(--contorno), var(--e-modal); border-radius: calc(var(--r) + 4px); width: min(720px, 94vw); max-height: 88vh; padding: 0; }
   dialog::backdrop { background: var(--veu); }
-  dialog .cab { display: flex; align-items: center; gap: 6px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  dialog .cab { display: flex; align-items: center; gap: 6px; padding: 14px 18px; border-bottom: 1px solid var(--hair); }
   dialog .cab h2 { margin: 0 auto 0 0; font-size: 16px; }
-  dialog .aba { background: none; border: 0; color: var(--muted); padding: 6px 10px; border-radius: 7px; }
+  dialog .aba { background: none; border: 0; color: var(--muted); padding: 6px 10px; border-radius: var(--r-control); }
   dialog .aba[aria-current] { background: var(--panel3); color: var(--text); }
   dialog .miolo { padding: 16px 18px; overflow: auto; max-height: calc(88vh - 60px); display: flex; flex-direction: column; gap: 10px; }
   .prop { background: var(--panel2); border-radius: 10px; padding: 12px; display: grid; gap: 4px; }
@@ -313,8 +334,8 @@
   .prop .btn { height: 34px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .dica { color: var(--muted); font-size: 12px; margin: 0; }
-  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); border-radius: 9px; padding: 8px 14px; font-size: 13px; font-weight: 600; opacity: 0; transition: opacity .2s; z-index: 9; pointer-events: none; }
-  .toast.on { opacity: 1; }
+  .toast { position: fixed; bottom: 18px; right: 18px; transform: translateY(6px); background: var(--panel2); color: var(--text); box-shadow: var(--contorno), var(--e-overlay); border-radius: var(--r); padding: 10px 14px; font-size: 13px; font-weight: 500; opacity: 0; transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); z-index: 9; pointer-events: none; }
+  .toast.on { opacity: 1; transform: none; }
 
   /* ---------- espera e entrada (visant-motion): só transform/opacity, ease-out, UI ≤300ms ---------- */
   /* o carregamento conta uma história: docks no lugar (≤200ms), depois o grafo entra sem pulo */
@@ -324,7 +345,7 @@
   body:not(.pronto) header > *, body:not(.pronto) .legenda, body:not(.pronto) .rapido { opacity: 0; translate: 0 -4px; }
   /* esqueleto: só onde o conteúdo demora; aparece depois de 300ms, fica ao menos 500ms */
   .esq { display: flex; flex-direction: column; gap: 6px; padding: 4px 2px; }
-  .esq i { position: relative; overflow: hidden; display: block; height: 40px; border-radius: 9px; background: var(--panel2); }
+  .esq i { position: relative; overflow: hidden; display: block; height: 40px; border-radius: var(--r-in); background: var(--panel2); }
   .esq i:nth-child(3n+2) { width: 86%; } .esq i:nth-child(3n) { width: 72%; }
   .esq i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 6%, transparent), transparent); transform: translateX(-100%); animation: brilho 1.4s linear infinite; }
   #quadro .esq { max-width: 980px; } #quadro .esq i { height: 48px; }
@@ -380,7 +401,7 @@
   <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div></div>
   <div class="direita" id="direita"></div>
 </header>
-<section class="dock legenda" id="legenda"><div class="cab"><div class="abas" id="abasLat"><button data-a="marcas" data-i18n="side.brands"></button><button data-a="legenda" data-i18n="side.legend"></button></div><div class="abas idioma" id="idioma" role="group" data-i18n-aria="lang.aria"><button data-l="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></div><button id="legToggle" data-i18n="side.hide"></button></div><div class="grupos" id="legGrupos"></div></section>
+<section class="dock legenda" id="legenda"><div class="cab"><div class="abas" id="abasLat"><button data-a="marcas" data-i18n="side.brands"></button><button data-a="legenda" data-i18n="side.legend"></button></div><div class="abas idioma" id="idioma" role="group" data-i18n-aria="lang.aria"><button data-l="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></div><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
 <div class="dock rapido" id="rapido" role="toolbar" data-i18n-aria="quick.aria"></div>
 <div class="dock previa" id="previa"></div>
 <aside class="dock" id="painel"><div class="topo"><canvas id="pGlifo" width="44" height="44"></canvas><span class="tipo" id="pTipo"></span><button class="fechar" id="pFechar" data-i18n-aria="common.close">×</button></div><nav class="trilho" id="pTrilho" data-i18n-aria="panel.sections"></nav><div class="corpo" id="pCorpo"></div></aside>
@@ -794,7 +815,9 @@ function desenhar(n, ctx, k) {
   if (selecionado?.id === n.id) { ctx.lineWidth = 1.6 / k; ctx.strokeStyle = COR.text; ctx.beginPath(); if (Math.abs(w - h) < 1) ctx.arc(n.x, n.y, w / 2 + 3, 0, 7); else ctx.roundRect(n.x - w / 2 - 3, n.y - h / 2 - 3, w + 6, h + 6, 4); ctx.stroke(); }
   // rótulo: sempre nos itens visuais; nas decisões só com zoom ou em foco
   const visual = (n.raiz || n.raizMarca) ? "sempre" : n.raiz || n.raizMarca || ["projeto", "pessoa", "licao", "tarefa", "referencia"].includes(n.tipo) || pronta(imgs[n.id]) || n.cores;
-  const mostra = visual === "sempre" || (visual && k > 0.55) || k > 1.25 || (f.size && f.has(n.id) && !apagado);
+  // tela estreita: o mesmo mapa cabe em menos px, então os rótulos só entram com mais zoom (senão se atropelam e saem pela borda)
+  const [l1, l2] = innerWidth < 600 ? [0.95, 1.6] : [0.55, 1.25];
+  const mostra = visual === "sempre" || (visual && k > l1) || k > l2 || (f.size && f.has(n.id) && !apagado);
   if (mostra && !(n.tipo === "peca" && !pronta(imgs[n.id]))) {
     const fs = (n.raiz || n.raizMarca ? 12.5 : 10.5) / k;
     ctx.font = `${n.raiz || n.raizMarca ? 600 : 450} ${fs}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "top";
@@ -816,6 +839,7 @@ function dadosGrafo() {
     anel.forEach((n, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / anel.length; n.fx = Math.cos(a) * 400; n.fy = Math.sin(a) * 400; });
   }
   if (visao !== "camadas") for (const n of nodes) { const f = fixos[n.id]; if (f) { n.fx = f[0]; n.fy = f[1]; } }
+  nodes.sort((a, b) => (a.raiz || a.raizMarca ? 1 : 0) - (b.raiz || b.raizMarca ? 1 : 0)); // raízes por último: o nome da marca fica por cima das miniaturas
   return { nodes, links: mapa.arestas.map((a) => ({ source: a.de, target: a.para, tipo: a.tipo })) };
 }
 
@@ -991,8 +1015,10 @@ function setMarca(s) {
   urlSet(); fechar(); reaplicar(); legenda(); topo(); quadro();
   if (visao !== "quadro" && visao !== "demandas") setTimeout(() => enquadrar(700, 110, (n) => visivel(n) && emEscopo(n)), 80);
 }
-$("legToggle").onclick = () => { const l = $("legenda"); l.classList.toggle("fechada"); l.classList.toggle("aberta-mobile"); $("legToggle").textContent = l.classList.contains("fechada") ? t("side.show") : t("side.hide"); };
-if (matchMedia("(max-width: 820px)").matches) { $("legenda").classList.add("fechada"); $("legToggle").textContent = t("side.show"); }
+const rotLeg = () => { const r = $("legenda").classList.contains("fechada") ? t("side.show") : t("side.hide"); $("legToggle").setAttribute("aria-label", r); $("legToggle").title = r; };
+$("legToggle").onclick = () => { const l = $("legenda"); l.classList.toggle("fechada"); l.classList.toggle("aberta-mobile"); rotLeg(); };
+if (matchMedia("(max-width: 820px)").matches) $("legenda").classList.add("fechada");
+rotLeg();
 
 // ---------- topo ----------
 const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["quadro", "kanban"], ["demandas", "list-checks"]].map(([id, ic]) => [id, ic, t(`view.${id}`)]);
@@ -1457,6 +1483,20 @@ async function escolherIcone(tp) {
   };
   $("icBusca").oninput = pintar; pintar(); $("icBusca").focus();
 }
+
+// ---------- pílula dos segmentados: segue o botão ativo, em qualquer .seg ou .abas ----------
+function pilulas() {
+  for (const c of document.querySelectorAll(".seg, .abas")) {
+    const b = c.querySelector(':scope > button[aria-pressed="true"]');
+    c.classList.add("pilula");
+    if (!b || !b.offsetWidth) { c.style.setProperty("--po", 0); continue; }
+    c.style.setProperty("--px", `${b.offsetLeft}px`); c.style.setProperty("--pw", `${b.offsetWidth}px`); c.style.setProperty("--po", 1);
+    if (!c.classList.contains("viva")) requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add("viva"))); // nasce no lugar, só depois anima
+  }
+}
+{ let pend = 0; const agenda = () => { if (!pend) pend = requestAnimationFrame(() => { pend = 0; pilulas(); }); };
+  new MutationObserver(agenda).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-pressed"] });
+  addEventListener("resize", agenda); document.fonts?.ready.then(agenda); }
 
 // ---------- início ----------
 // Os dados já saíram lá no <head> (window.__boot), em paralelo com o motor do grafo. O mapa e o índice do seletor
