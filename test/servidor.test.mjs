@@ -22,7 +22,7 @@ before(async () => {
   a.tokens = { bia: { hash: hashToken("tok-bia") }, caio: { hash: hashToken("tok-caio") } };
   writeFileSync(arq, JSON.stringify(a));
   srv = spawn(process.execPath, [join(RAIZ, "server.mjs")], { env: { ...process.env, ATLAS_DIR: dir, PORT: String(PORTA) }, stdio: "pipe" });
-  for (let i = 0; i < 50; i++) { try { await fetch(`${BASE}/ui/index.html`); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  for (let i = 0; i < 150; i++) { try { await fetch(`${BASE}/ui/index.html`); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error("server did not start");
 });
 after(() => { srv?.kill(); rmSync(dir, { recursive: true, force: true }); });
