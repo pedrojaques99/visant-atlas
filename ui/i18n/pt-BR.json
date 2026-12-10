@@ -293,5 +293,13 @@
   "icons.none": "Nenhum ícone com esse nome.",
   "icons.saved": "Ícone salvo pro estúdio todo",
   "drag.pinned": "Fica onde você soltou. Botão direito devolve.",
-  "drag.released": "Voltou pro arranjo automático"
+  "drag.released": "Voltou pro arranjo automático",
+  "visual.guides": "Diretrizes visuais",
+  "visual.refs": "Referências visuais",
+  "visual.basedOn": "Apoia em: {x}",
+  "visual.links": "{n} ligações",
+  "visual.links1": "1 ligação",
+  "visual.tag.evitar": "evitar",
+  "visual.tag.base": "base",
+  "visual.tag.explorar": "explorar"
 }

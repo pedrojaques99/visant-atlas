@@ -293,5 +293,13 @@
   "icons.none": "No icon matches that.",
   "icons.saved": "Icon saved for the whole studio",
   "drag.pinned": "Pinned where you dropped it. Right-click puts it back.",
-  "drag.released": "Back to the layout"
+  "drag.released": "Back to the layout",
+  "visual.guides": "Visual guidelines",
+  "visual.refs": "Visual references",
+  "visual.basedOn": "Rests on: {x}",
+  "visual.links": "{n} links",
+  "visual.links1": "1 link",
+  "visual.tag.evitar": "avoid",
+  "visual.tag.base": "base",
+  "visual.tag.explorar": "explore"
 }
