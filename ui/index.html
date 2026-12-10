@@ -816,6 +816,14 @@ function forcas() {
   G.d3Force("link").distance((l) => (l.tipo === "cliente" ? 170 : l.tipo === "marca da casa" ? 120 : l.tipo === "de" || l.tipo === "define" ? 56 : 40)).strength(camadas ? 0.05 : 0.6);
   G.d3Force("radial", camadas ? forceRadial((n) => (n.raiz ? 0 : n.raizMarca ? (mapa.agencia ? 120 : 0) : anel[tipoDe(n)?.id] ?? 300)).strength(0.9) : null);
   G.onRenderFramePre((ctx, k) => {
+    // os garantidos (marca, selecionado, foco) reservam o lugar antes de qualquer outro rótulo do quadro
+    rotulosNoQuadro.length = 0; reservados.clear();
+    const f = foco();
+    for (const n of G.graphData().nodes) if (rotuloGarantido(n, f) && n.x != null) {
+      const fs = (n.raiz || n.raizMarca ? 12.5 : 10.5) / k, t = n.titulo.length > 30 ? n.titulo.slice(0, 29) + "…" : n.titulo;
+      ctx.font = `${n.raiz || n.raizMarca ? 600 : 450} ${fs}px system-ui`;
+      const r = rotuloRet(ctx, n, t, k, caixa(n).h, fs); rotulosNoQuadro.push(r); reservados.set(n.id, r);
+    }
     if (!camadas) return;
     for (const [nome, r] of [[t("layers.elements"), 170], [t("layers.decisions"), 270], [t("layers.pieces"), 370]]) {
       ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.strokeStyle = "rgba(255,255,255,.05)"; ctx.lineWidth = 1 / k; ctx.stroke();
@@ -824,6 +832,10 @@ function forcas() {
   });
   G.d3ReheatSimulation();
 }
+
+const rotulosNoQuadro = [], reservados = new Map(); // [x, y, w, h] dos rótulos já desenhados no quadro atual, em coordenadas do grafo
+const rotuloGarantido = (n, f) => n.raiz || n.raizMarca || selecionado?.id === n.id || (f.size && f.has(n.id));
+const rotuloRet = (ctx, n, t, k, h, fs) => { const lw = ctx.measureText(t).width, pad = 2 / k; return [n.x - lw / 2 - pad, n.y + h / 2 + 3 / k - pad, lw + 2 * pad, fs + 2 * pad]; };
 
 // foco() era recalculado por nó e por aresta a cada frame (O(nós × arestas)); agora só quando alvo, busca ou mapa mudam
 let focoMemo = null;
@@ -864,8 +876,12 @@ function desenhar(n, ctx, k) {
     const fs = (n.raiz || n.raizMarca ? 12.5 : 10.5) / k;
     ctx.font = `${n.raiz || n.raizMarca ? 600 : 450} ${fs}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "top";
     ctx.fillStyle = apagado ? COR.dim : n.raiz || n.raizMarca ? COR.text : "rgba(237,237,237,.82)";
-    const t = n.titulo;
-    ctx.fillText(t.length > 30 ? t.slice(0, 29) + "…" : t, n.x, n.y + h / 2 + 3 / k);
+    const t = n.titulo.length > 30 ? n.titulo.slice(0, 29) + "…" : n.titulo;
+    // rótulo que cairia em cima de outro já desenhado neste quadro fica de fora (como num mapa); o zoom traz de volta.
+    // Marca, selecionado e foco sempre entram, e entram primeiro na disputa.
+    const r = rotuloRet(ctx, n, t, k, h, fs), garantido = rotuloGarantido(n, f);
+    const bate = rotulosNoQuadro.some((o) => o !== reservados.get(n.id) && r[0] < o[0] + o[2] && o[0] < r[0] + r[2] && r[1] < o[1] + o[3] && o[1] < r[1] + r[3]);
+    if (garantido || !bate) { if (!garantido) rotulosNoQuadro.push(r); ctx.fillText(t, n.x, n.y + h / 2 + 3 / k); }
   }
   ctx.globalAlpha = 1;
 }
