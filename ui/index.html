@@ -311,7 +311,11 @@
   .col .ct { display: flex; align-items: center; gap: 8px; padding: 4px 4px 10px; font-weight: 600; font-size: 13px; }
   .col .ct canvas { width: 20px; height: 20px; }
   .col .ct b { margin-left: auto; color: var(--muted); font-weight: 500; }
-  .col .cards { overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 20px; }
+  .col .cards { overflow: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 20px; min-height: 96px; flex: 1; }
+  .respQ { flex: none; display: grid; gap: 8px; padding: 10px 12px 12px; background: var(--panel2); border-radius: 10px; margin-top: -4px; }
+  .respQ label { font-size: 12px; color: var(--muted); }
+  .respQ textarea { width: 100%; min-height: 64px; resize: vertical; }
+  .respQ .linha { display: flex; gap: 6px; justify-content: flex-end; }
   .card { flex: none; background: var(--panel); border: 0; border-radius: 10px; padding: 0; text-align: left; overflow: hidden; display: block; width: 100%; transition: background .12s, transform var(--dur-press) var(--ease-out); }
   .card:hover { background: var(--panel2); }
   .card .th { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
@@ -364,7 +368,8 @@
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .dica { color: var(--muted); font-size: 12px; margin: 0; }
   .toast { position: fixed; bottom: 18px; right: 18px; transform: translateY(6px); background: var(--panel2); color: var(--text); box-shadow: var(--contorno), var(--e-overlay); border-radius: var(--r); padding: 10px 14px; font-size: 13px; font-weight: 500; opacity: 0; transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); z-index: 9; pointer-events: none; }
-  .toast.on { opacity: 1; transform: none; }
+  .toast.on { opacity: 1; transform: none; pointer-events: auto; }
+  .toast .tAcao { margin-left: 12px; background: none; border: 0; padding: 0; font-weight: 600; color: var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
   /* ---------- espera e entrada (visant-motion): só transform/opacity, ease-out, UI ≤300ms ---------- */
   /* o carregamento conta uma história: docks no lugar (≤200ms), depois o grafo entra sem pulo */
@@ -437,6 +442,7 @@
 <dialog id="dlg"></dialog>
 <div class="toast" id="toast"></div>
 
+<script type="module" src="/ui/vendor/visant-kanban.js"></script>
 <script type="module">
 // Um arquivo por lib (build autocontido do esm.sh, imutável) em vez de ~80 módulos em cascata.
 // Mesmas versões que "force-graph@1.49" e "d3-force@3" resolviam. Não usar "?bundle": o stub dele quebra no navegador (145 × 404).
@@ -476,7 +482,13 @@ const REVISAR_DIAS = 180;
 const hoje = new Date().toISOString().slice(0, 10);
 const dias = (d) => (Date.now() - new Date(d).getTime()) / 864e5;
 const fmtData = (d) => (d ? new Date(d + (d.length === 10 ? "T12:00" : "")).toLocaleDateString(LANG) : "");
-const toast = (t) => { $("toast").textContent = t; $("toast").classList.add("on"); setTimeout(() => $("toast").classList.remove("on"), 1800); };
+let toastT = 0;
+// acao = { rotulo, fazer }: o toast ganha um botão (desfazer) e fica mais tempo
+const toast = (txt, acao) => {
+  const el = $("toast"); el.textContent = txt;
+  if (acao) { const b = document.createElement("button"); b.className = "tAcao"; b.textContent = acao.rotulo; b.onclick = () => { el.classList.remove("on"); acao.fazer(); }; el.append(b); }
+  el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), acao ? 5000 : 1800);
+};
 
 // ---------- ícones Phosphor (regular no HTML, bold no canvas), recoloridos e guardados como imagem ----------
 // O código fala os nomes antigos; PH traduz. Software e integração usam o logo de verdade (Simple Icons / logo da casa).
@@ -1116,30 +1128,35 @@ function quadro() {
   if (visao !== "quadro") return;
   const vale = (n) => emEscopo(n) && visivel(n) && (!busca || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca));
   const T = (estado) => ({ tipo: "tarefa", id: "VSN", estado, titulo: "x" });
+  // [chave, nome, exemplo do glifo, quem entra, tipos que a coluna recebe ao soltar]
+  const tarefa = pode("moverTarefa") ? "tarefa" : "", decide = pode("capturar") ? "aberta decisao" : "";
   const cols = mapa.agencia ? [
-    [t("board.waiting"), ESTADOS[2].exemplo, (n) => n.tipo === "decisao" && n.status === "aberta"],
-    [t("board.approval"), T("Em aprovação"), (n) => n.tipo === "tarefa" && n.estado === "Em aprovação"],
-    [t("board.production"), T("Em progresso"), (n) => n.tipo === "tarefa" && ["Em progresso", "Agendado"].includes(n.estado)],
-    [t("board.stopped"), T("Stand-by"), (n) => n.tipo === "tarefa" && n.estado === "Stand-by"],
-    [t("board.jobsToStart"), { tipo: "projeto", job: true, titulo: "x" }, (n) => n.job],
-    [t("board.lessons"), { tipo: "licao", status: "proposta", titulo: "x" }, (n) => n.tipo === "licao"],
+    ["waiting", t("board.waiting"), ESTADOS[2].exemplo, (n) => n.tipo === "decisao" && n.status === "aberta", ""],
+    ["approval", t("board.approval"), T("Em aprovação"), (n) => n.tipo === "tarefa" && n.estado === "Em aprovação", tarefa],
+    ["production", t("board.production"), T("Em progresso"), (n) => n.tipo === "tarefa" && ["Em progresso", "Agendado"].includes(n.estado), tarefa],
+    ["stopped", t("board.stopped"), T("Stand-by"), (n) => n.tipo === "tarefa" && n.estado === "Stand-by", ""], // o board não tem "parar": sai daqui, não entra
+    ["jobs", t("board.jobsToStart"), { tipo: "projeto", job: true, titulo: "x" }, (n) => n.job, ""],
+    ["lessons", t("board.lessons"), { tipo: "licao", status: "proposta", titulo: "x" }, (n) => n.tipo === "licao", ""],
   ] : [
-    [t("board.open"), ESTADOS[2].exemplo, (n) => n.status === "aberta"],
-    [t("board.taste"), ESTADOS[1].exemplo, (n) => TIPOS[3].teste(n) && n.status !== "aberta"],
-    [t("board.source"), { tipo: "decisao", classe: "fonte", forca: "restricao", status: "vigente", titulo: "x" }, (n) => TIPOS[4].teste(n) && n.status !== "aberta"],
-    [t("board.pieces"), { tipo: "peca", titulo: t("type.peca.name"), status: "aprovada" }, TIPOS[5].teste],
-    [t("board.brand"), { tipo: "elemento", titulo: "x" }, TIPOS[2].teste],
-    [t("board.refs"), { tipo: "referencia", titulo: "x" }, TIPOS[6].teste],
+    ["open", t("board.open"), ESTADOS[2].exemplo, (n) => n.status === "aberta", ""],
+    ["taste", t("board.taste"), ESTADOS[1].exemplo, (n) => TIPOS[3].teste(n) && n.status !== "aberta", decide],
+    ["source", t("board.source"), { tipo: "decisao", classe: "fonte", forca: "restricao", status: "vigente", titulo: "x" }, (n) => TIPOS[4].teste(n) && n.status !== "aberta", decide],
+    ["pieces", t("board.pieces"), { tipo: "peca", titulo: t("type.peca.name"), status: "aprovada" }, TIPOS[5].teste, ""],
+    ["brand", t("board.brand"), { tipo: "elemento", titulo: "x" }, TIPOS[2].teste, ""],
+    ["refs", t("board.refs"), { tipo: "referencia", titulo: "x" }, TIPOS[6].teste, ""],
   ];
   const ordem = (a, b) => (b.atrasada ? 1 : 0) - (a.atrasada ? 1 : 0) || (a.prazo || a.quando || "").localeCompare(b.prazo || b.quando || "");
   $("quadro").innerHTML = "";
-  for (const [nome, ex, teste] of cols) {
-    const itens = mapa.nos.filter((n) => teste(n) && vale(n)).sort(ordem);
+  const kb = document.createElement("visant-kanban");
+  for (const [chave, nome, ex, teste, aceita] of cols) {
+    const itens = ordemSalva(chave, mapa.nos.filter((n) => teste(n) && vale(n)).sort(ordem));
     const col = document.createElement("section"); col.className = "col";
-    col.innerHTML = `<div class="ct"></div><div class="cards"></div>`;
+    Object.assign(col.dataset, { col: chave, label: nome, accepts: aceita });
+    col.innerHTML = `<div class="ct"></div><div class="cards" data-list></div>`;
     col.querySelector(".ct").append(glifoHTML(ex, 10)); col.querySelector(".ct").insertAdjacentHTML("beforeend", `${nome}<b>${itens.length}</b>`);
     for (const n of itens) {
       const c = document.createElement("button"); c.className = "card";
+      Object.assign(c.dataset, { id: n.id, label: n.titulo, kind: n.tipo === "decisao" ? (n.status === "aberta" ? "aberta" : "decisao") : n.tipo });
       const chips = [];
       if (n.marca && mapa.agencia) { const m = chipMarca(n.marca); if (m) chips.push(m.html); }
       if (n.tipo === "licao") for (const s of n.marcas || []) { const m = chipMarca(s); if (m) chips.push(m.html); }
@@ -1152,8 +1169,85 @@ function quadro() {
       c.onclick = () => abrir(n);
       col.querySelector(".cards").append(c);
     }
-    $("quadro").append(col);
+    kb.append(col);
   }
+  kb.textos = { voltou: t("board.sayBack"), posicao: t("board.sayPos"), moveu: t("board.sayMoved"), semColuna: t("board.sayNone") };
+  kb.addEventListener("visant-move", (e) => soltouNoQuadro(e.detail, kb));
+  $("quadro").append(kb);
+}
+
+// ---------- quadro: o que cada gesto faz ----------
+// Ordem dentro da coluna = prioridade pessoal, guardada neste navegador (não vai pro board nem pro mapa).
+const chaveOrdem = (col) => `atlas:ordem:${slug}:${col}`;
+function ordemSalva(col, itens) {
+  let ids; try { ids = JSON.parse(localStorage.getItem(chaveOrdem(col)) || "[]"); } catch { ids = []; }
+  const pos = new Map(ids.map((id, i) => [id, i]));
+  return itens.map((n, i) => [n, i]).sort((a, b) => (pos.get(a[0].id) ?? -1) - (pos.get(b[0].id) ?? -1) || a[1] - b[1]).map(([n]) => n); // novo entra no topo
+}
+const cardsDa = (kb, col) => [...kb.querySelectorAll(`[data-col="${col}"] [data-list] > [data-id]`)];
+function recontar(kb) { for (const c of kb.querySelectorAll("[data-col]")) c.querySelector(".ct b").textContent = cardsDa(kb, c.dataset.col).length; }
+const STATUS_BOARD = { approval: "review", production: "doing" };
+const STATUS_DE = { "Em aprovação": "review", "Em progresso": "doing", Agendado: "scheduled" };
+
+async function soltouNoQuadro(d, kb) {
+  const guardar = (col) => localStorage.setItem(chaveOrdem(col), JSON.stringify(cardsDa(kb, col).map((c) => c.dataset.id)));
+  guardar(d.to); if (d.from !== d.to) guardar(d.from);
+  recontar(kb);
+  if (d.from === d.to) return;
+  const n = mapa.nos.find((x) => x.id === d.id), nomeCol = kb.querySelector(`[data-col="${d.to}"]`).dataset.label;
+  if (!n) return d.revert();
+  if (n.tipo === "tarefa") return moverTarefa(n, d, kb, nomeCol);
+  if (n.tipo === "decisao" && n.status === "aberta") return responderNoQuadro(n, d, kb);
+  if (n.tipo === "decisao") return reclassificar(n, d, kb, nomeCol);
+}
+
+// Tarefa: muda o status no board na hora (otimista); se o board recusar, o card volta.
+async function moverTarefa(n, d, kb, nomeCol) {
+  const antes = n.estado, para = STATUS_BOARD[d.to];
+  n.estado = { review: "Em aprovação", doing: "Em progresso" }[para];
+  try {
+    await post(`/api/board/tarefa/${encodeURIComponent(n.id)}/estado`, { para });
+    const volta = STATUS_DE[antes];
+    toast(t("board.movedTo", { id: n.id, col: nomeCol }), volta && { rotulo: t("board.undo"), fazer: async () => {
+      try { await post(`/api/board/tarefa/${encodeURIComponent(n.id)}/estado`, { para: volta }); n.estado = antes; quadro(); } catch (e) { toast(e.message); }
+    } });
+  } catch (e) {
+    n.estado = antes; d.revert(); recontar(kb);
+    toast(e.codigo === "boardFora" ? t("board.moveDown") : e.message);
+  }
+}
+
+// Decisão em aberto solta em Gosto ou Fonte: pergunta a resposta ali mesmo, embaixo do card.
+function responderNoQuadro(n, d, kb) {
+  kb.querySelector(".respQ")?.cancelar?.();
+  const f = document.createElement("form"); f.className = "respQ"; f.dataset.fixo = "";
+  f.innerHTML = `<label for="rq">${t("board.answerQ")}</label><textarea id="rq" rows="3" placeholder="${t("panel.answerPh")}"></textarea>
+    <div class="linha"><button type="button" class="btn sec" data-x>${t("board.cancel")}</button><button class="btn">${t("panel.decided")}</button></div>`;
+  d.item.after(f);
+  const cancelar = () => { f.remove(); d.revert(); recontar(kb); d.item.focus(); };
+  f.cancelar = cancelar;
+  f.querySelector("[data-x]").onclick = cancelar;
+  const ta = f.querySelector("textarea");
+  ta.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); cancelar(); } else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = ta.value.trim(); if (!v) return ta.focus();
+    f.querySelectorAll("button, textarea").forEach((x) => (x.disabled = true));
+    try {
+      const r = await post(`/api/mapa/${slug}/no/${n.id}`, { status: "vigente", resposta: v, decididaEm: hoje, classe: d.to === "source" ? "fonte" : "gosto" }, "PATCH");
+      atualizar(r.mapa); toast(t("toast.recorded"));
+    } catch (err) { toast(err.message); f.querySelectorAll("button, textarea").forEach((x) => (x.disabled = false)); }
+  };
+  ta.focus();
+}
+
+// Decisão vigente entre Gosto e Fonte: troca a classe, com desfazer.
+async function reclassificar(n, d, kb, nomeCol) {
+  const antes = n.classe || "gosto", classe = d.to === "source" ? "fonte" : "gosto";
+  try {
+    const r = await post(`/api/mapa/${slug}/no/${n.id}`, { classe }, "PATCH"); atualizar(r.mapa);
+    toast(t("board.movedTo", { id: n.titulo, col: nomeCol }), { rotulo: t("board.undo"), fazer: async () => { const r2 = await post(`/api/mapa/${slug}/no/${n.id}`, { classe: antes }, "PATCH"); atualizar(r2.mapa); } });
+  } catch (e) { d.revert(); recontar(kb); toast(e.message); }
 }
 
 // ---------- demandas: tudo que está em produção, por marca ----------

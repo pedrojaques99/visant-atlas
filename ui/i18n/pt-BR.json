@@ -301,5 +301,14 @@
   "visual.links1": "1 ligação",
   "visual.tag.evitar": "evitar",
   "visual.tag.base": "base",
-  "visual.tag.explorar": "explorar"
+  "visual.tag.explorar": "explorar",
+  "board.movedTo": "{id} → {col}",
+  "board.undo": "Desfazer",
+  "board.moveDown": "O board não respondeu. A tarefa voltou pro lugar.",
+  "board.answerQ": "Qual foi a decisão?",
+  "board.cancel": "Cancelar",
+  "board.sayBack": "{card}: voltou",
+  "board.sayPos": "{card}: posição {n}",
+  "board.sayMoved": "{card} → {col}",
+  "board.sayNone": "{card}: nenhuma coluna aceita para este lado"
 }

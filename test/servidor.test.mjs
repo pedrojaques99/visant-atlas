@@ -96,3 +96,11 @@ test("category icons: only roles with editarIcones change them, and only to real
   assert.equal((await pede("/api/icones", { token: "tok-bia", method: "PUT", body: JSON.stringify({ tipo: "gosto", icone: "star" }) })).status, 403);
   assert.deepEqual(await (await put({ tipo: "gosto", icone: "" })).json(), {});
 });
+test("Quadro: moving a task needs moverTarefa and a valid board status", async () => {
+  const bia = await pede("/api/board/tarefa/T-1/estado", { token: "tok-bia", method: "POST", body: JSON.stringify({ para: "review" }) });
+  assert.equal(bia.status, 403); // freelancer não mexe no board
+  const ruim = await fetch(`${BASE}/api/board/tarefa/T-1/estado`, { method: "POST", body: JSON.stringify({ para: "stand-by" }) });
+  assert.equal(ruim.status, 400); // o board só aceita scheduled, doing, review, done
+  const some = await fetch(`${BASE}/api/board/tarefa/NAO-EXISTE/estado`, { method: "POST", body: JSON.stringify({ para: "review" }) });
+  assert.equal(some.status, 404);
+});

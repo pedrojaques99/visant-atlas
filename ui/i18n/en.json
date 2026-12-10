@@ -301,5 +301,14 @@
   "visual.links1": "1 link",
   "visual.tag.evitar": "avoid",
   "visual.tag.base": "base",
-  "visual.tag.explorar": "explore"
+  "visual.tag.explorar": "explore",
+  "board.movedTo": "{id} → {col}",
+  "board.undo": "Undo",
+  "board.moveDown": "The board didn't answer. The task went back.",
+  "board.answerQ": "What was decided?",
+  "board.cancel": "Cancel",
+  "board.sayBack": "{card}: back in place",
+  "board.sayPos": "{card}: position {n}",
+  "board.sayMoved": "{card} → {col}",
+  "board.sayNone": "{card}: no column takes it on this side"
 }

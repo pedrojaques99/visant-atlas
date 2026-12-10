@@ -194,7 +194,7 @@ createServer(async (req, res) => {
       memo.clear(); // qualquer escrita: o próximo GET recompõe
       const slugEscrita = p.match(/^\/api\/mapa\/([a-z0-9-]+)\//)?.[1];
       if (slugEscrita && !veMarca(q, slugEscrita, board())) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
-      const perm = p === "/api/board/sincronizar" ? "sincronizar" : p.startsWith("/api/licao/") ? "aprovarLicao" : p === "/api/icones" ? "editarIcones" : /\/abrir\//.test(p) ? null : slugEscrita ? "capturar" : null;
+      const perm = p === "/api/board/sincronizar" ? "sincronizar" : p.startsWith("/api/board/tarefa/") ? "moverTarefa" : p.startsWith("/api/licao/") ? "aprovarLicao" : p === "/api/icones" ? "editarIcones" : /\/abrir\//.test(p) ? null : slugEscrita ? "capturar" : null;
       if (proibido(perm)) return;
       if (/\/abrir\//.test(p) && !local) return json(res, 403, { erro: "Abrir arquivo só funciona na própria máquina." });
     }
@@ -208,6 +208,21 @@ createServer(async (req, res) => {
       catch (e) { console.error("sync do board falhou:", e.message); return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
     }
     // quem sou e o que posso: a UI esconde o que o cargo não faz (o servidor barra de qualquer jeito)
+    // Quadro: arrastar uma tarefa de coluna muda o status no board (Linear). O board só aceita estes quatro.
+    if ((m = p.match(/^\/api\/board\/tarefa\/([\w-]+)\/estado$/)) && req.method === "POST") {
+      const { para } = await corpo(req);
+      const ESTADO = { review: "Em aprovação", doing: "Em progresso", scheduled: "Agendado", done: "Concluído" };
+      if (!ESTADO[para]) return json(res, 400, { erro: "estado inválido" });
+      const b = lerBoard(); const t = b.tarefas.find((x) => x.id === m[1]);
+      if (!t) return json(res, 404, { erro: "tarefa não existe no board" });
+      const marca = b.clientes.find((c) => c.id === t.cliente)?.mapa || t.cliente;
+      if (marca && !veMarca(q, marca, b)) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
+      try { await chamar("tasks_set_status", { issue_ids: [t.uid || t.id], status: para }); }
+      catch (e) { return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
+      const antes = t.estado; t.estado = ESTADO[para];
+      const tmp = join(DADOS, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(DADOS, "_board.json"));
+      return json(res, 200, { id: t.id, estado: t.estado, antes });
+    }
     if (p === "/api/eu" && req.method === "GET") {
       const pessoas = board().pessoas || [], nomeDe = (id) => pessoas.find((x) => x.id === id)?.nome || id;
       const quemDe = (x) => ({ pessoa: x.pessoa, nome: x.pessoa ? nomeDe(x.pessoa) : null, cargo: x.cargo, cargoNome: x.nome, permite: [...x.permite] });
@@ -254,7 +269,7 @@ createServer(async (req, res) => {
       const mapa = lerMapa(m[1]); const no = mapa.nos.find((n) => n.id === m[2]);
       if (!no) return json(res, 404, { erro: "nó não existe" });
       const mud = await corpo(req);
-      for (const k of ["status", "revisadaEm", "resposta", "decididaEm", "porque", "oque", "titulo"]) if (k in mud) no[k] = mud[k];
+      for (const k of ["status", "revisadaEm", "resposta", "decididaEm", "porque", "oque", "titulo", "classe"]) if (k in mud) no[k] = mud[k];
       gravarMapa(m[1], mapa);
       // "Decidido" com a caixa marcada: avisa nas tarefas do Linear que executam esta decisão. Falha aqui não desfaz a decisão.
       let comentadas = [], erroComentario = null;

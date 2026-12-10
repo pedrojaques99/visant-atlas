@@ -12,6 +12,7 @@
         "capturar",
         "editarIcones",
         "comentarLinear",
+        "moverTarefa",
         "sincronizar",
         "previa"
       ]
@@ -36,7 +37,8 @@
         "proporLicao",
         "capturar",
         "editarIcones",
-        "comentarLinear"
+        "comentarLinear",
+        "moverTarefa"
       ]
     },
     "freelancer": {

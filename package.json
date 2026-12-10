@@ -13,7 +13,8 @@
     "board": "node scripts/sync-board.mjs",
     "miniaturas": "python scripts/miniaturas.py",
     "logos": "python scripts/logos.py",
-    "avatares": "python scripts/avatares.py"
+    "avatares": "python scripts/avatares.py",
+    "vendor": "node scripts/vendor-visant.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
