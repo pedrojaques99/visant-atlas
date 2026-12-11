@@ -118,6 +118,30 @@ claude mcp add atlas -- node /path/to/visant-atlas/scripts/atlas-mcp.mjs
 
 `ATLAS_URL` points it at another Atlas (default `http://127.0.0.1:5208`, where you are the admin). On a server, `ATLAS_TOKEN` takes a person's invite token and the agent sees only what that person sees.
 
+## Run in the cloud
+
+The same Atlas can run hosted, with one workspace per Visant account and "Sign in with Visant" as the front door (`ATLAS_MODO=nuvem`). Nothing changes in local mode.
+
+- Every route except the page, the UI files, `/api/saude` and `/api/auth/*` needs a Visant session. The first sign-in creates the account's workspace from `exemplo/`; that account is its admin.
+- Invite links keep working inside a workspace: the owner creates them with the invite button next to **View as**, and they look like `/?w=<workspace>&t=<token>`.
+- AI capture always goes through the Visant API and spends the account's credits; no provider keys live on the server. Connectors are off in the cloud.
+- `GET /api/workspace/zip` downloads the whole workspace, to run it locally whenever you want.
+
+| Variable | |
+|---|---|
+| `ATLAS_MODO` | `nuvem` (default `local`) |
+| `NUVEM_DIR` | where workspaces and sessions live (Docker: `/data`, a volume) |
+| `ATLAS_URL_PUBLICA` | public address; sign-in returns to `<it>/api/auth/callback/visant` (required) |
+| `ATLAS_SEGREDO` | key that encrypts account tokens at rest (required, at least 32 random characters) |
+| `VISANT_API` | default `https://api.visantlabs.com` |
+| `ATLAS_PROXY_CONFIAVEL` | trusted proxy hops in front (cloud default 1, for Coolify/Traefik; 0 = socket address); the client IP is read from X-Forwarded-For counting from the right |
+| `ATLAS_COTA_MB` · `ATLAS_MAX_UPLOAD_MB` · `ATLAS_TAXA_MIN` | workspace size (50), request size (2), API requests per account per minute (300) |
+
+```sh
+docker build -t visant-atlas .
+docker run -p 5208:5208 -v atlas-data:/data -e ATLAS_URL_PUBLICA=https://atlas.example.com -e ATLAS_SEGREDO=... visant-atlas
+```
+
 ## Scripts
 
 | Command | What it does |
@@ -127,7 +151,7 @@ claude mcp add atlas -- node /path/to/visant-atlas/scripts/atlas-mcp.mjs
 | `npm run doctor` | checks everything Atlas needs and says how to fix what is missing |
 | `npm run dev` | starts the server only, on port 5208 (`PORT` changes it) |
 | `npm run connect` / `sync` | adds a tool and pulls its tasks |
-| `npm run invite -- <person>` | prints a personal link once; `--revogar` revokes it |
+| `npm run invite -- <person>` | prints a personal link once; `--cargo <role>` for a new person, `--revogar` revokes it. The owner can also do it from the invite button next to **View as** |
 | `npm run mcp` | starts the MCP server over stdio (agents usually start it themselves) |
 | `npm test` | runs the tests |
 | `npm run check:secrets` | checks for private names and secrets before a push |

@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { execFileSync } from "node:child_process";
-import { RAIZ, ATLAS, DADOS } from "./lugar.mjs";
+import { RAIZ, ws } from "./lugar.mjs";
 
 const PULA = new Set(["node_modules", ".git", "workspace"]);
 const BINARIO = /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|zip)$/i;
@@ -20,7 +20,7 @@ function publicados() {
   }
 }
 
-function termosPrivados(dados = DADOS, cfgArq = join(ATLAS, "atlas.config.json")) {
+function termosPrivados(dados = ws().dados, cfgArq = ws().configArq) {
   const t = new Set(), add = (s) => { s = String(s || "").replace(/[®™]/g, "").trim(); if (s.length >= 5) t.add(s.toLowerCase()); };
   if (!existsSync(dados)) return t;
   for (const f of readdirSync(dados).filter((f) => f.endsWith(".json"))) {

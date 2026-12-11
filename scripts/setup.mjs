@@ -1,16 +1,17 @@
 // Preparo de primeira vez, sem perguntas: cria o workspace a partir do exemplo e o .env a partir do .env.example.
 // Nunca sobrescreve nada que já exista. Usado por `npm start` e por `npm run setup`.
-import { cpSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { RAIZ, ATLAS, CONFIG_ARQ } from "./lugar.mjs";
+import { RAIZ, ws, semear } from "./lugar.mjs";
 
 export function preparar({ nome, quieto = false } = {}) {
   const feito = [];
   const [maior] = process.versions.node.split(".").map(Number);
   if (maior < 22) throw new Error(`Atlas needs Node 22 or later (you have ${process.versions.node}). Get it at https://nodejs.org`);
   if (!existsSync(join(RAIZ, "node_modules", "@modelcontextprotocol"))) throw new Error("Dependencies are missing. Run: npm install");
+  const { raiz: ATLAS, configArq: CONFIG_ARQ } = ws();
   if (!existsSync(CONFIG_ARQ)) {
-    cpSync(join(RAIZ, "exemplo"), ATLAS, { recursive: true });
+    semear(ATLAS);
     if (nome) { const c = JSON.parse(readFileSync(CONFIG_ARQ, "utf8")); c.org.nome = nome; writeFileSync(CONFIG_ARQ, JSON.stringify(c, null, 2)); }
     feito.push(`workspace created at ${ATLAS} with 2 fictional example brands`);
   }

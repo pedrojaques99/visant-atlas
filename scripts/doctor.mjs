@@ -3,7 +3,8 @@
 import { existsSync, readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { RAIZ, ATLAS, DADOS, CONFIG_ARQ, config } from "./lugar.mjs";
+import { RAIZ, ws, config } from "./lugar.mjs";
+const { raiz: ATLAS, dados: DADOS, configArq: CONFIG_ARQ } = ws();
 
 const PORTA = Number(process.env.PORT) || 5208;
 let falhas = 0;

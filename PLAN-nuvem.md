@@ -1,0 +1,85 @@
+# Atlas na nuvem da Visant
+
+O Atlas roda na sua máquina. Este plano adiciona um segundo modo: o mesmo Atlas, hospedado na infra da Visant, com login pela conta da Visant. Quem quiser continua local; nada do modo local muda.
+
+## O que a pessoa vê
+
+1. Abre `atlas.visantlabs.com`, clica em **Entrar com Visant**.
+2. Na primeira vez, ganha um mapa de exemplo pra explorar e um botão pra começar o dela.
+3. A captura por IA funciona sem chave nenhuma: gasta créditos da conta da Visant, como o resto da plataforma.
+4. Pode chamar gente do time pelo mesmo link de convite (`?t=`) que já existe.
+5. Pode baixar o workspace inteiro (zip) e rodar local quando quiser. O dado é dela.
+
+## Princípios
+
+- **Um código, dois modos.** `ATLAS_MODO=local` (padrão) ou `nuvem`. Nenhum fork, nenhum `if` espalhado: a diferença mora em três lugares (onde ficam os dados, quem é o dono, quem paga a IA).
+- **Workspace por conta, em pasta.** Na nuvem cada conta da Visant tem `NUVEM_DIR/<hash do sub>/`, o mesmo formato do `workspace/` local. Sem banco novo; exportar e importar é copiar a pasta.
+- **Isolamento provado por teste**, não por convenção: uma conta nunca lê nem escreve a pasta de outra.
+- **Toda chamada de IA paga passa pela API da Visant** e vira um `usage_record`. O servidor do Atlas na nuvem não guarda chave de provedor.
+- **Segredo de usuário cifrado em repouso** (token do Linear/board, refresh token da Visant), com chave do servidor.
+
+## Estado (branch feat/nuvem)
+
+O que já existe:
+
+- **Fase 1.** `ws()` em `scripts/lugar.mjs` (AsyncLocalStorage); servidor e CLIs leem o workspace por ele; cache por workspace. Local sem mudança.
+- **Fase 2.** `ATLAS_MODO=nuvem` com `NUVEM_DIR`, `ATLAS_URL_PUBLICA` e `ATLAS_SEGREDO`. Workspace por conta em `NUVEM_DIR/<sha256 do sub>`, semeado do `exemplo/`. Mídia confinada ao workspace. Cota, limite de corpo e taxa por conta. Conectores desligados na nuvem (o config é da conta). `GET /api/saude`, `GET /api/workspace/zip` (fflate, só o dono). Tela de entrar quando não há sessão.
+- **Convites.** Abrir o link só mostra a tela de aceite; aceitar (POST) prende o token à conta da Visant de quem aceitou, e nenhuma outra conta usa o mesmo link. Sair apaga os cookies de convite, e há o botão "voltar pro meu workspace". O dono cria, lista e revoga links pela tela (botão ao lado do "Ver como") ou por `POST/GET/DELETE /api/convites`; na nuvem o link é `/?w=<workspace>&t=<token>`. Mesma regra do `npm run invite`.
+- **Fase 3.** Provedor `visant` (`POST /api/ai/json`, contrato confirmado pela plataforma), forçado na nuvem. Tokens cifrados (AES-256-GCM) e refresh que gira. Sem créditos: aviso com link de planos. Quem captura gasta os créditos da própria conta, mesmo no workspace de outra pessoa, e a tela diz isso.
+- **Fase 4.** `Dockerfile` (node:22-slim, usuário sem root, HEALTHCHECK em `/api/saude`, volume `/data`) e `.dockerignore`. README com "Rodar na nuvem".
+- Testes: isolamento entre duas contas (mapa, cache, mídia, zip), 401 sem sessão, semeadura, convites, limites e a IA com fetch falso.
+
+O que falta:
+
+- **Deploy:** a imagem é montada pelo GitHub (`.github/workflows/imagem.yml`): no PR ela sobe e responde o `/api/saude`; na main vai pra `ghcr.io/<dono>/visant-atlas`. No Coolify o app usa a imagem pronta (nada de build na VPS, que tem 2 núcleos e disco apertado), com teto de 256 MB de memória e 0,5 CPU, volume em `/data`, domínio `atlas.visantlabs.com`, `ATLAS_SEGREDO` forte e o callback cadastrado na plataforma.
+- **Backup** diário do volume.
+- **Importar** um workspace (zip) pra nuvem: fase 5.
+- Taxa por conta fica na memória: zera ao reiniciar e não vale entre várias instâncias.
+- Tirar do event loop o zip do workspace e o `tamanho()` da cota (hoje são síncronos: um workspace grande trava os outros pedidos enquanto roda).
+- Revalidar a sessão com a Visant (conta desativada ou login revogado na plataforma hoje só cai quando o refresh falha ou a sessão de 30 dias vence).
+
+## Fases
+
+### Fase 1: workspace por requisição (feito)
+
+- `scripts/lugar.mjs` passa a expor `ws()`: o workspace da requisição atual (via `AsyncLocalStorage`), com `dados`, `midia`, `config`, `sessoes`. No modo local, `ws()` devolve sempre o `workspace/` de hoje.
+- Os 48 usos de `DADOS`/`MIDIA`/`CONFIG_ARQ`/`ATLAS` viram `ws().…`. Os caches do servidor ganham o workspace na chave.
+- Critério: `npm test` inteiro verde no modo local, sem mudar comportamento.
+
+### Fase 2: modo nuvem (feito)
+
+- `ATLAS_MODO=nuvem`: toda rota (menos `/`, estáticos e `/api/auth/*`) exige a sessão do Entrar com Visant. O loopback deixa de ser dono.
+- A sessão resolve `sub` → pasta; a primeira entrada copia o `exemplo/`.
+- Dono do workspace = a conta que o criou. Convites `?t=` continuam valendo dentro do workspace (cargo e lente como hoje).
+- Limites: tamanho por workspace, upload, taxa de requisição.
+- `GET /api/workspace/zip` exporta; importação é a fase 5.
+- Testes: conta A não vê marca de B, nem por id, nem por mídia, nem por cache; sem sessão é 401.
+
+### Fase 3: IA pela Visant (feito no Atlas)
+
+- Provedor `visant` em `scripts/ia.mjs`: chama a API da Visant com o token da conta. A IA cobra créditos e a API grava o uso.
+- O login passa a guardar o refresh token (cifrado) em vez de descartar.
+- Sem créditos: a captura avisa com o link de planos, o mapa segue funcionando.
+- **Depende da plataforma** (abaixo).
+
+### Fase 4: deploy (Dockerfile feito; deploy pendente)
+
+- `Dockerfile` (Node 22, `npm ci --omit=dev`, `HEALTHCHECK` em `/api/saude`), volume persistente em `NUVEM_DIR`.
+- App no Coolify da VPS da Visant, domínio `atlas.visantlabs.com`.
+- Backup diário do volume.
+
+### Fase 5: ida e volta
+
+- Importar um workspace local (zip) pra nuvem e exportar de volta.
+- A LP passa a mostrar os dois modos: "na sua máquina" e "na nuvem da Visant".
+
+## O que a plataforma (visantlabs-os) precisa
+
+1. Callback `https://atlas.visantlabs.com/api/auth/callback/visant` no cliente `visant-atlas`.
+2. Escopo pra IA no cliente de primeira mão (ex.: `identity generate`) e refresh token.
+3. Um endpoint de texto estruturado medido: `POST /api/ai/json` `{ prompt, schema }` → JSON, cobrado em créditos e gravando `usage_record` (sucesso, erro e retry).
+
+## Fora de escopo agora
+
+- Edição simultânea em tempo real (o Atlas grava arquivo inteiro; na nuvem fica "o último ganha", como no local).
+- Atlas dentro do app da Visant com dados no banco da API: destino possível quando a nuvem provar uso.

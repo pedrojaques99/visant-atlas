@@ -28,6 +28,8 @@
     const tema = TEMAS.includes(tq) ? tq : TEMAS.includes(tg) ? tg : "padrao";
     if (TEMAS.includes(tq)) try { localStorage.setItem("atlas.tema", tema); } catch {}
     if (tema !== "padrao") document.documentElement.dataset.tema = tema;
+    // nuvem sem sessão (o servidor marca <html data-fora>): só o idioma; o resto pede login
+    if (document.documentElement.matches("[data-fora], [data-convite]")) { const nada = Promise.reject(new Error("fora")); window.__boot = { fora: true, eu: nada, icones: nada, i18n: j(`/ui/i18n/${lang}.json`) }; for (const p of Object.values(window.__boot)) p.catch?.(() => {}); return; }
     const mapa = j(`/api/mapa/${s}`);
     window.__boot = { mapa, eu: j("/api/eu"), icones: j("/api/icones"), indice: j("/api/indice"), ag: s === "agencia" ? mapa : j("/api/mapa/agencia"), i18n: j(`/ui/i18n/${lang}.json`) };
     for (const p of Object.values(window.__boot)) p.catch(() => {}); // quem espera trata o erro
@@ -134,6 +136,20 @@
   .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: var(--r-in); background: var(--aberta); color: #000; font-size: 11px; font-weight: 700; padding: 0 5px; }
   .sync { font-size: 12px; color: var(--muted); padding: 0 12px; height: 40px; display: flex; align-items: center; gap: 6px; }
   /* Entrar com Visant (opcional): botão discreto ou quem está logado + sair */
+  /* nuvem sem sessão: só a porta de entrada, no centro */
+  :root:is([data-fora], [data-convite]) body > :not(#entrar, .toast, script) { display: none !important; }
+  #entrar .acoes { display: flex; gap: 8px; margin-top: 6px; } #entrar .acoes .btn { margin-top: 0; } #entrar .acoes .btn.sec { background: var(--panel3); color: var(--text); }
+  #entrar { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; }
+  #entrar .caixa { width: min(380px, 100%); display: grid; gap: 14px; justify-items: start; }
+  #entrar small { color: var(--muted); font-size: 12px; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
+  #entrar small::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--gosto); }
+  #entrar h1 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+  #entrar p { margin: 0; color: var(--muted); text-wrap: pretty; }
+  #entrar .btn { height: var(--h-dock); margin-top: 6px; background: var(--gosto); color: #0c0c0c; transition: transform var(--dur-press) var(--ease-out); }
+  #entrar .btn:active { transform: scale(.97); } #entrar .btn:focus-visible { outline: 0; box-shadow: var(--focus); }
+  .convidar { background: none; border: 0; padding: 7px; border-radius: var(--r-in); display: grid; cursor: pointer; } .convidar img { width: 15px; opacity: .7; } .convidar:hover img { opacity: 1; }
+  .convites { display: grid; gap: 6px; } .convites .linha { display: flex; align-items: center; gap: 8px; } .convites .linha .nm { flex: 1; min-width: 0; } .convites .linha small { color: var(--muted); }
+  .convites .novo { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; } .convites .link { display: flex; gap: 8px; }
   #conta { position: fixed; right: calc(var(--dir) + var(--g)); bottom: var(--g); z-index: 4; } #conta:empty { display: none; } /* canto de baixo à direita: o topo já está cheio */
   #conta .btn { height: var(--h-dock); }
   .conta { display: flex; align-items: center; gap: 8px; height: var(--h-dock); box-sizing: border-box; padding: 0 4px 0 8px; font-size: 13px; }
@@ -551,7 +567,7 @@
   <div class="dock marca"><canvas id="marcaGlifo" width="60" height="60"></canvas><div><small>Visant Atlas</small><div class="sel" id="trocaMapa"></div></div></div>
   <visant-segmented class="dock seg" id="visoes" data-i18n-aria="top.views"></visant-segmented>
   <label class="dock busca"><img data-icon="search" alt="" /><input id="busca" data-i18n-placeholder="search.placeholder" /></label>
-  <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div></div>
+  <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div><button class="convidar" id="btnConvites" hidden data-i18n-aria="invite.open" data-i18n-title="invite.open"><img data-icon="ph:user-plus" alt="" /></button></div>
   <div class="direita" id="direita"></div>
 </header>
 <div id="conta"></div>
@@ -645,6 +661,25 @@ function iconesEm(raiz, cor = COR.text) {
   raiz.querySelectorAll("img[data-icon]").forEach((el) => { const im = icone(el.dataset.icon, el.dataset.cor || cor); const set = () => (el.src = im.src); im.src ? set() : im.addEventListener("load", set); });
 }
 iconesEm(document);
+// ---------- nuvem sem sessão: a tela de entrar no lugar do mapa (o módulo para aqui) ----------
+// convite esperando o aceite: a pessoa vê de quem é o workspace e o cargo, e aceita com a conta dela
+if (document.documentElement.hasAttribute("data-convite")) {
+  const r = await fetch("/api/convite"), c = await r.json().catch(() => ({}));
+  const sai = async (u) => { await fetch(u, { method: "POST" }).catch(() => {}); location.href = "/"; };
+  document.body.insertAdjacentHTML("afterbegin", `<main id="entrar"><div class="caixa"><small>Visant Atlas</small>${r.ok
+    ? `<h1>${t("accept.title", { x: esc(c.org) })}</h1><p>${t("accept.text", { x: esc(c.cargo) })}</p><div class="acoes"><button class="btn" id="cvAceitar">${t("accept.yes")}</button><button class="btn sec" id="cvRecusar">${t("accept.no")}</button></div>`
+    : `<h1>${esc(c.erro || t("accept.invalid"))}</h1><div class="acoes"><a class="btn sec" href="/">${t("accept.home")}</a></div>`}</div></main>`);
+  if (r.ok) { $("cvAceitar").onclick = () => sai("/api/convite/aceitar"); $("cvRecusar").onclick = () => sai("/api/convite/recusar"); }
+  await new Promise(() => {});
+}
+if (window.__boot.fora) {
+  const aviso = params.get("visant");
+  document.body.insertAdjacentHTML("afterbegin", `<main id="entrar"><div class="caixa"><small>Visant Atlas</small><h1>${t("cloud.title")}</h1><p>${t("cloud.text")}</p>
+    <a class="btn" href="/api/auth/visant/entrar"><img data-icon="ph:sign-in" data-cor="#0c0c0c" alt="" />${t("account.signIn")}</a></div></main>`);
+  iconesEm($("entrar"));
+  if (aviso) toast(t(aviso === "recusado" ? "account.denied" : "account.error"));
+  await new Promise(() => {});
+}
 // <img class="fade"> aparece em crossfade quando chega (ou falha: aí mostra o que o navegador mostrar)
 for (const ev of ["load", "error"]) document.addEventListener(ev, (e) => e.target.classList?.contains("fade") && e.target.classList.add("ok"), true);
 
@@ -1255,7 +1290,7 @@ function topo() {
   $("visoes").querySelectorAll("button").forEach((b) => (b.onclick = () => trocarVisao(b.dataset.v)));
   const rev = mapa.nos.filter(precisaRevisar).length;
   $("direita").innerHTML = mapa.agencia
-    ? (pode("sincronizar") ? `<button class="dock sync" id="btnSync" title="${t("top.syncTitle")}"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })} <img data-icon="refresh-cw" alt="" /></button>`
+    ? EU.nuvem ? "" : (pode("sincronizar") ? `<button class="dock sync" id="btnSync" title="${t("top.syncTitle")}"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })} <img data-icon="refresh-cw" alt="" /></button>`
       : `<span class="dock sync so"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })}</span>`)
     : pode("capturar") ? `<button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${rev}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="${COR.bg}" alt="" /><span class="rot">${t("top.capture")}</span></button>` : "";
   iconesEm($("visoes")); iconesEm($("direita"));
@@ -1649,7 +1684,7 @@ async function pedirSugestao(eixo) {
   try {
     const r = await post(`/api/mapa/${slug}/sugerir`, eixo === "*" ? {} : { eixo });
     sugerindo = null; if (!r.novas.length) toast(t("dir.none")); atualizar(r.mapa);
-  } catch (e) { sugerindo = null; quadro(); toast(e.codigo === "semIA" ? t("dir.noAI", { marca: mapa.marca }) : e.message); }
+  } catch (e) { sugerindo = null; quadro(); e.codigo === "semIA" ? toast(t("dir.noAI", { marca: mapa.marca })) : erroIA(e); }
 }
 
 // ---------- ficha do cliente (vem do board no sync) ----------
@@ -1829,7 +1864,9 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("dlg"
 document.addEventListener("keydown", (e) => { if (e.key.toLowerCase() !== "f" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select") || $("dlg").open || !noGrafo()) return; if (focoNo) sairFoco(); else if (selecionado) focar(selecionado.id); });
 $("pFoco").onclick = () => (focoNo && focoNo === selecionado?.id ? sairFoco() : selecionado && focar(selecionado.id));
 
-const post = (url, body, method = "POST") => fetch(url, { method, body: JSON.stringify(body) }).then(async (r) => { const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.erro), { codigo: j.codigo }); return j; });
+const post = (url, body, method = "POST") => fetch(url, { method, body: JSON.stringify(body) }).then(async (r) => { const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.erro), { codigo: j.codigo, planos: j.planos }); return j; });
+/** Erro da IA pro toast: sem créditos ganha o botão de planos. */
+const erroIA = (e) => (e.codigo === "semCreditos" && e.planos ? toast(e.message, { rotulo: t("cloud.plans"), fazer: () => window.open(e.planos, "_blank", "noopener") }) : toast(e.message));
 async function patch(id, mud, msg) {
   const r = await post(`/api/mapa/${slug}/no/${id}`, mud, "PATCH"); atualizar(r.mapa); irPara(id);
   toast(r.erroComentario ? t("toast.commentFailed", { msg }) : r.comentadas?.length ? t("toast.commentedOn", { msg, ids: r.comentadas.join(", ") }) : msg);
@@ -1857,7 +1894,7 @@ function abrirRevisar() {
 // ---------- capturar ----------
 function abaCapturar(aba) {
   const pend = mapa.pendentes || [];
-  const corpoIA = `<p class="dica">${t("capture.hint")}</p>
+  const corpoIA = `<p class="dica">${t("capture.hint")}${EU.nuvem ? " " + t("capture.credits") : ""}</p>
     <input class="txt" id="cOrigem" placeholder="${t("capture.originPh")}" />
     <textarea id="cTexto" rows="8" placeholder="${t("capture.textPh")}"></textarea>
     <div><button class="btn" id="cExtrair">${t("capture.extract")}</button></div><div id="cProps" style="display:grid;gap:8px">${pend.map(cardPend).join("")}</div>`;
@@ -1880,7 +1917,7 @@ function abaCapturar(aba) {
       const texto = $("cTexto").value; if (!texto.trim()) return $("cTexto").focus();
       $("cExtrair").disabled = true; $("cExtrair").textContent = t("capture.reading");
       try { const r = await post(`/api/mapa/${slug}/extrair`, { texto, origem: $("cOrigem").value.trim() }); atualizar(r.mapa); abaCapturar("ia"); }
-      catch (e) { toast(e.message); $("cExtrair").disabled = false; $("cExtrair").textContent = t("capture.extract"); }
+      catch (e) { erroIA(e); $("cExtrair").disabled = false; $("cExtrair").textContent = t("capture.extract"); }
     };
   } else {
     $("mSalvar").onclick = async () => {
@@ -1994,6 +2031,25 @@ function seletor(raiz, { grupos, valor, rotulo, aoMudar, aoApontar, busca, semGl
   pintarGatilho();
 }
 
+// ---------- convites (só o dono do workspace): link pessoal por pessoa, com cargo ----------
+if (EU.convida) { $("btnConvites").hidden = false; $("btnConvites").onclick = () => abrirConvites(); }
+async function abrirConvites(link) {
+  const d = await fetch("/api/convites").then((r) => r.json());
+  const cargo = (id) => d.cargos.find((c) => c.id === id)?.nome || id;
+  dialogo(t("invite.title"), `<div class="convites"><p class="dica">${t("invite.hint")}</p>
+    ${link ? `<div class="link"><input class="txt" id="cvLink" readonly value="${esc(link)}" /><button class="btn" id="cvCopiar">${t("invite.copy")}</button></div><p class="dica">${t("invite.once")}</p>` : ""}
+    ${d.pessoas.map((p) => `<div class="linha"><span class="nm">${esc(p.nome)} <small>· ${esc(cargo(p.cargo))}${p.convite ? ` · ${t("invite.since", { d: fmtData(p.convite) })}` : ""}</small></span>
+      <button class="mini" data-novo="${esc(p.id)}">${t(p.convite ? "invite.newLink" : "invite.create")}</button>${p.convite ? `<button class="mini" data-revoga="${esc(p.id)}">${t("invite.revoke")}</button>` : ""}</div>`).join("")}
+    <div class="novo"><input class="txt" id="cvPessoa" list="cvTime" placeholder="${t("invite.personPh")}" autocomplete="off" /><datalist id="cvTime">${d.time.map((x) => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join("")}</datalist>
+      <select class="txt" id="cvCargo">${d.cargos.map((c) => `<option value="${esc(c.id)}"${c.id === "freelancer" ? " selected" : ""}>${esc(c.nome)}</option>`).join("")}</select>
+      <button class="btn" id="cvCriar">${t("invite.create")}</button></div></div>`);
+  const criar = async (pessoa, cg) => { try { abrirConvites((await post("/api/convites", { pessoa, cargo: cg })).link); } catch (e) { toast(e.message); } };
+  $("dlg").querySelectorAll("[data-novo]").forEach((b) => (b.onclick = () => criar(b.dataset.novo)));
+  $("dlg").querySelectorAll("[data-revoga]").forEach((b) => (b.onclick = async () => { await fetch(`/api/convites/${b.dataset.revoga}`, { method: "DELETE" }); toast(t("invite.revoked")); abrirConvites(); }));
+  $("cvCriar").onclick = () => { const p = $("cvPessoa").value.trim().toLowerCase(); if (!p) return $("cvPessoa").focus(); criar(p, $("cvCargo").value); };
+  if (link) $("cvCopiar").onclick = async () => { try { await navigator.clipboard.writeText(link); toast(t("invite.copied")); } catch { $("cvLink").select(); } };
+}
+
 // ---------- prévia de acesso (só admin): o servidor responde como o cargo escolhido ----------
 function irPrevia(v) { const u = new URLSearchParams(location.search); u.set("como", v); location.search = "?" + u; }
 if (EU.previa) {
@@ -2094,7 +2150,9 @@ G.onEngineStop(() => {
   } else {
     const c = r.conta, nome = c.nome || c.usuario || "";
     const av = c.foto ? `<img class="av" src="${esc(c.foto)}" alt="" referrerpolicy="no-referrer" />` : `<span class="av ini" aria-hidden="true">${esc(nome.slice(0, 1).toUpperCase())}</span>`;
-    el.innerHTML = `<div class="dock conta" title="${esc(t("account.as", { x: nome }))}">${av}<span class="nm">${esc(nome)}</span><button id="btnSair" aria-label="${t("account.signOut")}" title="${t("account.signOut")}"><img data-icon="ph:sign-out" alt="" /></button></div>`;
+    const fora = EU.nuvem && EU.meu && EU.workspace !== EU.meu; // num workspace de convite
+    el.innerHTML = `<div class="dock conta" title="${esc(t("account.as", { x: nome }))}">${av}<span class="nm">${esc(nome)}</span>${fora ? `<button id="btnMeu" aria-label="${t("account.mine")}" title="${t("account.mine")}"><img data-icon="ph:house" alt="" /></button>` : ""}<button id="btnSair" aria-label="${t("account.signOut")}" title="${t("account.signOut")}"><img data-icon="ph:sign-out" alt="" /></button></div>`;
+    if (fora) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
     $("btnSair").onclick = async () => { await fetch("/api/auth/visant/sair", { method: "POST" }).catch(() => {}); location.reload(); };
   }
   iconesEm(el);

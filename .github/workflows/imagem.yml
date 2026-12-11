@@ -1,0 +1,84 @@
+# Imagem do modo nuvem: o GitHub monta, a VPS só baixa e roda (build na VPS come CPU e disco).
+# PR: monta e testa a imagem (sobe o container e espera o /api/saude), sem publicar.
+# main: publica em ghcr.io/<dono>/visant-atlas com as tags latest e sha.
+name: imagem
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [Dockerfile, .dockerignore, package.json, package-lock.json, server.mjs, "scripts/**", "ui/**", "exemplo/**", ".github/workflows/imagem.yml"]
+
+# padrão: só leitura; quem publica ganha packages: write no próprio job
+permissions:
+  contents: read
+
+concurrency:
+  group: imagem-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  imagem:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Montar
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: visant-atlas:teste
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Subir e esperar o /api/saude
+        run: |
+          docker run -d --name atlas -p 5208:5208 \
+            -e ATLAS_URL_PUBLICA=http://localhost:5208 \
+            -e ATLAS_SEGREDO=teste-de-ci-nao-e-segredo-0123456789abcdef \
+            visant-atlas:teste
+          for i in $(seq 1 30); do
+            curl -fsS localhost:5208/api/saude && exit 0
+            sleep 1
+          done
+          docker logs atlas
+          exit 1
+
+      - name: Sem sessão, os dados respondem 401
+        run: test "$(curl -s -o /dev/null -w '%{http_code}' localhost:5208/api/eu)" = 401
+
+  publicar:
+    needs: imagem
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/visant-atlas
+          tags: |
+            type=raw,value=latest
+            type=sha
+
+      - name: Publicar
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha

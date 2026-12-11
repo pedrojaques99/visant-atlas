@@ -1,6 +1,6 @@
 // Acessos: quem pode ver e fazer o quê. Uma regra só, usada pelo servidor em toda resposta e toda ação. Puro (sem disco).
 // Plano: PLAN-acessos.md. Dado que o cargo não vê é podado aqui, nunca só escondido na tela.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 export const hashToken = (t) => createHash("sha256").update(String(t)).digest("hex");
 
@@ -16,13 +16,33 @@ export function quem(acessos, { pessoa, cargo } = {}) {
   return { pessoa: pessoa || null, cargo: c, nome: base.nome, permite };
 }
 
+/**
+ * Convite (link pessoal): muta `acessos`. Pessoa nova precisa de cargo; pessoa que já existe pode trocar de cargo.
+ * Devolve o token, que só existe aqui: o arquivo guarda o hash. Um convite novo invalida o anterior da mesma pessoa.
+ */
+export function convidar(acessos, pessoa, { cargo } = {}) {
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(pessoa || "")) throw Object.assign(new Error("Pessoa inválida: use letras minúsculas, números e hífen."), { status: 400 });
+  if (cargo && !acessos.cargos[cargo]) throw Object.assign(new Error(`Cargo desconhecido. Opções: ${Object.keys(acessos.cargos).join(", ")}`), { status: 400 });
+  if (!acessos.pessoas[pessoa] && !cargo) throw Object.assign(new Error(`Pessoa desconhecida. Opções: ${Object.keys(acessos.pessoas).join(", ")}`), { status: 400 });
+  if (cargo) acessos.pessoas[pessoa] = { ...acessos.pessoas[pessoa], cargo };
+  const token = randomBytes(32).toString("base64url");
+  (acessos.tokens ||= {})[pessoa] = { hash: hashToken(token), criado: new Date().toISOString().slice(0, 10) };
+  return token;
+}
+/** Revoga o link pessoal (a pessoa e o cargo ficam). */
+export const revogar = (acessos, pessoa) => { delete (acessos.tokens || {})[pessoa]; };
+
 export const pode = (q, coisa) => !!q?.permite.has(coisa);
 
-/** Pessoa dona do token (o arquivo guarda só o hash). */
-export function pessoaDoToken(acessos, token) {
+/**
+ * Pessoa dona do token (o arquivo guarda só o hash). Com `sub` (nuvem): o token só vale pra conta da Visant que aceitou
+ * o convite (gravada em `sub` junto do hash); convite ainda não aceito não abre nada.
+ */
+export function pessoaDoToken(acessos, token, sub) {
   if (!token) return null;
   const h = hashToken(token);
-  return Object.entries(acessos.tokens || {}).find(([, v]) => v.hash === h)?.[0] || null;
+  const [pessoa, v] = Object.entries(acessos.tokens || {}).find(([, v]) => v.hash === h) || [];
+  return pessoa && (sub === undefined || v.sub === sub) ? pessoa : null;
 }
 
 const CAMPOS_COMERCIAIS = ["deals", "propostas"];
