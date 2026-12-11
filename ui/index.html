@@ -133,6 +133,15 @@
   .n.atraso { background: var(--atraso); color: #fff; }
   .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: var(--r-in); background: var(--aberta); color: #000; font-size: 11px; font-weight: 700; padding: 0 5px; }
   .sync { font-size: 12px; color: var(--muted); padding: 0 12px; height: 40px; display: flex; align-items: center; gap: 6px; }
+  /* Entrar com Visant (opcional): botão discreto ou quem está logado + sair */
+  #conta { position: fixed; right: calc(var(--dir) + var(--g)); bottom: var(--g); z-index: 4; } #conta:empty { display: none; } /* canto de baixo à direita: o topo já está cheio */
+  #conta .btn { height: var(--h-dock); }
+  .conta { display: flex; align-items: center; gap: 8px; height: var(--h-dock); box-sizing: border-box; padding: 0 4px 0 8px; font-size: 13px; }
+  .conta .av { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; flex: none; background: var(--panel3); }
+  .conta .av.ini { display: grid; place-items: center; font-weight: 600; font-size: 12px; color: #0c0c0c; background: var(--gosto); }
+  .conta .nm { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conta button { background: none; border: 0; padding: 7px; border-radius: var(--r-in); display: grid; cursor: pointer; }
+  .conta button img { width: 15px; opacity: .7; } .conta button:hover img { opacity: 1; }
   .sync i { width: 7px; height: 7px; border-radius: 50%; background: #5fd38d; }
 
   /* legenda viva = filtro: o desenho é o mesmo do mapa */
@@ -524,6 +533,7 @@
     .legenda { width: auto; right: 14px; top: auto; bottom: 14px; max-height: 62vh; }
     .legenda.fechada { bottom: 14px; }
     .sync { display: none; }
+    #conta { bottom: auto; top: calc(var(--topo) + 4px); } #conta .nm { display: none; }
     .rapido { left: 8px; right: 8px; transform: none; max-width: calc(100vw - 16px); bottom: 64px; }
     .tg span, .tg kbd { display: none; }
     .linhaD { grid-template-columns: 26px 1fr auto; } .linhaT { grid-template-columns: 26px 1fr; } .linhaT > .av { display: none; }
@@ -544,6 +554,7 @@
   <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div></div>
   <div class="direita" id="direita"></div>
 </header>
+<div id="conta"></div>
 <section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button></visant-segmented><visant-segmented class="abas idioma" id="idioma" data-i18n-aria="lang.aria"><button data-l="en" value="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" value="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></visant-segmented><visant-segmented class="abas idioma tema" id="tema" data-i18n-aria="theme.aria"><button data-t="padrao" value="padrao" data-i18n-title="theme.padrao" data-i18n-aria="theme.padrao"><img data-icon="ph:moon" alt="" /></button><button data-t="caderno" value="caderno" data-i18n-title="theme.caderno" data-i18n-aria="theme.caderno"><img data-icon="ph:notebook" alt="" /></button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
 <div class="dock rapido" id="rapido" role="toolbar" data-i18n-aria="quick.aria"></div>
 <div class="dock previa" id="previa"></div>
@@ -2072,6 +2083,22 @@ G.onEngineStop(() => {
   const pequeno = (b.x - a.x) < innerWidth * 0.45 && (b.y - a.y) < (innerHeight - 140) * 0.6 && G.zoom() < ZOOM_MAX * 0.95;
   if (saiu || pequeno) enquadrar(600, 110, f);
 }); // rede: se o motor não tickar (grafo vazio), aparece mesmo assim
+// ---------- Entrar com Visant (opcional: só mostra quem é; nada no Atlas depende disso) ----------
+(async () => {
+  const el = $("conta"), aviso = params.get("visant");
+  if (aviso) { toast(t(aviso === "recusado" ? "account.denied" : "account.error")); const u = new URLSearchParams(location.search); u.delete("visant"); history.replaceState(null, "", "?" + u); }
+  const r = await fetch("/api/auth/visant/eu").then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  if (!r || (!r.conta && !r.disponivel)) return;
+  if (!r.conta) {
+    el.innerHTML = `<a class="btn sec" id="btnEntrar" href="/api/auth/visant/entrar" aria-label="${t("account.signIn")}"><img data-icon="ph:sign-in" alt="" /><span class="rot">${t("account.signIn")}</span></a>`;
+  } else {
+    const c = r.conta, nome = c.nome || c.usuario || "";
+    const av = c.foto ? `<img class="av" src="${esc(c.foto)}" alt="" referrerpolicy="no-referrer" />` : `<span class="av ini" aria-hidden="true">${esc(nome.slice(0, 1).toUpperCase())}</span>`;
+    el.innerHTML = `<div class="dock conta" title="${esc(t("account.as", { x: nome }))}">${av}<span class="nm">${esc(nome)}</span><button id="btnSair" aria-label="${t("account.signOut")}" title="${t("account.signOut")}"><img data-icon="ph:sign-out" alt="" /></button></div>`;
+    $("btnSair").onclick = async () => { await fetch("/api/auth/visant/sair", { method: "POST" }).catch(() => {}); location.reload(); };
+  }
+  iconesEm(el);
+})();
 window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)
 </script>
 </body>

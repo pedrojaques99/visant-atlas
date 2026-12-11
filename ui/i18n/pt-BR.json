@@ -361,5 +361,10 @@
   "dir.axis.imagem": "Imagem",
   "dir.axis.grafismo": "Grafismo",
   "dir.axis.materia": "Matéria",
-  "dir.axis.voz": "Voz"
+  "dir.axis.voz": "Voz",
+  "account.signIn": "Entrar com Visant",
+  "account.signOut": "Sair",
+  "account.as": "Conectado como {x}",
+  "account.denied": "Login com Visant cancelado.",
+  "account.error": "Não deu pra entrar com Visant. Tente de novo."
 }

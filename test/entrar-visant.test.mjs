@@ -1,0 +1,131 @@
+// node:test: "Entrar com Visant" sem rede. O fetch é falso; confere PKCE, state, troca no servidor e que token não vai pro disco.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { criarEntrar, desafio, CLIENT_ID } from "../scripts/entrar-visant.mjs";
+
+const API = "https://api.exemplo.test";
+
+function pedido(caminho, { cookie = "", host = "localhost:5208", method = "GET" } = {}) {
+  const req = { method, headers: { host, cookie } }, url = new URL(caminho, `http://${host}`);
+  const res = { status: 0, headers: {}, corpo: "", writeHead(s, h = {}) { this.status = s; this.headers = h; }, end(c = "") { this.corpo = c; } };
+  return { req, res, url };
+}
+const cookies = (res) => [].concat(res.headers["set-cookie"] || []);
+const valorCookie = (res, nome) => cookies(res).find((c) => c.startsWith(nome + "="))?.split(";")[0].slice(nome.length + 1);
+
+function montar(respostas = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-entrar-")), chamadas = [];
+  const fetch = async (u, o = {}) => {
+    chamadas.push({ u: String(u), o });
+    if (String(u).endsWith("/oauth/token")) return respostas.token || { ok: true, status: 200, json: async () => ({ access_token: "AT-SECRETO", token_type: "Bearer", expires_in: 3600, refresh_token: "RT-SECRETO", scope: "identity" }) };
+    if (String(u).endsWith("/oauth/userinfo")) return respostas.userinfo || { ok: true, status: 200, json: async () => ({ sub: "abc123", name: "Maria Silva", preferred_username: "maria", email: "maria@exemplo.com", picture: "https://x/y.png" }) };
+    throw new Error("url inesperada " + u);
+  };
+  const arquivo = join(dir, "sessoes-visant.json");
+  return { e: criarEntrar({ arquivo, api: API, fetch }), chamadas, arquivo, fim: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+async function comecar(e) {
+  const { req, res, url } = pedido("/api/auth/visant/entrar");
+  assert.equal(await e.rota(req, res, url, { local: true }), true);
+  assert.equal(res.status, 302);
+  return { loc: new URL(res.headers.location), state: valorCookie(res, "atlas_visant_estado"), res };
+}
+
+test("entrar redireciona pro authorize com PKCE S256, scope identity e redirect localhost", async () => {
+  const { e, fim } = montar();
+  const { loc, state, res } = await comecar(e);
+  assert.equal(loc.origin + loc.pathname, `${API}/oauth/authorize`);
+  const q = loc.searchParams;
+  assert.equal(q.get("client_id"), CLIENT_ID);
+  assert.equal(q.get("redirect_uri"), "http://localhost:5208/api/auth/callback/visant");
+  assert.equal(q.get("response_type"), "code");
+  assert.equal(q.get("scope"), "identity");
+  assert.equal(q.get("code_challenge_method"), "S256");
+  assert.match(q.get("code_challenge"), /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(q.get("state"), state);
+  assert.ok(!q.has("code_verifier"));
+  assert.match(cookies(res)[0], /HttpOnly; SameSite=Lax; Path=\/api\/auth/);
+  fim();
+});
+
+test("de 127.0.0.1 passa pro localhost antes (endereço cadastrado é localhost)", async () => {
+  const { e, fim } = montar();
+  const { req, res, url } = pedido("/api/auth/visant/entrar", { host: "127.0.0.1:5208" });
+  await e.rota(req, res, url, { local: true });
+  assert.equal(res.headers.location, "http://localhost:5208/api/auth/visant/entrar");
+  fim();
+});
+
+test("fora da máquina: não entra, e /eu diz que não está disponível", async () => {
+  const { e, fim } = montar();
+  let p = pedido("/api/auth/visant/entrar"); await e.rota(p.req, p.res, p.url, { local: false }); assert.equal(p.res.status, 403);
+  p = pedido("/api/auth/visant/eu"); await e.rota(p.req, p.res, p.url, { local: false });
+  assert.deepEqual(JSON.parse(p.res.corpo), { disponivel: false, conta: null });
+  fim();
+});
+
+test("callback troca o code no servidor com o verifier, busca userinfo e guarda só o perfil", async () => {
+  const { e, chamadas, arquivo, fim } = montar();
+  const { loc, state } = await comecar(e);
+  const { req, res, url } = pedido(`/api/auth/callback/visant?code=COD&state=${state}`, { cookie: `atlas_visant_estado=${state}` });
+  await e.rota(req, res, url, { local: true });
+  assert.equal(res.status, 302); assert.equal(res.headers.location, "/");
+
+  const tk = chamadas.find((c) => c.u === `${API}/oauth/token`);
+  const corpo = new URLSearchParams(String(tk.o.body));
+  assert.equal(corpo.get("grant_type"), "authorization_code");
+  assert.equal(corpo.get("code"), "COD");
+  assert.equal(corpo.get("client_id"), CLIENT_ID);
+  assert.equal(corpo.get("redirect_uri"), "http://localhost:5208/api/auth/callback/visant");
+  assert.equal(desafio(corpo.get("code_verifier")), loc.searchParams.get("code_challenge")); // o verifier bate com o challenge
+  assert.ok(!corpo.has("client_secret"));
+  const ui = chamadas.find((c) => c.u === `${API}/oauth/userinfo`);
+  assert.equal(ui.o.headers.authorization, "Bearer AT-SECRETO");
+
+  const disco = readFileSync(arquivo, "utf8");
+  assert.ok(!disco.includes("AT-SECRETO") && !disco.includes("RT-SECRETO"), "token não pode ir pro disco");
+  const sid = valorCookie(res, "atlas_visant");
+  assert.ok(sid && !disco.includes(sid), "no disco vai o hash do id, não o id");
+  assert.match(cookies(res).find((c) => c.startsWith("atlas_visant=")), /HttpOnly; SameSite=Lax; Path=\//);
+
+  const eu = pedido("/api/auth/visant/eu", { cookie: `atlas_visant=${sid}` });
+  await e.rota(eu.req, eu.res, eu.url, { local: true });
+  const { conta } = JSON.parse(eu.res.corpo);
+  assert.equal(conta.sub, "abc123"); assert.equal(conta.nome, "Maria Silva"); assert.equal(conta.foto, "https://x/y.png");
+
+  const sai = pedido("/api/auth/visant/sair", { cookie: `atlas_visant=${sid}`, method: "POST" });
+  await e.rota(sai.req, sai.res, sai.url, { local: true });
+  assert.equal(sai.res.status, 204);
+  assert.equal(e.conta(eu.req), null);
+  fim();
+});
+
+test("state errado, reusado ou sem cookie: recusa sem chamar o token", async () => {
+  const { e, chamadas, fim } = montar();
+  const { state } = await comecar(e);
+  for (const [qs, ck] of [[`code=C&state=outro`, `atlas_visant_estado=outro`], [`code=C&state=${state}`, ""], [`code=C&state=${state}`, `atlas_visant_estado=outro`]]) {
+    const p = pedido(`/api/auth/callback/visant?${qs}`, { cookie: ck }); await e.rota(p.req, p.res, p.url, { local: true });
+    assert.equal(p.res.headers.location, "/?visant=erro");
+  }
+  assert.equal(chamadas.length, 0);
+  fim();
+});
+
+test("pessoa recusou (access_denied) e token negado viram aviso, sem sessão", async () => {
+  const { e, fim } = montar({ token: { ok: false, status: 400, json: async () => ({ error: "invalid_grant" }) } });
+  let { state } = await comecar(e);
+  let p = pedido(`/api/auth/callback/visant?error=access_denied&state=${state}`, { cookie: `atlas_visant_estado=${state}` });
+  await e.rota(p.req, p.res, p.url, { local: true }); assert.equal(p.res.headers.location, "/?visant=recusado");
+  ({ state } = await comecar(e));
+  p = pedido(`/api/auth/callback/visant?code=C&state=${state}`, { cookie: `atlas_visant_estado=${state}` });
+  const log = console.error; let logado = ""; console.error = (...a) => (logado += a.join(" "));
+  try { await e.rota(p.req, p.res, p.url, { local: true }); } finally { console.error = log; }
+  assert.equal(p.res.headers.location, "/?visant=erro");
+  assert.ok(!valorCookie(p.res, "atlas_visant"));
+  assert.ok(!/C&|COD|AT-/.test(logado));
+  fim();
+});

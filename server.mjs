@@ -13,8 +13,11 @@ import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
 import { identificar, trocarToken, veMarca, lerAcessos, opcoesPrevia } from "./scripts/identidade.mjs";
 import { podarMapa } from "./scripts/acessos.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
+import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
 const PORTA = Number(process.env.PORT) || 5208;
+// Entrar com Visant (opcional, só mostra quem é): sessões no workspace, nunca no git
+const entrar = criarEntrar({ arquivo: join(ATLAS, "sessoes-visant.json") });
 
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json" };
 const arqMapa = (slug) => join(DADOS, `${slug.replace(/[^a-z0-9-]/g, "")}.json`);
@@ -233,6 +236,7 @@ createServer(async (req, res) => {
       if (p.startsWith("/api/") || p.startsWith("/midia/")) return json(res, 401, { erro: "Use o seu link pessoal do Atlas." });
       if (!p.startsWith("/ui/") || p === "/ui/index.html") { res.writeHead(401, { "content-type": "text/html; charset=utf-8" }); return res.end(SEM_ACESSO); }
     }
+    if (p.startsWith("/api/auth/") && (await entrar.rota(req, res, url, { local }))) return;
     const board = () => { try { return lerBoard(); } catch { return { tarefas: [] }; } };
     const proibido = (perm) => (perm && !q.permite.has(perm) ? json(res, 403, { erro: `Seu acesso não permite isto (${perm}).` }) : null);
     // dono na máquina: resposta inteira do cache; qualquer outro: a mesma resposta podada pro que pode ver
