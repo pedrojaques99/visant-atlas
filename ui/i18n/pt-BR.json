@@ -389,5 +389,11 @@
   "accept.no": "Agora não",
   "accept.invalid": "Este convite não vale mais.",
   "accept.home": "Ir pro meu workspace",
-  "account.mine": "Voltar pro meu workspace"
+  "account.mine": "Voltar pro meu workspace",
+  "account.zip": "Baixar workspace (.zip)",
+  "account.import": "Importar workspace (.zip)",
+  "account.importConfirm": "Importar \"{x}\" substitui o mapa atual inteiro (marcas, decisões, mídia). Os convites e o login ficam. O workspace de agora vira um backup no servidor. Continuar?",
+  "account.importing": "Importando o workspace…",
+  "account.imported": "Workspace importado: {n} marcas.",
+  "account.importError": "Não deu pra importar o zip."
 }

@@ -389,5 +389,11 @@
   "accept.no": "Not now",
   "accept.invalid": "This invite is no longer valid.",
   "accept.home": "Go to my workspace",
-  "account.mine": "Back to my workspace"
+  "account.mine": "Back to my workspace",
+  "account.zip": "Download workspace (.zip)",
+  "account.import": "Import workspace (.zip)",
+  "account.importConfirm": "Importing \"{x}\" replaces the whole current map (brands, decisions, media). Invites and sign-in stay. The current workspace is kept as a backup on the server. Continue?",
+  "account.importing": "Importing the workspace…",
+  "account.imported": "Workspace imported: {n} brands.",
+  "account.importError": "Couldn't import the zip."
 }

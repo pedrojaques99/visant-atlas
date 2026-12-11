@@ -28,12 +28,15 @@ O que já existe:
 - **Fase 3.** Provedor `visant` (`POST /api/ai/json`, contrato confirmado pela plataforma), forçado na nuvem. Tokens cifrados (AES-256-GCM) e refresh que gira. Sem créditos: aviso com link de planos. Quem captura gasta os créditos da própria conta, mesmo no workspace de outra pessoa, e a tela diz isso.
 - **Fase 4.** `Dockerfile` (node:22-slim, usuário sem root, HEALTHCHECK em `/api/saude`, volume `/data`) e `.dockerignore`. README com "Rodar na nuvem".
 - Testes: isolamento entre duas contas (mapa, cache, mídia, zip), 401 sem sessão, semeadura, convites, limites e a IA com fetch falso.
+- **Fase 5 (branch feat/ida-e-volta).** `POST /api/workspace/importar` (só o dono, Origin conferido): mesmo formato do zip exportado (`scripts/pacote-workspace.mjs`, uma regra pros dois lados). Antes de escrever: zip-slip (caminho absoluto, `..`, NUL, `\`, `:`), lista de pastas e tipos (`atlas.config.json`, `dados/*.json`, imagens em `midia/`, `.md`/`.txt` em `docs/`), soma do tamanho descomprimido declarado contra `ATLAS_COTA_MB` antes de inflar, JSON que abre. Sessões, `_acessos.json`, `.env*` e temporários nunca entram (ficam os do destino). Grava numa pasta ao lado e troca com dois renames no mesmo tique; o anterior vira `<workspace>.anterior` (um backup só). Botões de baixar e importar no canto da conta, com confirmação. `npm run exportar` zipa o workspace local com as mesmas regras. Mídia sai com CSP `sandbox` (um SVG aberto direto não roda script).
+- **MCP na nuvem.** A API aceita `Authorization: Bearer <access token da Visant>` no lugar do cookie: o token tem que ser do cliente `visant-atlas` (claim `client_id` do JWT) e é conferido no `/oauth/userinfo`, com cache de 1 min pelo sha256 do token. Com Bearer, cookie nenhum conta e o Origin não é exigido; a taxa por conta continua. `X-Atlas-Workspace` só vale onde o sub aceitou um convite. `npm run mcp:entrar` faz o device flow (`identity generate`), guarda access + refresh cifrados na pasta de config do usuário e o MCP renova num 401. O device flow funciona com o cliente `visant-atlas` hoje (conferido no código e em produção).
 
 O que falta:
 
 - **Deploy:** a imagem é montada pelo GitHub (`.github/workflows/imagem.yml`): no PR ela sobe e responde o `/api/saude`; na main vai pra `ghcr.io/<dono>/visant-atlas`. No Coolify o app usa a imagem pronta (nada de build na VPS, que tem 2 núcleos e disco apertado), com teto de 256 MB de memória e 0,5 CPU, volume em `/data`, domínio `atlas.visantlabs.com`, `ATLAS_SEGREDO` forte e o callback cadastrado na plataforma.
 - **Backup** diário do volume.
-- **Importar** um workspace (zip) pra nuvem: fase 5.
+- **Migração**: importar o workspace real da Visant na nuvem (`npm run exportar` → importar pela tela) e conferir.
+- Plataforma: endpoint de introspecção (sub, client_id, scope, active) pra trocar o userinfo + claim do JWT no Bearer, e revogação valendo na hora (hoje um token revogado vale até 1 min no cache e até vencer, 1 h).
 - Taxa por conta fica na memória: zera ao reiniciar e não vale entre várias instâncias.
 - Tirar do event loop o zip do workspace e o `tamanho()` da cota (hoje são síncronos: um workspace grande trava os outros pedidos enquanto roda).
 - Revalidar a sessão com a Visant (conta desativada ou login revogado na plataforma hoje só cai quando o refresh falha ou a sessão de 30 dias vence).

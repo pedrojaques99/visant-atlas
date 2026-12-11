@@ -5,7 +5,7 @@
 import { readFileSync, existsSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { ws } from "./lugar.mjs";
-import { quem, pessoaDoToken } from "./acessos.mjs";
+import { quem, pessoaDoToken, pessoaDoSub } from "./acessos.mjs";
 
 export const COOKIE = "atlas_t", COMO = "atlas_como", WS = "atlas_w", CONVITE = "atlas_convite";
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
@@ -43,7 +43,7 @@ function previaDe(acessos, v) {
  * Com o cookie de prévia e a permissão "previa", q passa a ser o cargo (ou a pessoa) da prévia,
  * local vira false e tudo passa pela mesma poda de quem acessa de fora.
  */
-export function identificar(req, { dono, sub } = {}) {
+export function identificar(req, { dono, sub, porSub } = {}) {
   const acessos = lerAcessos();
   let r;
   if (dono ?? ehLocal(req)) {
@@ -51,7 +51,8 @@ export function identificar(req, { dono, sub } = {}) {
     // o dono na própria máquina pode tudo, mesmo que o _acessos.json ainda não liste nada
     r = { q: admin || { pessoa: null, cargo: "admin", nome: "Admin", permite: new Set(Object.values(acessos.cargos).flatMap((c) => c.permite)) }, local: true };
   } else {
-    const pessoa = pessoaDoToken(acessos, cookie(req, COOKIE), sub);
+    // porSub (Bearer na nuvem): o convite aceito por esta conta; senão o link pessoal (cookie) preso a ela
+    const pessoa = porSub ? pessoaDoSub(acessos, sub) : pessoaDoToken(acessos, cookie(req, COOKIE), sub);
     r = { q: pessoa ? quem(acessos, { pessoa }) : null, local: false };
   }
   const como = r.q?.permite.has("previa") ? previaDe(acessos, cookie(req, COMO)) : null;

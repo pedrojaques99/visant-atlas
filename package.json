@@ -18,7 +18,9 @@
     "logos": "node scripts/py.mjs scripts/logos.py",
     "avatares": "node scripts/py.mjs scripts/avatares.py",
     "vendor": "node scripts/vendor-visant.mjs",
-    "mcp": "node scripts/atlas-mcp.mjs"
+    "mcp": "node scripts/atlas-mcp.mjs",
+    "mcp:entrar": "node scripts/mcp-entrar.mjs",
+    "exportar": "node scripts/exportar.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

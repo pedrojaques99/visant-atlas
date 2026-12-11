@@ -151,7 +151,7 @@
   .convites { display: grid; gap: 6px; } .convites .linha { display: flex; align-items: center; gap: 8px; } .convites .linha .nm { flex: 1; min-width: 0; } .convites .linha small { color: var(--muted); }
   .convites .novo { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; } .convites .link { display: flex; gap: 8px; }
   #conta { position: fixed; right: calc(var(--dir) + var(--g)); bottom: var(--g); z-index: 4; } #conta:empty { display: none; } /* canto de baixo à direita: o topo já está cheio */
-  #conta .btn { height: var(--h-dock); }
+  #conta .btn { height: var(--h-dock); } #conta { display: flex; gap: 8px; }
   .conta { display: flex; align-items: center; gap: 8px; height: var(--h-dock); box-sizing: border-box; padding: 0 4px 0 8px; font-size: 13px; }
   .conta .av { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; flex: none; background: var(--panel3); }
   .conta .av.ini { display: grid; place-items: center; font-weight: 600; font-size: 12px; color: #0c0c0c; background: var(--gosto); }
@@ -2145,15 +2145,30 @@ G.onEngineStop(() => {
   if (aviso) { toast(t(aviso === "recusado" ? "account.denied" : "account.error")); const u = new URLSearchParams(location.search); u.delete("visant"); history.replaceState(null, "", "?" + u); }
   const r = await fetch("/api/auth/visant/eu").then((x) => (x.ok ? x.json() : null)).catch(() => null);
   if (!r || (!r.conta && !r.disponivel)) return;
+  // dono do workspace: baixar o zip e trocar o workspace por um zip (ida e volta local ↔ nuvem)
+  const zipBtns = EU.convida && !EU.previa ? `<button id="btnZip" aria-label="${t("account.zip")}" title="${t("account.zip")}"><img data-icon="ph:download-simple" alt="" /></button><button id="btnImportar" aria-label="${t("account.import")}" title="${t("account.import")}"><img data-icon="ph:upload-simple" alt="" /></button><input type="file" id="arqImportar" accept=".zip,application/zip" hidden />` : "";
   if (!r.conta) {
-    el.innerHTML = `<a class="btn sec" id="btnEntrar" href="/api/auth/visant/entrar" aria-label="${t("account.signIn")}"><img data-icon="ph:sign-in" alt="" /><span class="rot">${t("account.signIn")}</span></a>`;
+    el.innerHTML = `${zipBtns ? `<div class="dock conta">${zipBtns}</div>` : ""}<a class="btn sec" id="btnEntrar" href="/api/auth/visant/entrar" aria-label="${t("account.signIn")}"><img data-icon="ph:sign-in" alt="" /><span class="rot">${t("account.signIn")}</span></a>`;
   } else {
     const c = r.conta, nome = c.nome || c.usuario || "";
     const av = c.foto ? `<img class="av" src="${esc(c.foto)}" alt="" referrerpolicy="no-referrer" />` : `<span class="av ini" aria-hidden="true">${esc(nome.slice(0, 1).toUpperCase())}</span>`;
     const fora = EU.nuvem && EU.meu && EU.workspace !== EU.meu; // num workspace de convite
-    el.innerHTML = `<div class="dock conta" title="${esc(t("account.as", { x: nome }))}">${av}<span class="nm">${esc(nome)}</span>${fora ? `<button id="btnMeu" aria-label="${t("account.mine")}" title="${t("account.mine")}"><img data-icon="ph:house" alt="" /></button>` : ""}<button id="btnSair" aria-label="${t("account.signOut")}" title="${t("account.signOut")}"><img data-icon="ph:sign-out" alt="" /></button></div>`;
+    el.innerHTML = `<div class="dock conta" title="${esc(t("account.as", { x: nome }))}">${av}<span class="nm">${esc(nome)}</span>${zipBtns}${fora ? `<button id="btnMeu" aria-label="${t("account.mine")}" title="${t("account.mine")}"><img data-icon="ph:house" alt="" /></button>` : ""}<button id="btnSair" aria-label="${t("account.signOut")}" title="${t("account.signOut")}"><img data-icon="ph:sign-out" alt="" /></button></div>`;
     if (fora) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
     $("btnSair").onclick = async () => { await fetch("/api/auth/visant/sair", { method: "POST" }).catch(() => {}); location.reload(); };
+  }
+  if (zipBtns) {
+    $("btnZip").onclick = () => { location.href = "/api/workspace/zip"; };
+    $("btnImportar").onclick = () => $("arqImportar").click();
+    $("arqImportar").onchange = async (e) => {
+      const f = e.target.files[0]; e.target.value = "";
+      if (!f || !confirm(t("account.importConfirm", { x: f.name }))) return;
+      toast(t("account.importing"));
+      const x = await fetch("/api/workspace/importar", { method: "POST", headers: { "content-type": "application/zip" }, body: f }).catch(() => null);
+      const j = await x?.json().catch(() => ({}));
+      if (!x?.ok) return toast(j?.erro || t("account.importError"));
+      toast(t("account.imported", { n: j.marcas })); setTimeout(() => (location.href = "/"), 900);
+    };
   }
   iconesEm(el);
 })();

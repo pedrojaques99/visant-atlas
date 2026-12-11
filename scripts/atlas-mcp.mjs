@@ -5,21 +5,27 @@
 //
 //   ATLAS_URL   onde o Atlas roda (padrão http://127.0.0.1:5208; na máquina do dono = admin)
 //   ATLAS_TOKEN token de convite de uma pessoa (vira o cookie atlas_t): o agente vê só o que ela vê
+//   Nuvem: ATLAS_URL=https://atlas.visantlabs.com + `npm run mcp:entrar` uma vez (login da Visant, device flow).
+//          O MCP manda o token da Visant (Bearer) e renova sozinho. ATLAS_WORKSPACE: id do workspace de um convite
+//          aceito por esta conta (sem convite aceito lá, o Atlas ignora e abre o seu).
 //
 // Registrar no Claude Code:  claude mcp add atlas -- node <repo>/scripts/atlas-mcp.mjs
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
 import { EIXOS, resumoArvore } from "../ui/direcao.mjs";
+import { criarSessaoMcp } from "./mcp-sessao.mjs";
 
 const BASE = (process.env.ATLAS_URL || "http://127.0.0.1:5208").replace(/\/$/, "");
-const headers = { "content-type": "application/json", ...(process.env.ATLAS_TOKEN ? { cookie: `atlas_t=${process.env.ATLAS_TOKEN}` } : {}) };
+const headers = { "content-type": "application/json", ...(process.env.ATLAS_TOKEN ? { cookie: `atlas_t=${process.env.ATLAS_TOKEN}` } : {}), ...(process.env.ATLAS_WORKSPACE ? { "x-atlas-workspace": process.env.ATLAS_WORKSPACE } : {}) };
+const sessao = criarSessaoMcp(); // sem login guardado pra esta ATLAS_URL, é um fetch comum
 
 async function api(caminho, metodo = "GET", corpo) {
   let r;
-  try { r = await fetch(BASE + caminho, { method: metodo, headers, body: corpo ? JSON.stringify(corpo) : undefined }); }
-  catch { throw new Error(`O Atlas não está rodando em ${BASE} (npm start no repo do Atlas).`); }
+  try { r = await sessao.pedir(BASE + caminho, { method: metodo, headers, body: corpo ? JSON.stringify(corpo) : undefined }); }
+  catch (e) { throw new Error(/mcp:entrar/.test(e.message) ? e.message : `O Atlas não está rodando em ${BASE} (npm start no repo do Atlas).`); }
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && ["semSessao", "tokenInvalido"].includes(j.codigo)) throw new Error(`O Atlas em ${BASE} pede login da Visant. Rode: ATLAS_URL=${BASE} npm run mcp:entrar`);
   if (j.codigo === "boardFora") throw new Error("O board (Linear) não respondeu; nada mudou. Tente de novo mais tarde.");
   if (!r.ok) throw new Error(j.erro || `Atlas respondeu ${r.status}`);
   return j;
