@@ -11,7 +11,7 @@
     "sync": "node scripts/sync.mjs",
     "invite": "node scripts/convite.mjs",
     "icons": "node scripts/catalogo-icones.mjs",
-    "test": "node --test \"test/*.test.mjs\"",
+    "test": "node --test --test-timeout=60000 \"test/*.test.mjs\"",
     "check:secrets": "node scripts/sem-segredos.mjs",
     "board": "node scripts/sync-board.mjs",
     "miniaturas": "node scripts/py.mjs scripts/miniaturas.py",

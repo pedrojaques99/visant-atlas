@@ -25,6 +25,7 @@ const MAX_CORPO = NUVEM ? MB(process.env.ATLAS_MAX_UPLOAD_MB, 2) : Infinity; // 
 const TAXA = Number(process.env.ATLAS_TAXA_MIN) || 300;          // pedidos de API por conta por minuto
 if (NUVEM) {
   for (const v of ["ATLAS_URL_PUBLICA", "ATLAS_SEGREDO"]) if (!process.env[v]) throw new Error(`ATLAS_MODO=nuvem precisa de ${v}`);
+  if (process.env.ATLAS_PROXY_CONFIAVEL === "0") console.warn("Aviso: ATLAS_PROXY_CONFIAVEL=0 na nuvem: atrás de um proxy, o limite do login vê todo mundo com o IP do proxy.");
   if (process.env.ATLAS_SEGREDO.length < 32) throw new Error("ATLAS_SEGREDO precisa de pelo menos 32 caracteres aleatórios");
   mkdirSync(NUVEM_DIR, { recursive: true });
 }

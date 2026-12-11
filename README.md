@@ -134,7 +134,7 @@ The same Atlas can run hosted, with one workspace per Visant account and "Sign i
 | `ATLAS_URL_PUBLICA` | public address; sign-in returns to `<it>/api/auth/callback/visant` (required) |
 | `ATLAS_SEGREDO` | key that encrypts account tokens at rest (required, at least 32 random characters) |
 | `VISANT_API` | default `https://api.visantlabs.com` |
-| `ATLAS_PROXY_CONFIAVEL` | trusted proxy hops in front (Docker image default 1, for Coolify/Traefik); the client IP is read from X-Forwarded-For counting from the right |
+| `ATLAS_PROXY_CONFIAVEL` | trusted proxy hops in front (cloud default 1, for Coolify/Traefik; 0 = socket address); the client IP is read from X-Forwarded-For counting from the right |
 | `ATLAS_COTA_MB` · `ATLAS_MAX_UPLOAD_MB` · `ATLAS_TAXA_MIN` | workspace size (50), request size (2), API requests per account per minute (300) |
 
 ```sh

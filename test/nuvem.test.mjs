@@ -34,7 +34,7 @@ let S;
 before(async () => { S = await subir(); });
 // escrita leva o Origin da própria página, como o navegador manda
 const escreve = (o) => o.method && o.method !== "GET" && o.method !== "HEAD";
-const pede = (p, sid, o = {}) => fetch(S.base + p, { redirect: "manual", ...o, headers: { ...(escreve(o) && { origin: ORIGEM }), ...(sid && { cookie: `atlas_visant=${sid}` }), ...o.headers } });
+const pede = (p, sid, o = {}) => fetch(S.base + p, { redirect: "manual", ...o, headers: { ...(escreve(o) && { origin: ORIGEM }), ...(sid && { cookie: `__Host-atlas_visant=${sid}` }), ...o.headers } });
 const disco = (...p) => readFileSync(join(S.dir, ...p), "utf8");
 
 test("health answers without a session", async () => {
@@ -90,10 +90,10 @@ async function aceitar(link, sid) {
   assert.equal(r.status, 302); assert.equal(r.headers.get("location"), "/");
   const pendente = r.headers.getSetCookie().map((c) => c.split(";")[0]);
   assert.equal(pendente.length, 1); assert.match(pendente[0], /^atlas_convite=/); // nada abre antes do aceite
-  const ck = `atlas_visant=${sid}; ${pendente[0]}`;
+  const ck = `__Host-atlas_visant=${sid}; ${pendente[0]}`;
   assert.match(await (await pede("/", null, { headers: { cookie: ck } })).text(), /data-convite/);
   const ac = await pede("/api/convite/aceitar", null, { method: "POST", headers: { cookie: ck } });
-  return { status: ac.status, ck: `atlas_visant=${sid}; ${ac.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; ")}` };
+  return { status: ac.status, ck: `__Host-atlas_visant=${sid}; ${ac.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; ")}` };
 }
 
 test("cloud invites: owner creates, the invite is bound to the first account that accepts it, revoke closes it", async () => {
@@ -107,7 +107,7 @@ test("cloud invites: owner creates, the invite is bound to the first account tha
   assert.ok(conviteAntes.hash && !conviteAntes.sub);
 
   // só abrir o link (GET) não vale como aceite
-  const so = await pede(link.pathname + link.search, "sid-b"), ckSo = `atlas_visant=sid-b; ${so.headers.getSetCookie()[0].split(";")[0]}`;
+  const so = await pede(link.pathname + link.search, "sid-b"), ckSo = `__Host-atlas_visant=sid-b; ${so.headers.getSetCookie()[0].split(";")[0]}`;
   assert.deepEqual(await (await pede("/api/convite", null, { headers: { cookie: ckSo } })).json(), { org: "Nimbus Studio", cargo: "Freelancer" });
   assert.equal((await (await pede("/api/eu", "sid-b")).json()).workspace, id("conta-b"));
 
@@ -137,7 +137,7 @@ test("cloud invites: owner creates, the invite is bound to the first account tha
   assert.equal((await (await pede("/api/eu", null, { headers: { cookie: b.ck } })).json()).workspace, id("conta-b"), "revoked: back to their own workspace");
   // sair apaga a sessão e todos os cookies do Atlas (o sid-b morre aqui: fica por último)
   const sai = await pede("/api/auth/visant/sair", null, { method: "POST", headers: { cookie: b.ck } });
-  assert.deepEqual(sai.headers.getSetCookie().map((x) => x.split(";")[0]).sort(), ["atlas_como=", "atlas_convite=", "atlas_t=", "atlas_visant=", "atlas_w="]);
+  assert.deepEqual(sai.headers.getSetCookie().map((x) => x.split(";")[0]).sort(), ["__Host-atlas_visant=", "atlas_como=", "atlas_convite=", "atlas_t=", "atlas_w="]);
 });
 
 test("an invited freelancer cannot write: decisions, icons and pending items stay as they were on disk", async () => {
@@ -161,7 +161,7 @@ test("an invited freelancer cannot write: decisions, icons and pending items sta
 test("CSRF: a write without the public Origin is refused and nothing changes on disk", async () => {
   const arq = join(S.dir, id("conta-a"), "dados", "orla.json"), antes = readFileSync(arq, "utf8");
   for (const origin of [undefined, "https://evil.example"]) {
-    const r = await fetch(`${S.base}/api/mapa/orla/decisao`, { method: "POST", headers: { cookie: "atlas_visant=sid-a", ...(origin && { origin }) }, body: JSON.stringify({ titulo: "csrf", oque: "x" }) });
+    const r = await fetch(`${S.base}/api/mapa/orla/decisao`, { method: "POST", headers: { cookie: "__Host-atlas_visant=sid-a", ...(origin && { origin }) }, body: JSON.stringify({ titulo: "csrf", oque: "x" }) });
     assert.equal(r.status, 403);
   }
   assert.equal(readFileSync(arq, "utf8"), antes);
@@ -193,9 +193,9 @@ test("limits: request body size and per-account rate", async () => {
 
 test("workspace quota blocks writes once the workspace is over the limit", async () => {
   const s = await subir({ ATLAS_COTA_MB: "0.001" });
-  const r = await fetch(`${s.base}/api/mapa/orla/decisao`, { method: "POST", headers: { cookie: "atlas_visant=sid-a", origin: ORIGEM }, body: JSON.stringify({ titulo: "x", oque: "y" }) });
+  const r = await fetch(`${s.base}/api/mapa/orla/decisao`, { method: "POST", headers: { cookie: "__Host-atlas_visant=sid-a", origin: ORIGEM }, body: JSON.stringify({ titulo: "x", oque: "y" }) });
   assert.equal(r.status, 507);
-  assert.equal((await fetch(`${s.base}/api/mapa/orla`, { headers: { cookie: "atlas_visant=sid-a" } })).status, 200, "reading still works");
+  assert.equal((await fetch(`${s.base}/api/mapa/orla`, { headers: { cookie: "__Host-atlas_visant=sid-a" } })).status, 200, "reading still works");
 });
 
 test("cloud AI goes through the Visant provider; no credits is a clear 402 with the plans link", async () => {
@@ -213,7 +213,7 @@ test("cloud AI goes through the Visant provider; no credits is a clear 402 with 
     const arq = join(s.dir, "_sessoes.json"), ss = JSON.parse(readFileSync(arq, "utf8")), c = cofre(SEGREDO);
     Object.assign(ss[chaveSessao("sid-a")], { at: c.cifrar("AT-A"), atAte: Date.now() + 3600000, rt: c.cifrar("RT-A") });
     writeFileSync(arq, JSON.stringify(ss));
-    const r = await fetch(`${s.base}/api/mapa/orla/extrair`, { method: "POST", headers: { cookie: "atlas_visant=sid-a", origin: ORIGEM }, body: JSON.stringify({ texto: "a cor é verde" }) });
+    const r = await fetch(`${s.base}/api/mapa/orla/extrair`, { method: "POST", headers: { cookie: "__Host-atlas_visant=sid-a", origin: ORIGEM }, body: JSON.stringify({ texto: "a cor é verde" }) });
     assert.equal(r.status, 402);
     const j = await r.json();
     assert.equal(j.codigo, "semCreditos"); assert.equal(j.planos, "https://planos.exemplo.test"); assert.match(j.erro, /sua conta da Visant/);

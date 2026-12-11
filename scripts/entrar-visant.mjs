@@ -13,7 +13,7 @@ import { dirname } from "node:path";
 
 export const CLIENT_ID = "visant-atlas";
 export const VOLTA = "/api/auth/callback/visant";
-const COOKIE_ESTADO = "atlas_visant_estado", COOKIE_SESSAO = "atlas_visant";
+const ESTADO = "atlas_visant_estado", SESSAO = "atlas_visant";
 const VIDA_ESTADO = 10 * 60 * 1000;
 const VIDA_SESSAO = 30 * 24 * 3600 * 1000;
 const ENTRAR_POR_MIN = 20, MAX_USADOS = 5000; // /entrar não pede sessão: limite leve por IP (nunca global)
@@ -43,7 +43,7 @@ export function cofre(segredo) {
  */
 export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://api.visantlabs.com", fetch = globalThis.fetch, agora = Date.now,
   nuvem = process.env.ATLAS_MODO === "nuvem", urlPublica = process.env.ATLAS_URL_PUBLICA, segredo = process.env.ATLAS_SEGREDO,
-  proxies = Number(process.env.ATLAS_PROXY_CONFIAVEL) || 0 } = {}) {
+  proxies = process.env.ATLAS_PROXY_CONFIAVEL ? Number(process.env.ATLAS_PROXY_CONFIAVEL) || 0 : nuvem ? 1 : 0 } = {}) { // nuvem: 1 proxy na frente, salvo dito
   const porIp = new Map(); // ip → { ate, n }
   const usados = new Map(); // state já trocado → até quando lembrar (o cookie vale VIDA_ESTADO)
   // IP de quem pede: com N proxies confiáveis na frente (Coolify/Traefik = 1), o N-ésimo X-Forwarded-For da direita
@@ -64,6 +64,9 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
   if (nuvem && (!urlPublica || !segredo)) throw new Error("Entrar com Visant na nuvem precisa de ATLAS_URL_PUBLICA e ATLAS_SEGREDO");
   const base = nuvem ? urlPublica.replace(/\/$/, "") : null;
   const seguro = nuvem && base.startsWith("https:") ? "; Secure" : "";
+  // em https, __Host-: o navegador só aceita com Secure, Path=/ e sem Domain (subdomínio nenhum planta ou sobrescreve).
+  // http (local, testes) não pode usar o prefixo e fica com os nomes simples.
+  const pre = seguro ? "__Host-" : "", COOKIE_ESTADO = pre + ESTADO, COOKIE_SESSAO = pre + SESSAO, PATH_ESTADO = pre ? "/" : "/api/auth";
   const cf = nuvem ? cofre(segredo) : null;
   // cofre do cookie de início: na nuvem o do servidor; local, uma chave do processo (reiniciar só invalida logins pela metade)
   const cfEstado = cf || cofre(randomBytes(32).toString("hex"));
@@ -123,11 +126,11 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
       const state = b64url(randomBytes(24)), verifier = b64url(randomBytes(48));
       const selado = cfEstado.cifrar(JSON.stringify({ s: state, v: verifier, volta, exp: agora() + VIDA_ESTADO }));
       const q = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: volta, response_type: "code", scope: nuvem ? "identity generate" : "identity", state, code_challenge: desafio(verifier), code_challenge_method: "S256" });
-      return ir(res, `${api}/oauth/authorize?${q}`, [`${COOKIE_ESTADO}=${selado}; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=${VIDA_ESTADO / 1000}${seguro}`]), true;
+      return ir(res, `${api}/oauth/authorize?${q}`, [`${COOKIE_ESTADO}=${selado}; HttpOnly; SameSite=Lax; Path=${PATH_ESTADO}; Max-Age=${VIDA_ESTADO / 1000}${seguro}`]), true;
     }
 
     if (p === VOLTA && req.method === "GET") {
-      const limpa = `${COOKIE_ESTADO}=; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=0${seguro}`;
+      const limpa = `${COOKIE_ESTADO}=; HttpOnly; SameSite=Lax; Path=${PATH_ESTADO}; Max-Age=0${seguro}`;
       const state = url.searchParams.get("state");
       let pend = null;
       try { pend = JSON.parse(cfEstado.abrir(cookie(req, COOKIE_ESTADO))); } catch {} // sem cookie, forjado ou de outra chave: nada
