@@ -4,13 +4,13 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "csv-parse/sync";
-import { DADOS, ATLAS, config } from "./lugar.mjs";
+import { ws, config } from "./lugar.mjs";
 import { chamar, fechar } from "./mcp.mjs";
 import { resolver, mapear } from "./receitas.mjs";
 
 export async function puxar(c) {
   const t = c.tarefas;
-  if (c.arquivo) return mapear(parse(readFileSync(resolve(ATLAS, c.arquivo), "utf8"), { columns: true, skip_empty_lines: true, bom: true }), t.campos);
+  if (c.arquivo) return mapear(parse(readFileSync(resolve(ws().raiz, c.arquivo), "utf8"), { columns: true, skip_empty_lines: true, bom: true }), t.campos);
   const res = await chamar(c.id, t.ferramenta, t.args || {});
   const lista = t.lista ? t.lista.split(".").reduce((x, k) => x?.[k], res) : res;
   if (!Array.isArray(lista)) throw new Error(`${c.id}: a resposta de ${t.ferramenta} não tem uma lista em "${t.lista || "(raiz)"}"`);
@@ -25,7 +25,7 @@ export function juntar(board, fonte, novas) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const so = process.argv[2];
-  const arq = join(DADOS, "_board.json");
+  const arq = join(ws().dados, "_board.json");
   let board = existsSync(arq) ? JSON.parse(readFileSync(arq, "utf8")) : { pessoas: [], clientes: [], jobs: [], tarefas: [] };
   for (const c of config().conectores.map(resolver).filter((c) => c.tarefas && (!so || c.id === so))) {
     try { const n = await puxar(c); board = juntar(board, c.id, n); console.log(`${c.id}: ${n.length} tarefas`); }

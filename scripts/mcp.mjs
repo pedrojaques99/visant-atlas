@@ -3,12 +3,13 @@
 import { Client } from "@modelcontextprotocol/client";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { config } from "./lugar.mjs";
+import { config, NUVEM } from "./lugar.mjs";
 import { resolver } from "./receitas.mjs";
 
 const abertos = new Map();
 
-export const conector = (id) => { const c = config().conectores.find((x) => x.id === id); return c ? resolver(c) : null; };
+// Na nuvem não há conector: o config é da conta, e um conector rodaria comando ou leria variável do servidor.
+export const conector = (id) => { if (NUVEM) return null; const c = config().conectores.find((x) => x.id === id); return c ? resolver(c) : null; };
 /** Tem o que precisa pra conectar: o conector existe e, se pede chave, a chave está no ambiente. */
 export const pronto = (id) => { const c = conector(id); return !!c && (!c.tokenEnv || !!process.env[c.tokenEnv]); };
 

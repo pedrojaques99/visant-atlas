@@ -1,23 +1,24 @@
 // Quem está pedindo. Na própria máquina (loopback, sem proxy na frente) é o dono, com cargo admin.
 // Em qualquer outro lugar, só com o link pessoal: /?t=<token> vira um cookie HttpOnly e o token sai da URL.
-// Sem identidade fora da máquina: 401. Regras do que cada um vê e faz: scripts/acessos.mjs.
+// Sem identidade fora da máquina: 401. Na nuvem quem diz se é dono é a sessão Visant (server.mjs → identificar(req, { dono })),
+// e o convite traz também o workspace: /?w=<id>&t=<token> (o cookie atlas_w diz em qual workspace o token vale). Regras do que cada um vê e faz: scripts/acessos.mjs.
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { DADOS } from "./lugar.mjs";
+import { ws } from "./lugar.mjs";
 import { quem, pessoaDoToken } from "./acessos.mjs";
 
-const COOKIE = "atlas_t", COMO = "atlas_como";
+const COOKIE = "atlas_t", COMO = "atlas_como", WS = "atlas_w";
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
 
 export const lerAcessos = () => {
-  const f = join(DADOS, "_acessos.json");
+  const f = join(ws().dados, "_acessos.json");
   return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : { cargos: { admin: { nome: "Admin", permite: [] } }, pessoas: {}, tokens: {} };
 };
 
 /** Pedido feito na própria máquina, sem proxy no meio (um proxy reverso manda X-Forwarded-For). */
 export const ehLocal = (req) => LOOPBACK.test(req.socket.remoteAddress || "") && !req.headers["x-forwarded-for"] && !req.headers.forwarded;
 
-const cookie = (req, nome) => { const v = (req.headers.cookie || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === nome)?.[1]; return v ? decodeURIComponent(v) : null; };
+export const cookie = (req, nome) => { const v = (req.headers.cookie || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === nome)?.[1]; return v ? decodeURIComponent(v) : null; };
 
 /** Prévia do admin: `v` é um cargo ou uma pessoa de _acessos.json. Devolve o quem() de lá, ou null. */
 function previaDe(acessos, v) {
@@ -32,10 +33,10 @@ function previaDe(acessos, v) {
  * Com o cookie de prévia e a permissão "previa", q passa a ser o cargo (ou a pessoa) da prévia,
  * local vira false e tudo passa pela mesma poda de quem acessa de fora.
  */
-export function identificar(req) {
+export function identificar(req, { dono } = {}) {
   const acessos = lerAcessos();
   let r;
-  if (ehLocal(req)) {
+  if (dono ?? ehLocal(req)) {
     const admin = quem(acessos, { cargo: "admin" });
     // o dono na própria máquina pode tudo, mesmo que o _acessos.json ainda não liste nada
     r = { q: admin || { pessoa: null, cargo: "admin", nome: "Admin", permite: new Set(Object.values(acessos.cargos).flatMap((c) => c.permite)) }, local: true };
@@ -60,12 +61,13 @@ export function opcoesPrevia(acessos, nomeDe = (id) => id) {
 
 /** /?t=<token> → grava o cookie e redireciona pra mesma URL sem o token. Devolve true se respondeu. */
 export function trocarToken(req, res, url) {
-  const t = url.searchParams.get("t"), como = url.searchParams.get("como");
+  const t = url.searchParams.get("t"), como = url.searchParams.get("como"), w = url.searchParams.get("w");
   if (!t && como === null) return false;
-  url.searchParams.delete("t"); url.searchParams.delete("como");
+  url.searchParams.delete("t"); url.searchParams.delete("como"); url.searchParams.delete("w");
   const seguro = req.headers["x-forwarded-proto"] === "https" || req.socket.encrypted ? "; Secure" : "";
   const cookies = [];
   if (t) cookies.push(`${COOKIE}=${encodeURIComponent(t)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${seguro}`);
+  if (t && w && /^[a-f0-9]{32}$/.test(w)) cookies.push(`${WS}=${w}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${seguro}`);
   // prévia: dura a sessão do navegador; ?como= vazio encerra
   if (como !== null) cookies.push(como ? `${COMO}=${encodeURIComponent(como)}; HttpOnly; SameSite=Lax; Path=/${seguro}` : `${COMO}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
   res.writeHead(302, { "set-cookie": cookies, location: url.pathname + url.search, "cache-control": "no-store" });

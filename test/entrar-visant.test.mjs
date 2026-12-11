@@ -129,3 +129,38 @@ test("pessoa recusou (access_denied) e token negado viram aviso, sem sessão", a
   assert.ok(!/C&|COD|AT-/.test(logado));
   fim();
 });
+
+test("nuvem: scope identity generate, volta na URL pública, cookies Secure, tokens cifrados e refresh que gira", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-entrar-")), arquivo = join(dir, "s.json"), chamadas = [];
+  let agora = 1_000_000, n = 0;
+  const fetch = async (u, o = {}) => {
+    chamadas.push({ u: String(u), o });
+    if (String(u).endsWith("/oauth/userinfo")) return { ok: true, status: 200, json: async () => ({ sub: "abc123", name: "Maria" }) };
+    const corpo = new URLSearchParams(String(o.body));
+    if (corpo.get("grant_type") === "refresh_token") { n++; await new Promise((r) => setTimeout(r, 20)); return { ok: true, status: 200, json: async () => ({ access_token: `AT-NOVO-${n}`, refresh_token: `RT-NOVO-${n}`, expires_in: 3600 }) }; }
+    return { ok: true, status: 200, json: async () => ({ access_token: "AT-SECRETO", refresh_token: "RT-SECRETO", expires_in: 3600 }) };
+  };
+  const e = criarEntrar({ arquivo, api: API, fetch, agora: () => agora, nuvem: true, urlPublica: "https://atlas.exemplo.test/", segredo: "s3gredo" });
+  let p = pedido("/api/auth/visant/entrar", { host: "10.0.0.5:5208" });
+  await e.rota(p.req, p.res, p.url, { local: false });
+  const loc = new URL(p.res.headers.location), state = valorCookie(p.res, "atlas_visant_estado");
+  assert.equal(loc.searchParams.get("scope"), "identity generate");
+  assert.equal(loc.searchParams.get("redirect_uri"), "https://atlas.exemplo.test/api/auth/callback/visant");
+  assert.match(cookies(p.res)[0], /; Secure$/);
+  p = pedido(`/api/auth/callback/visant?code=C&state=${state}`, { cookie: `atlas_visant_estado=${state}` });
+  await e.rota(p.req, p.res, p.url, { local: false });
+  assert.equal(p.res.headers.location, "/");
+  assert.match(cookies(p.res).find((c) => c.startsWith("atlas_visant=")), /; Secure$/);
+  const sid = valorCookie(p.res, "atlas_visant"), req = { headers: { cookie: `atlas_visant=${sid}` } };
+  const disco = () => readFileSync(arquivo, "utf8");
+  assert.ok(!/AT-SECRETO|RT-SECRETO/.test(disco()), "token vai cifrado");
+  assert.equal(await e.token(req), "AT-SECRETO");
+  agora += 3600 * 1000; // venceu: dois pedidos juntos fazem um refresh só, com o refresh token original
+  assert.deepEqual(await Promise.all([e.token(req), e.token(req)]), ["AT-NOVO-1", "AT-NOVO-1"]);
+  const refresh = chamadas.filter((c) => new URLSearchParams(String(c.o.body)).get("grant_type") === "refresh_token");
+  assert.equal(refresh.length, 1); assert.equal(new URLSearchParams(String(refresh[0].o.body)).get("refresh_token"), "RT-SECRETO");
+  agora += 3600 * 1000; await e.token(req); // o próximo refresh usa o token que girou
+  assert.equal(new URLSearchParams(String(chamadas.at(-1).o.body)).get("refresh_token"), "RT-NOVO-1");
+  assert.ok(!/RT-NOVO|AT-NOVO/.test(disco()));
+  rmSync(dir, { recursive: true, force: true });
+});

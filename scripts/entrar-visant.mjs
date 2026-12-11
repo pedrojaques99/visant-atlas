@@ -1,11 +1,12 @@
-// "Entrar com Visant": login OPCIONAL, só pra mostrar quem é (nome e foto). Nada no Atlas depende dele.
-// OAuth 2.1 + PKCE, escopo identity, cliente público da casa (visant-atlas, sem segredo).
+// "Entrar com Visant". OAuth 2.1 + PKCE com o cliente público da casa (visant-atlas, sem segredo).
 // Guia da plataforma: visantlabs-os/docs/ENTRAR-COM-VISANT.md.
-// - code_verifier fica só na memória do servidor; o navegador recebe só o state (cookie HttpOnly).
-// - A troca do code e o /oauth/userinfo acontecem aqui. O access_token é descartado logo depois (o guia
-//   manda: login não guarda token). Na sessão fica só o perfil, num arquivo do workspace (fora do git).
-// - Por enquanto só na própria máquina: o endereço de volta cadastrado é http://localhost/... (qualquer porta).
-import { randomBytes, createHash } from "node:crypto";
+// - Local (padrão): login OPCIONAL, só pra mostrar quem é. Escopo identity, só na própria máquina (o endereço de
+//   volta cadastrado é http://localhost/...), e o access_token é descartado logo depois: na sessão fica só o perfil.
+// - Nuvem (nuvem: true): é a porta de entrada. Escopo "identity generate" (a IA gasta créditos da conta), volta em
+//   ATLAS_URL_PUBLICA, cookies Secure em https. Os tokens ficam na sessão cifrados (AES-256-GCM, chave de ATLAS_SEGREDO);
+//   o refresh token gira a cada uso e o novo é gravado na hora.
+// - code_verifier fica só na memória do servidor; o navegador recebe só o state (cookie HttpOnly). Token nunca vai pro log.
+import { randomBytes, createHash, createCipheriv, createDecipheriv } from "node:crypto";
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -22,71 +23,113 @@ const cookie = (req, nome) => { const v = (req.headers.cookie || "").split(/;\s*
 const json = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
 const ir = (res, para, cookies = []) => { res.writeHead(302, { location: para, "cache-control": "no-store", ...(cookies.length && { "set-cookie": cookies }) }); res.end(); };
 
-/**
- * arquivo: onde guardar as sessões (perfil, nunca token). api: base do servidor Visant (VISANT_API troca pra testar local).
- * fetch: injetável nos testes.
- */
-export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://api.visantlabs.com", fetch = globalThis.fetch, agora = Date.now } = {}) {
-  const pendentes = new Map(); // state → { verifier, volta, ate }
-  const ler = () => { try { return existsSync(arquivo) ? JSON.parse(readFileSync(arquivo, "utf8")) : {}; } catch { return {}; } };
-  const gravar = (s) => { mkdirSync(dirname(arquivo), { recursive: true }); writeFileSync(arquivo + ".tmp", JSON.stringify(s, null, 2)); renameSync(arquivo + ".tmp", arquivo); };
-  const chave = (sid) => createHash("sha256").update(sid).digest("base64url"); // no arquivo vai o hash do id, não o id do cookie
+/** Cofre: AES-256-GCM com chave derivada do segredo do servidor. Formato iv.tag.cifra (base64url). */
+export function cofre(segredo) {
+  const chave = sha256(`atlas-cofre:${segredo}`);
+  return {
+    cifrar(txt) { const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", chave, iv), x = Buffer.concat([c.update(String(txt), "utf8"), c.final()]); return [iv, c.getAuthTag(), x].map(b64url).join("."); },
+    abrir(s) { const [iv, tag, x] = String(s).split(".").map((p) => Buffer.from(p, "base64url")); const d = createDecipheriv("aes-256-gcm", chave, iv); d.setAuthTag(tag); return Buffer.concat([d.update(x), d.final()]).toString("utf8"); },
+  };
+}
 
-  function conta(req) {
-    const sid = cookie(req, COOKIE_SESSAO); if (!sid) return null;
-    const s = ler()[chave(sid)];
-    return s && s.ate > agora() ? s.perfil : null;
+/**
+ * arquivo: onde guardar as sessões (caminho ou função que devolve o caminho). api: base do servidor Visant (VISANT_API).
+ * nuvem/urlPublica/segredo: modo nuvem (padrão: do ambiente). fetch e agora: injetáveis nos testes.
+ */
+export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://api.visantlabs.com", fetch = globalThis.fetch, agora = Date.now,
+  nuvem = process.env.ATLAS_MODO === "nuvem", urlPublica = process.env.ATLAS_URL_PUBLICA, segredo = process.env.ATLAS_SEGREDO } = {}) {
+  const pendentes = new Map(); // state → { verifier, volta, ate }
+  const arq = () => (typeof arquivo === "function" ? arquivo() : arquivo);
+  const ler = () => { try { return existsSync(arq()) ? JSON.parse(readFileSync(arq(), "utf8")) : {}; } catch { return {}; } };
+  const gravar = (s) => { const f = arq(); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f + ".tmp", JSON.stringify(s, null, 2)); renameSync(f + ".tmp", f); };
+  const chave = (sid) => createHash("sha256").update(sid).digest("base64url"); // no arquivo vai o hash do id, não o id do cookie
+  if (nuvem && (!urlPublica || !segredo)) throw new Error("Entrar com Visant na nuvem precisa de ATLAS_URL_PUBLICA e ATLAS_SEGREDO");
+  const base = nuvem ? urlPublica.replace(/\/$/, "") : null;
+  const seguro = nuvem && base.startsWith("https:") ? "; Secure" : "";
+  const cf = nuvem ? cofre(segredo) : null;
+
+  const sessao = (req) => { const sid = cookie(req, COOKIE_SESSAO); if (!sid) return null; const s = ler()[chave(sid)]; return s && s.ate > agora() ? { k: chave(sid), s } : null; };
+  const conta = (req) => sessao(req)?.s.perfil || null;
+
+  /** Grava os tokens de uma resposta do /oauth/token na sessão, cifrados. */
+  const comTokens = (s, tk) => ({ ...s, at: cf.cifrar(tk.access_token), atAte: agora() + (Number(tk.expires_in) || 3600) * 1000, ...(tk.refresh_token && { rt: cf.cifrar(tk.refresh_token) }) });
+
+  // Um refresh por sessão de cada vez: o refresh token gira, dois pedidos juntos queimariam o mesmo.
+  const renovando = new Map();
+  /** Access token válido da conta desta requisição (renova pelo refresh token quando vence). Só na nuvem. */
+  async function token(req) {
+    const x = sessao(req);
+    if (!cf || !x?.s.at) throw Object.assign(new Error("Entre de novo com a sua conta da Visant."), { status: 401, codigo: "semSessao" });
+    if (x.s.atAte - 60000 > agora()) return cf.abrir(x.s.at);
+    if (!renovando.has(x.k)) renovando.set(x.k, (async () => {
+      const r = await fetch(`${api}/oauth/token`, {
+        method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: cf.abrir(x.s.rt), client_id: CLIENT_ID }),
+      });
+      if (!r.ok) throw Object.assign(new Error("A sessão Visant venceu. Entre de novo."), { status: 401, codigo: "semSessao" });
+      const tk = await r.json(), todas = ler();
+      if (!todas[x.k]) throw Object.assign(new Error("Sessão encerrada."), { status: 401, codigo: "semSessao" });
+      todas[x.k] = comTokens(todas[x.k], tk); gravar(todas);
+      return tk.access_token;
+    })().finally(() => renovando.delete(x.k)));
+    return renovando.get(x.k);
   }
 
   /** Responde as rotas de login. Devolve true se respondeu. */
   async function rota(req, res, url, { local }) {
-    const p = url.pathname;
-    if (p === "/api/auth/visant/eu" && req.method === "GET") return json(res, 200, { disponivel: local, conta: conta(req) }), true;
+    const p = url.pathname, pode = local || nuvem;
+    if (p === "/api/auth/visant/eu" && req.method === "GET") return json(res, 200, { disponivel: pode, conta: conta(req) }), true;
 
     if (p === "/api/auth/visant/sair" && req.method === "POST") {
       const sid = cookie(req, COOKIE_SESSAO);
       if (sid) { const s = ler(); if (s[chave(sid)]) { delete s[chave(sid)]; gravar(s); } }
-      res.writeHead(204, { "set-cookie": `${COOKIE_SESSAO}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`, "cache-control": "no-store" }); res.end();
+      res.writeHead(204, { "set-cookie": `${COOKIE_SESSAO}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${seguro}`, "cache-control": "no-store" }); res.end();
       return true;
     }
 
     if (p === "/api/auth/visant/entrar" && req.method === "GET") {
-      if (!local) return json(res, 403, { erro: "Entrar com Visant por enquanto só funciona na própria máquina." }), true;
-      const host = String(req.headers.host || "");
-      const porta = host.match(/:(\d+)$/)?.[1];
-      // o endereço cadastrado é "localhost": vindo de 127.0.0.1, passa pro localhost antes (o cookie do state é por host)
-      if (!/^localhost(:\d+)?$/.test(host)) return ir(res, `http://localhost${porta ? ":" + porta : ""}${p}`), true;
-      const state = b64url(randomBytes(24)), verifier = b64url(randomBytes(48)), volta = `http://${host}${VOLTA}`;
+      if (!pode) return json(res, 403, { erro: "Entrar com Visant por enquanto só funciona na própria máquina." }), true;
+      let volta;
+      if (nuvem) volta = `${base}${VOLTA}`;
+      else {
+        const host = String(req.headers.host || "");
+        const porta = host.match(/:(\d+)$/)?.[1];
+        // o endereço cadastrado é "localhost": vindo de 127.0.0.1, passa pro localhost antes (o cookie do state é por host)
+        if (!/^localhost(:\d+)?$/.test(host)) return ir(res, `http://localhost${porta ? ":" + porta : ""}${p}`), true;
+        volta = `http://${host}${VOLTA}`;
+      }
+      const state = b64url(randomBytes(24)), verifier = b64url(randomBytes(48));
       for (const [k, v] of pendentes) if (v.ate < agora()) pendentes.delete(k);
       pendentes.set(state, { verifier, volta, ate: agora() + VIDA_ESTADO });
-      const q = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: volta, response_type: "code", scope: "identity", state, code_challenge: desafio(verifier), code_challenge_method: "S256" });
-      return ir(res, `${api}/oauth/authorize?${q}`, [`${COOKIE_ESTADO}=${state}; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=${VIDA_ESTADO / 1000}`]), true;
+      const q = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: volta, response_type: "code", scope: nuvem ? "identity generate" : "identity", state, code_challenge: desafio(verifier), code_challenge_method: "S256" });
+      return ir(res, `${api}/oauth/authorize?${q}`, [`${COOKIE_ESTADO}=${state}; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=${VIDA_ESTADO / 1000}${seguro}`]), true;
     }
 
     if (p === VOLTA && req.method === "GET") {
-      const limpa = `${COOKIE_ESTADO}=; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=0`;
+      const limpa = `${COOKIE_ESTADO}=; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=0${seguro}`;
       const state = url.searchParams.get("state"), pend = state && pendentes.get(state);
       if (state) pendentes.delete(state); // state vale uma vez só
       if (url.searchParams.get("error")) return ir(res, `/?visant=${url.searchParams.get("error") === "access_denied" ? "recusado" : "erro"}`, [limpa]), true;
       if (!pend || pend.ate < agora() || cookie(req, COOKIE_ESTADO) !== state || !url.searchParams.get("code")) return ir(res, "/?visant=erro", [limpa]), true;
       try {
-        const tk = await fetch(`${api}/oauth/token`, {
+        const r = await fetch(`${api}/oauth/token`, {
           method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
           body: new URLSearchParams({ grant_type: "authorization_code", code: url.searchParams.get("code"), code_verifier: pend.verifier, client_id: CLIENT_ID, redirect_uri: pend.volta }),
         });
-        if (!tk.ok) throw new Error(`token ${tk.status}`);
-        const { access_token } = await tk.json();
-        if (!access_token) throw new Error("token sem access_token");
-        const ui = await fetch(`${api}/oauth/userinfo`, { headers: { authorization: `Bearer ${access_token}`, accept: "application/json" } });
+        if (!r.ok) throw new Error(`token ${r.status}`);
+        const tk = await r.json();
+        if (!tk.access_token) throw new Error("token sem access_token");
+        const ui = await fetch(`${api}/oauth/userinfo`, { headers: { authorization: `Bearer ${tk.access_token}`, accept: "application/json" } });
         if (!ui.ok) throw new Error(`userinfo ${ui.status}`);
         const u = await ui.json();
         if (!u?.sub) throw new Error("userinfo sem sub");
-        // a chave é o sub (nunca o e-mail); o token sai de escopo aqui e não é gravado
+        // a chave é o sub (nunca o e-mail). Local: o token sai de escopo aqui e não é gravado. Nuvem: vai cifrado.
         const perfil = { sub: String(u.sub), nome: u.name || u.preferred_username || u.email || "", usuario: u.preferred_username || null, email: u.email || null, foto: u.picture || null };
         const sid = b64url(randomBytes(32)), s = ler();
         for (const [k, v] of Object.entries(s)) if (!(v.ate > agora())) delete s[k];
-        s[chave(sid)] = { perfil, ate: agora() + VIDA_SESSAO }; gravar(s);
-        return ir(res, "/", [limpa, `${COOKIE_SESSAO}=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${VIDA_SESSAO / 1000}`]), true;
+        const nova = { perfil, ate: agora() + VIDA_SESSAO };
+        s[chave(sid)] = nuvem ? comTokens(nova, tk) : nova; gravar(s);
+        return ir(res, "/", [limpa, `${COOKIE_SESSAO}=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${VIDA_SESSAO / 1000}${seguro}`]), true;
       } catch (e) {
         console.error("Entrar com Visant falhou:", e.message); // só o status, nunca o token nem o code
         return ir(res, "/?visant=erro", [limpa]), true;
@@ -94,5 +137,5 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
     }
     return false;
   }
-  return { rota, conta };
+  return { rota, conta, token };
 }

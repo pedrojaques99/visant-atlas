@@ -6,9 +6,9 @@ import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
 import { chamar } from "./board-mcp.mjs";
 import { conector } from "./mcp.mjs";
-import { DADOS } from "./lugar.mjs";
+import { ws } from "./lugar.mjs";
 
-const ARQ = join(DADOS, "_board.json");
+const arqBoard = () => join(ws().dados, "_board.json");
 const FECHADO = /^(done|feito|concluíd|cancel|arquiv)/i;
 const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/@.*/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
@@ -83,7 +83,7 @@ async function todas(nome, args, chave) {
 }
 
 export async function sincronizar() {
-  const atual = JSON.parse(readFileSync(ARQ, "utf8"));
+  const ARQ = arqBoard(), atual = JSON.parse(readFileSync(ARQ, "utf8"));
   const porCliente = {};
   for (const c of atual.clientes) {
     porCliente[c.id] = [];

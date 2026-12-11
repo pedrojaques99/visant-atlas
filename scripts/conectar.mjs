@@ -2,7 +2,8 @@
 // pick a recipe → name the env var that holds the key (the key itself stays in .env) → test → preview 5 tasks → save.
 import { createInterface } from "node:readline/promises";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { CONFIG_ARQ } from "./lugar.mjs";
+import { ws } from "./lugar.mjs";
+const CONFIG_ARQ = ws().configArq;
 import { receitas, resolver } from "./receitas.mjs";
 import { ferramentas, fechar } from "./mcp.mjs";
 import { puxar } from "./sync.mjs";

@@ -2,14 +2,19 @@
 //   gemini    → tokenEnv GEMINI_API_KEY
 //   anthropic → SDK oficial; tokenEnv ANTHROPIC_API_KEY (ou ant auth login)
 //   openai    → qualquer endpoint compatível (OpenAI, OpenRouter, Ollama): baseUrl + tokenEnv
+//   visant    → a API da Visant com o token da conta (Entrar com Visant, escopo generate): gasta créditos da conta.
+//               Na nuvem (ATLAS_MODO=nuvem) é o único: o config da conta e as chaves do servidor não entram.
 // O schema é JSON Schema comum; cada provedor recebe no formato que aceita.
-import { config } from "./lugar.mjs";
+import { config, ws, NUVEM } from "./lugar.mjs";
 
 const PADRAO = { gemini: "gemini-2.5-flash", anthropic: "claude-opus-5-5", openai: "gpt-4.1-mini" };
 
+const iaDaVez = () => (NUVEM ? { provedor: "visant" } : config().ia);
+
 export function iaPronta() {
-  const { provedor, tokenEnv } = config().ia;
+  const { provedor, tokenEnv } = iaDaVez();
   if (!provedor) return false;
+  if (provedor === "visant") return typeof ws().tokenVisant === "function";
   if (provedor === "anthropic") return true; // o SDK resolve a credencial (chave ou ant auth login)
   return !tokenEnv || !!process.env[tokenEnv];
 }
@@ -20,7 +25,8 @@ const paraGemini = (s) => !s || typeof s !== "object" ? s : Array.isArray(s) ? s
 
 /** Pede uma resposta JSON que obedece ao schema. */
 export async function gerarJson(prompt, schema) {
-  const ia = config().ia, chave = ia.tokenEnv ? process.env[ia.tokenEnv] : undefined, modelo = ia.modelo || PADRAO[ia.provedor];
+  const ia = iaDaVez(), chave = ia.tokenEnv ? process.env[ia.tokenEnv] : undefined, modelo = ia.modelo || PADRAO[ia.provedor];
+  if (ia.provedor === "visant") return gerarVisant(prompt, schema, ia.modelo);
   if (!iaPronta()) throw new Error(ia.provedor ? `Falta ${ia.tokenEnv} no .env` : "Nenhum provedor de IA em atlas.config.json (ia.provedor)");
 
   if (ia.provedor === "gemini") {
@@ -53,4 +59,27 @@ export async function gerarJson(prompt, schema) {
     return JSON.parse((await r.json()).choices?.[0]?.message?.content || "{}");
   }
   throw new Error(`Provedor de IA desconhecido: ${ia.provedor}`);
+}
+
+/**
+ * Provedor visant: POST ${VISANT_API}/api/ai/json { prompt, schema, model?, temperature } com o token da conta.
+ * 200 → { json, usage: { inputTokens, outputTokens, credits, model } }. 402 → { error: "insufficient_credits", required, available, plansUrl }.
+ * O modelo padrão fica com a plataforma; `model` só vai se o config pedir.
+ */
+async function gerarVisant(prompt, schema, model) {
+  const tokenVisant = ws().tokenVisant;
+  if (typeof tokenVisant !== "function") throw Object.assign(new Error("A IA da Visant precisa da sua conta da Visant: entre com ela."), { status: 401, codigo: "semSessao" });
+  const api = (process.env.VISANT_API || "https://api.visantlabs.com").replace(/\/$/, "");
+  const r = await fetch(`${api}/api/ai/json`, {
+    method: "POST", headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${await tokenVisant()}` },
+    body: JSON.stringify({ prompt, schema, temperature: 0.2, ...(model && { model }) }),
+  });
+  if (r.status === 402) {
+    const d = await r.json().catch(() => ({}));
+    throw Object.assign(new Error("Sem créditos na conta da Visant pra usar a IA. O mapa segue funcionando."), { status: 402, codigo: "semCreditos", planos: d.plansUrl || null });
+  }
+  if (r.status === 401 || r.status === 403) throw Object.assign(new Error("A conta da Visant não autorizou a IA. Entre de novo."), { status: 401, codigo: "semSessao" });
+  if (!r.ok) throw Object.assign(new Error(`IA da Visant ${r.status}`), { status: 502 });
+  const d = await r.json();
+  return d.json ?? {};
 }

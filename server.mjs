@@ -1,26 +1,38 @@
 // Visant Atlas: servidor. Node puro, sem dependências.
 // npm run dev → http://localhost:5208 (dados em ATLAS_DIR, padrão ./workspace)
 import { createServer } from "node:http";
-import { readFileSync, writeFileSync, existsSync, readdirSync, renameSync, statSync } from "node:fs";
-import { extname, join, resolve, normalize, dirname } from "node:path";
+import { readFileSync, writeFileSync, existsSync, readdirSync, renameSync, statSync, mkdirSync } from "node:fs";
+import { extname, join, normalize, dirname, sep, relative, basename } from "node:path";
 import { spawn } from "node:child_process";
 import { gzipSync, brotliCompressSync, constants as ZC } from "node:zlib";
 import { createHash } from "node:crypto";
-import { RAIZ, ATLAS, DADOS, MIDIA, CONFIG_ARQ, config } from "./scripts/lugar.mjs";
+import { zipSync } from "fflate";
+import { RAIZ, NUVEM, ws, noWorkspace, semear, config } from "./scripts/lugar.mjs";
 import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
 import { gerarJson, iaPronta } from "./scripts/ia.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
-import { identificar, trocarToken, veMarca, lerAcessos, opcoesPrevia } from "./scripts/identidade.mjs";
+import { identificar, trocarToken, veMarca, lerAcessos, opcoesPrevia, cookie } from "./scripts/identidade.mjs";
 import { podarMapa } from "./scripts/acessos.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
 const PORTA = Number(process.env.PORT) || 5208;
-// Entrar com Visant (opcional, só mostra quem é): sessões no workspace, nunca no git
-const entrar = criarEntrar({ arquivo: join(ATLAS, "sessoes-visant.json") });
+// Nuvem (ATLAS_MODO=nuvem): um workspace por conta da Visant em NUVEM_DIR/<hash do sub>, com limites por conta.
+const NUVEM_DIR = NUVEM ? normalize(process.env.NUVEM_DIR || join(RAIZ, "nuvem")) : null;
+const MB = (v, padrao) => (Number(v) || padrao) * 1e6;
+const COTA = MB(process.env.ATLAS_COTA_MB, 50);               // tamanho de um workspace
+const MAX_CORPO = NUVEM ? MB(process.env.ATLAS_MAX_UPLOAD_MB, 2) : Infinity; // corpo de um pedido
+const TAXA = Number(process.env.ATLAS_TAXA_MIN) || 300;          // pedidos de API por conta por minuto
+if (NUVEM) {
+  for (const v of ["ATLAS_URL_PUBLICA", "ATLAS_SEGREDO"]) if (!process.env[v]) throw new Error(`ATLAS_MODO=nuvem precisa de ${v}`);
+  mkdirSync(NUVEM_DIR, { recursive: true });
+}
+// Entrar com Visant: no local é opcional (só mostra quem é) e as sessões ficam no workspace; na nuvem é a porta
+// de entrada e as sessões ficam em NUVEM_DIR (a sessão é que diz qual workspace abrir). Nunca no git.
+const entrar = criarEntrar({ arquivo: () => (NUVEM ? join(NUVEM_DIR, "_sessoes.json") : ws().sessoes) });
 
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json" };
-const arqMapa = (slug) => join(DADOS, `${slug.replace(/[^a-z0-9-]/g, "")}.json`);
+const arqMapa = (slug) => join(ws().dados, `${slug.replace(/[^a-z0-9-]/g, "")}.json`);
 const lerMapa = (slug) => JSON.parse(readFileSync(arqMapa(slug), "utf8"));
 function gravarMapa(slug, mapa) { // grava atômico: nunca deixa JSON pela metade
   mapa.atualizado = new Date().toISOString();
@@ -31,7 +43,7 @@ function gravarMapa(slug, mapa) { // grava atômico: nunca deixa JSON pela metad
 const hoje = () => new Date().toISOString().slice(0, 10);
 const novoId = (pref, mapa) => { let i = 1; while (mapa.nos.some((n) => n.id === `${pref}-${i}`)) i++; return `${pref}-${i}`; };
 
-const lerIcones = () => { try { return JSON.parse(readFileSync(join(DADOS, "_icones.json"), "utf8")); } catch { return {}; } };
+const lerIcones = () => { try { return JSON.parse(readFileSync(join(ws().dados, "_icones.json"), "utf8")); } catch { return {}; } };
 let _nomesIcones;
 const nomesIcones = () => (_nomesIcones ||= new Set(JSON.parse(readFileSync(join(RAIZ, "ui", "icones.json"), "utf8")).icones.map(([n]) => n)));
 const SEM_ACESSO = `<!DOCTYPE html><meta charset="utf-8"><title>Visant Atlas</title><body style="background:#0c0c0c;color:#ededed;font:15px/1.5 system-ui;display:grid;place-items:center;height:100vh;margin:0"><p>Open Atlas with your personal link. Ask the studio admin for one.<br><span style="opacity:.6">Abra o Atlas pelo seu link pessoal. Peça um ao admin do estúdio.</span></p>`;
@@ -52,16 +64,26 @@ function entregar(req, res, p, cache = "no-cache") {
   if (p.br && /\bbr\b/.test(ae)) { corpo = p.br; h["content-encoding"] = "br"; } else if (p.gz && /\bgzip\b/.test(ae)) { corpo = p.gz; h["content-encoding"] = "gzip"; }
   h["content-length"] = corpo.length; res.writeHead(200, h); res.end(corpo);
 }
-const memo = new Map();
+// um cache por workspace (na nuvem, conta nenhuma lê a resposta pronta de outra); o código da UI tem o seu
+const memos = new Map(), memoUi = new Map();
+function memo() {
+  const k = ws().raiz; let m = memos.get(k);
+  if (!m) { if (memos.size >= 500) memos.delete(memos.keys().next().value); memos.set(k, (m = new Map())); }
+  return m;
+}
 const assinatura = (arqs) => arqs.map((f) => { try { const s = statSync(f); return `${s.mtimeMs}:${s.size}`; } catch { return "-"; } }).join("|");
-const todosDados = () => readdirSync(DADOS).filter((f) => f.endsWith(".json")).sort().map((f) => join(DADOS, f));
-function cacheado(chave, arqs, gerar, tipo = "application/json; charset=utf-8") {
-  const sig = `${arqs.join(",")}#${assinatura(arqs)}#${hoje()}`, m = memo.get(chave);
+const todosDados = () => readdirSync(ws().dados).filter((f) => f.endsWith(".json")).sort().map((f) => join(ws().dados, f));
+function cacheado(chave, arqs, gerar, tipo = "application/json; charset=utf-8", mm = memo()) {
+  const sig = `${arqs.join(",")}#${assinatura(arqs)}#${hoje()}`, m = mm.get(chave);
   if (m?.sig === sig) return m.p;
   const v = gerar(), p = pacote(Buffer.isBuffer(v) ? v : Buffer.from(typeof v === "string" ? v : JSON.stringify(v)), tipo);
-  memo.set(chave, { sig, p }); return p;
+  mm.set(chave, { sig, p }); return p;
 }
-const corpo = (req) => new Promise((ok, erro) => { let s = ""; req.on("data", (c) => (s += c)); req.on("end", () => { try { ok(s ? JSON.parse(s) : {}); } catch (e) { erro(e); } }); });
+const corpo = (req) => new Promise((ok, erro) => {
+  let s = "", grande = false;
+  req.on("data", (c) => { if (grande) return; s += c; if (s.length > MAX_CORPO) { grande = true; s = ""; } });
+  req.on("end", () => { if (grande) return erro(Object.assign(new Error(`Envio grande demais (máximo ${MAX_CORPO / 1e6} MB).`), { status: 413 })); try { ok(s ? JSON.parse(s) : {}); } catch (e) { erro(e); } });
+});
 
 /** Adiciona um nó de decisão e as arestas pros alvos que existem no mapa. */
 function inserirDecisao(mapa, d, autor) {
@@ -160,7 +182,7 @@ ${recusadas}`;
 
 /** Ficha do board (cadastro, comercial, contratos, links) do cliente ligado a este mapa. */
 const fichaDe = (slug) => { try { return lerBoard().clientes.find((c) => c.mapa === slug || c.id === slug)?.ficha; } catch { return undefined; } };
-const marcas = () => readdirSync(DADOS).filter((f) => f.endsWith(".json") && !f.startsWith("_")).map((f) => f.slice(0, -5));
+const marcas = () => readdirSync(ws().dados).filter((f) => f.endsWith(".json") && !f.startsWith("_")).map((f) => f.slice(0, -5));
 
 /** Mapa da agência: todas as marcas + demandas do board + lições. Ids ganham o prefixo da marca ("orla:d-sem-cliche"). */
 const RAIZ_AGENCIA = () => { const { org } = config(); return { id: "agencia", tipo: "marca", raiz: true, agencia: true, titulo: org.nome, texto: org.resumo, ...(org.logo && { logo: org.logo }) }; };
@@ -178,7 +200,7 @@ function agencia() {
     for (const a of mp.arestas) arestas.push({ de: ref(a.de), para: ref(a.para), tipo: a.tipo });
     arestas.push({ de: `${s}:raiz`, para: "agencia", tipo: "marca da casa" });
   }
-  const board = JSON.parse(readFileSync(join(DADOS, "_board.json"), "utf8"));
+  const board = JSON.parse(readFileSync(join(ws().dados, "_board.json"), "utf8"));
   const raizDe = (c) => (board.clientes.find((x) => x.id === c)?.mapa ? `${board.clientes.find((x) => x.id === c).mapa}:raiz` : `${c}:raiz`);
   for (const c of board.clientes.filter((c) => !c.mapa)) {
     nos.push({ id: `${c.id}:raiz`, tipo: "marca", raizMarca: true, semMapa: true, marca: c.id, marcaNome: c.nome, titulo: c.nome, texto: "Cliente com demanda aberta, ainda sem mapa de decisões.", cor: c.cor, logo: c.logo, ficha: c.ficha });
@@ -192,7 +214,7 @@ function agencia() {
     if (t.liga && t.cliente) arestas.push({ de: t.id, para: raizDe(t.cliente), tipo: "de" });
     arestas.push({ de: `p:${t.resp}`, para: t.id, tipo: "faz" });
   }
-  const lic = JSON.parse(readFileSync(join(DADOS, "_licoes.json"), "utf8"));
+  const lic = JSON.parse(readFileSync(join(ws().dados, "_licoes.json"), "utf8"));
   for (const l of lic.licoes) {
     if (l.status === "descartada") continue;
     nos.push({ id: `l:${l.id}`, tipo: "licao", licaoId: l.id, titulo: l.titulo, texto: l.texto, status: l.status, marcas: [...new Set(l.liga.map((r) => r.split(":")[0]))] });
@@ -203,12 +225,12 @@ function agencia() {
   return { slug: "agencia", marca: config().org.nome, agencia: true, sincronizado: board.sincronizado, nos, arestas: arestas.filter((a) => ids.has(a.de) && ids.has(a.para)), pendentes: [] };
 }
 
-const lerBoard = () => JSON.parse(readFileSync(join(DADOS, "_board.json"), "utf8"));
+const lerBoard = () => JSON.parse(readFileSync(join(ws().dados, "_board.json"), "utf8"));
 const tarefasDe = (slug, id) => lerBoard().tarefas.filter((t) => t.liga === `${slug}:${id}`);
 
 /** Demandas do board entram no mapa da marca como nós (board: true), ligadas à decisão que executam. Só na leitura: nunca são gravadas no JSON da marca. */
 function comDemandas(slug, mp) {
-  const board = JSON.parse(readFileSync(join(DADOS, "_board.json"), "utf8"));
+  const board = JSON.parse(readFileSync(join(ws().dados, "_board.json"), "utf8"));
   const clientes = new Set(board.clientes.filter((c) => c.mapa === slug || c.id === slug).map((c) => c.id));
   // "mesmo" uma pessoa do time: o nó do mapa veste o nome e a foto dela
   for (const n of mp.nos) { const pes = n.mesmo?.startsWith("p:") && board.pessoas.find((p) => `p:${p.id}` === n.mesmo); if (pes) Object.assign(n, { titulo: pes.nome, foto: pes.foto, time: true, papel: pes.papel }); }
@@ -227,27 +249,88 @@ function comDemandas(slug, mp) {
 
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
-  const p = url.pathname;
   try {
+    if (url.pathname === "/api/saude" && req.method === "GET") return json(res, 200, { ok: true, modo: NUVEM ? "nuvem" : "local" });
+    if (trocarToken(req, res, url)) return; // link pessoal (?t=) vira cookie antes de tudo, até antes de entrar
+    return await (NUVEM ? nuvem(req, res, url) : atender(req, res, url));
+  } catch (e) {
+    if (!e.status) console.error(e);
+    if (!res.headersSent) json(res, e.status || 500, { erro: String(e.message || e), ...(e.codigo && { codigo: e.codigo }), ...(e.planos && { planos: e.planos }) }); else res.end();
+  }
+}).on("error", (e) => {
+  if (e.code !== "EADDRINUSE") throw e;
+  console.error(`Port ${PORTA} is already in use (maybe Atlas is already running). Another port: PORT=5209 npm run dev`);
+  process.exit(1);
+}).listen(PORTA, () => console.log(`Visant Atlas at http://localhost:${PORTA} · ${NUVEM ? `nuvem, workspaces em ${NUVEM_DIR}` : `workspace ${ws().raiz}`}`));
+
+// ---------- nuvem: sessão → workspace ----------
+/** Pasta do workspace de uma conta: hash do sub (o sub nunca vira nome de pasta). */
+const idWorkspace = (sub) => createHash("sha256").update(String(sub)).digest("hex").slice(0, 32);
+const FORA = () => readFileSync(join(RAIZ, "ui", "index.html"), "utf8").replace("<html lang=\"pt-BR\">", "<html lang=\"pt-BR\" data-fora>");
+const taxas = new Map(); // sub → { ate, n }: janela fixa de um minuto
+function dentroDaTaxa(sub) {
+  const agora = Date.now(), t = taxas.get(sub);
+  if (!t || t.ate < agora) { if (taxas.size > 10000) taxas.clear(); taxas.set(sub, { ate: agora + 60000, n: 1 }); return true; }
+  return ++t.n <= TAXA;
+}
+function tamanho(dir) {
+  let t = 0;
+  for (const e of readdirSync(dir, { withFileTypes: true })) t += e.isDirectory() ? tamanho(join(dir, e.name)) : statSync(join(dir, e.name)).size;
+  return t;
+}
+/** Zip do workspace, sem sessões nem arquivos temporários. */
+function zipWorkspace(raiz) {
+  const arqs = {};
+  const anda = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const f = join(d, e.name); if (e.isDirectory()) anda(f); else if (!/^sessoes|\.tmp$/.test(e.name)) arqs[relative(raiz, f).split(sep).join("/")] = readFileSync(f); } };
+  anda(raiz); return zipSync(arqs, { level: 6 });
+}
+
+/**
+ * Modo nuvem: tudo, menos a página, a UI, a saúde e /api/auth/*, exige a sessão do Entrar com Visant.
+ * A conta abre o workspace dela (criado do exemplo na primeira vez) e é dona dele. Com um convite aceito
+ * (cookie atlas_w + o link pessoal atlas_t valendo lá), abre o workspace de quem convidou, com o cargo do convite.
+ */
+async function nuvem(req, res, url) {
+  const p = url.pathname;
+  if (p.startsWith("/api/auth/") && (await entrar.rota(req, res, url, { local: false }))) return;
+  const conta = entrar.conta(req);
+  if (!conta) {
+    if (p.startsWith("/ui/") && p !== "/ui/index.html") return estatico(req, res, p);
+    if (p !== "/" && p !== "/ui/" && p !== "/ui/index.html") return json(res, 401, { erro: "Entre com a sua conta da Visant.", codigo: "semSessao" });
+    return entregar(req, res, cacheado("fora", [join(RAIZ, "ui", "index.html")], FORA, TIPOS[".html"], memoUi));
+  }
+  if (p.startsWith("/api/") && !dentroDaTaxa(conta.sub)) return json(res, 429, { erro: "Muitos pedidos. Espere um minuto.", codigo: "taxa" });
+  const meu = idWorkspace(conta.sub), outro = cookie(req, "atlas_w");
+  let raiz = join(NUVEM_DIR, meu), dono = true;
+  if (outro && outro !== meu && /^[a-f0-9]{32}$/.test(outro) && existsSync(join(NUVEM_DIR, outro, "atlas.config.json"))
+    && noWorkspace(join(NUVEM_DIR, outro), () => !!identificar(req, { dono: false }).q)) { raiz = join(NUVEM_DIR, outro); dono = false; }
+  if (dono && !existsSync(join(raiz, "atlas.config.json"))) semear(raiz);
+  return noWorkspace(raiz, () => atender(req, res, url, { dono }), { tokenVisant: () => entrar.token(req) });
+}
+
+/** Responde dentro do workspace atual (ws()). `dono`: só na nuvem, diz se a conta é dona deste workspace. */
+async function atender(req, res, url, { dono } = {}) {
+  const p = url.pathname;
+  {
     // ---------- quem pede (scripts/identidade.mjs) ----------
-    if (trocarToken(req, res, url)) return;
-    const { q, local, previa } = identificar(req);
+    const { q, local, previa } = identificar(req, { dono });
     if (!q) {
       if (p.startsWith("/api/") || p.startsWith("/midia/")) return json(res, 401, { erro: "Use o seu link pessoal do Atlas." });
       if (!p.startsWith("/ui/") || p === "/ui/index.html") { res.writeHead(401, { "content-type": "text/html; charset=utf-8" }); return res.end(SEM_ACESSO); }
     }
-    if (p.startsWith("/api/auth/") && (await entrar.rota(req, res, url, { local }))) return;
+    if (!NUVEM && p.startsWith("/api/auth/") && (await entrar.rota(req, res, url, { local }))) return;
     const board = () => { try { return lerBoard(); } catch { return { tarefas: [] }; } };
     const proibido = (perm) => (perm && !q.permite.has(perm) ? json(res, 403, { erro: `Seu acesso não permite isto (${perm}).` }) : null);
     // dono na máquina: resposta inteira do cache; qualquer outro: a mesma resposta podada pro que pode ver
     const servirMapa = (pk) => (local ? entregar(req, res, pk) : json(res, 200, podarMapa(JSON.parse(pk.buf), q)));
     if (req.method !== "GET" && req.method !== "HEAD") {
-      memo.clear(); // qualquer escrita: o próximo GET recompõe
+      memo().clear(); // qualquer escrita: o próximo GET recompõe
+      if (NUVEM && tamanho(ws().raiz) > COTA) return json(res, 507, { erro: `O workspace passou do limite de ${COTA / 1e6} MB. Apague mídia ou baixe o zip.`, codigo: "cota" });
       const slugEscrita = p.match(/^\/api\/mapa\/([a-z0-9-]+)\//)?.[1];
       if (slugEscrita && !veMarca(q, slugEscrita, board())) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
       const perm = p === "/api/board/sincronizar" ? "sincronizar" : p.startsWith("/api/board/tarefa/") ? "moverTarefa" : p.startsWith("/api/licao/") ? "aprovarLicao" : p === "/api/icones" ? "editarIcones" : /\/abrir\//.test(p) ? null : slugEscrita ? "capturar" : null;
       if (proibido(perm)) return;
-      if (/\/abrir\//.test(p) && !local) return json(res, 403, { erro: "Abrir arquivo só funciona na própria máquina." });
+      if (/\/abrir\//.test(p) && (!local || NUVEM)) return json(res, 403, { erro: "Abrir arquivo só funciona na própria máquina." });
     }
     // API
     let m;
@@ -276,13 +359,13 @@ createServer(async (req, res) => {
       }
       catch (e) { return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
       const antes = t.estado; t.estado = ESTADO[para];
-      const tmp = join(DADOS, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(DADOS, "_board.json"));
+      const tmp = join(ws().dados, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(ws().dados, "_board.json"));
       return json(res, 200, { id: t.id, estado: t.estado, antes });
     }
     if (p === "/api/eu" && req.method === "GET") {
       const pessoas = board().pessoas || [], nomeDe = (id) => pessoas.find((x) => x.id === id)?.nome || id;
       const quemDe = (x) => ({ pessoa: x.pessoa, nome: x.pessoa ? nomeDe(x.pessoa) : null, cargo: x.cargo, cargoNome: x.nome, permite: [...x.permite] });
-      return json(res, 200, { ...quemDe(q), local, previa: previa ? { como: previa.como, de: quemDe(previa.de) } : null,
+      return json(res, 200, { ...quemDe(q), local: local && !NUVEM, ...(NUVEM && { nuvem: true, workspace: basename(ws().raiz) }), previa: previa ? { como: previa.como, de: quemDe(previa.de) } : null,
         opcoesPrevia: (previa?.de || q).permite.has("previa") ? opcoesPrevia(lerAcessos(), nomeDe) : [] });
     }
     // ícone de cada categoria (tipo → nome no Phosphor), em dados/_icones.json
@@ -292,22 +375,22 @@ createServer(async (req, res) => {
       if (!/^[a-z]+$/.test(tipo || "")) return json(res, 400, { erro: "tipo inválido" });
       if (icone && !nomesIcones().has(icone)) return json(res, 400, { erro: "ícone não existe no catálogo" });
       if (icone) ic[tipo] = icone; else delete ic[tipo];
-      const arq = join(DADOS, "_icones.json"); writeFileSync(arq + ".tmp", JSON.stringify(ic, null, 2)); renameSync(arq + ".tmp", arq);
+      const arq = join(ws().dados, "_icones.json"); writeFileSync(arq + ".tmp", JSON.stringify(ic, null, 2)); renameSync(arq + ".tmp", arq);
       return json(res, 200, ic);
     }
     if (p === "/api/mapas") { const b = board(); return json(res, 200, ["agencia", ...marcas().filter((s) => veMarca(q, s, b))]); }
     // índice do seletor: nome, logo e raiz de cada mapa, sem baixar os mapas inteiros
     if (p === "/api/indice" && req.method === "GET") {
-      const pk = cacheado("indice", [...todosDados(), CONFIG_ARQ], () => ["agencia", ...marcas()].map((s) => {
+      const pk = cacheado("indice", [...todosDados(), ws().configArq], () => ["agencia", ...marcas()].map((s) => {
         if (s === "agencia") return { slug: s, marca: config().org.nome, raiz: RAIZ_AGENCIA() };
         const mp = lerMapa(s); return { slug: s, marca: mp.marca, logo: mp.logo, raiz: mp.nos.find((n) => n.raiz) || {} };
       }));
       if (local) return entregar(req, res, pk);
       const b = board(); return json(res, 200, JSON.parse(pk.buf).filter((i) => i.slug === "agencia" || veMarca(q, i.slug, b)));
     }
-    if (p === "/api/mapa/agencia" && req.method === "GET") return servirMapa(cacheado("agencia", [...todosDados(), CONFIG_ARQ], agencia));
+    if (p === "/api/mapa/agencia" && req.method === "GET") return servirMapa(cacheado("agencia", [...todosDados(), ws().configArq], agencia));
     if ((m = p.match(/^\/api\/licao\/([\w-]+)$/)) && req.method === "PATCH") {
-      const arq = join(DADOS, "_licoes.json"); const d = JSON.parse(readFileSync(arq, "utf8"));
+      const arq = join(ws().dados, "_licoes.json"); const d = JSON.parse(readFileSync(arq, "utf8"));
       const l = d.licoes.find((x) => x.id === m[1]); if (!l) return json(res, 404, { erro: "lição não existe" });
       const { status } = await corpo(req); if (["aprovada", "descartada", "proposta"].includes(status)) l.status = status;
       writeFileSync(arq, JSON.stringify(d, null, 2)); return json(res, 200, local ? agencia() : podarMapa(agencia(), q));
@@ -315,7 +398,7 @@ createServer(async (req, res) => {
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)$/)) && req.method === "GET") {
       if (!existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
       if (!veMarca(q, m[1], board())) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
-      return servirMapa(cacheado(`mapa:${m[1]}`, [arqMapa(m[1]), join(DADOS, "_board.json")], () => comDemandas(m[1], lerMapa(m[1]))));
+      return servirMapa(cacheado(`mapa:${m[1]}`, [arqMapa(m[1]), join(ws().dados, "_board.json")], () => comDemandas(m[1], lerMapa(m[1]))));
     }
 
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/decisao$/)) && req.method === "POST") {
@@ -391,25 +474,42 @@ createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
 
+    // o workspace inteiro num zip: o dado é de quem é dono (na nuvem, pra rodar local quando quiser)
+    if (p === "/api/workspace/zip" && req.method === "GET") {
+      if (!local) return json(res, 403, { erro: "Só o dono do workspace baixa o zip." });
+      const buf = Buffer.from(zipWorkspace(ws().raiz));
+      res.writeHead(200, { "content-type": "application/zip", "content-disposition": `attachment; filename="atlas-workspace-${hoje()}.zip"`, "content-length": buf.length, "cache-control": "no-store" });
+      return res.end(buf);
+    }
+
     // Sem ?mapa, abre o mapa inicial do workspace (atlas.config.json → mapaInicial)
     if (p === "/" && !url.searchParams.has("mapa")) { res.writeHead(302, { location: `/?mapa=${config().mapaInicial || "agencia"}${url.search ? "&" + url.search.slice(1) : ""}` }); return res.end(); }
     // Estáticos
     const rel = p === "/" || p === "/ui/" || p === "/ui" ? "/ui/index.html" : p;
-    // /ui/ vem do código; /midia/ vem do workspace. Nada fora dessas duas pastas é servido.
+    if (rel.startsWith("/ui/")) return estatico(req, res, rel);
+    if (!rel.startsWith("/midia/")) return json(res, 404, { erro: "não achei" });
+    // /midia/ vem do workspace e nunca sai dele. Decodifica antes de olhar a pasta: "%2e%2e" não pula a regra da marca.
     // mídia de uma marca só pra quem vê a marca; logos e fotos do time são de todos que entram
-    const pasta = rel.match(/^\/midia\/([^/]+)\//)?.[1];
-    if (pasta && !pasta.startsWith("_") && !veMarca(q, pasta, board())) return json(res, 403, { erro: "sem acesso" });
-    const base = rel.startsWith("/midia/") ? MIDIA : rel.startsWith("/ui/") ? join(RAIZ, "ui") : null;
-    const f = base && normalize(join(base, decodeURIComponent(rel).replace(/^\/(midia|ui)\//, "")));
-    if (!f || !f.startsWith(base) || !existsSync(f) || statSync(f).isDirectory()) return json(res, 404, { erro: "não achei" });
-    // HTML revalida sempre (edição aparece no F5, custa um 304); mídia serve do cache e revalida em segundo plano
-    const pk = cacheado(`arq:${f}`, [f], () => readFileSync(f), TIPOS[extname(f)] || "application/octet-stream");
-    return entregar(req, res, pk, rel.startsWith("/midia/") ? "public, max-age=300, stale-while-revalidate=86400" : "no-cache");
-  } catch (e) {
-    console.error(e); if (!res.headersSent) json(res, 500, { erro: String(e.message || e) }); else res.end();
+    const f = dentro(ws().midia, rel.slice("/midia/".length));
+    if (!f) return json(res, 404, { erro: "não achei" });
+    const pasta = relative(ws().midia, f).split(sep)[0];
+    if (!pasta.startsWith("_") && !veMarca(q, pasta, board())) return json(res, 403, { erro: "sem acesso" });
+    if (!existsSync(f) || statSync(f).isDirectory()) return json(res, 404, { erro: "não achei" });
+    // mídia serve do cache e revalida em segundo plano
+    return entregar(req, res, cacheado(`arq:${f}`, [f], () => readFileSync(f), TIPOS[extname(f)] || "application/octet-stream"), "public, max-age=300, stale-while-revalidate=86400");
   }
-}).on("error", (e) => {
-  if (e.code !== "EADDRINUSE") throw e;
-  console.error(`Port ${PORTA} is already in use (maybe Atlas is already running). Another port: PORT=5209 npm run dev`);
-  process.exit(1);
-}).listen(PORTA, () => console.log(`Visant Atlas at http://localhost:${PORTA} · workspace ${ATLAS}`));
+}
+
+/** Caminho `rel` (ainda codificado na URL) dentro de `base`, ou null se escapar dela. */
+function dentro(base, rel) {
+  let d; try { d = decodeURIComponent(rel); } catch { return null; }
+  if (d.includes("\0")) return null;
+  const f = normalize(join(base, d));
+  return f.startsWith(base + sep) ? f : null;
+}
+/** /ui/ vem do código (igual pra todos). HTML revalida sempre (edição aparece no F5, custa um 304). */
+function estatico(req, res, rel) {
+  const base = join(RAIZ, "ui"), f = dentro(base, rel.slice("/ui/".length));
+  if (!f || !existsSync(f) || statSync(f).isDirectory()) return json(res, 404, { erro: "não achei" });
+  return entregar(req, res, cacheado(`arq:${f}`, [f], () => readFileSync(f), TIPOS[extname(f)] || "application/octet-stream", memoUi));
+}

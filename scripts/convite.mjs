@@ -3,8 +3,8 @@ import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { hashToken } from "./acessos.mjs";
-import { DADOS } from "./lugar.mjs";
-const ARQ = join(DADOS, "_acessos.json");
+import { ws } from "./lugar.mjs";
+const ARQ = join(ws().dados, "_acessos.json");
 const [pessoa, flag] = process.argv.slice(2);
 const a = JSON.parse(readFileSync(ARQ, "utf8"));
 if (!pessoa || !a.pessoas[pessoa]) { console.error(`Pessoa desconhecida. Opções: ${Object.keys(a.pessoas).join(", ")}`); process.exit(1); }
