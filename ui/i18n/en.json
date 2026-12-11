@@ -331,5 +331,8 @@
   "time.mudancas": "Changes",
   "time.empty": "No dated decisions here.",
   "time.became": "became",
-  "time.replaces": "replaces"
+  "time.replaces": "replaces",
+  "theme.aria": "Theme",
+  "theme.padrao": "Default theme (dark)",
+  "theme.caderno": "Notebook theme"
 }

@@ -22,6 +22,12 @@
     const lang = norm(q.get("lang")) || norm(guardado) || (/^pt/i.test(navigator.language || "") ? "pt-BR" : "en");
     if (norm(q.get("lang"))) try { localStorage.setItem("atlas.lang", lang); } catch {}
     document.documentElement.lang = lang;
+    // tema: ?tema= → localStorage atlas.tema → padrão (escuro). Tema novo = um bloco :root[data-tema=…] no CSS + uma entrada em TEMAS.
+    const TEMAS = ["padrao", "caderno"], tq = q.get("tema");
+    let tg = null; try { tg = localStorage.getItem("atlas.tema"); } catch {}
+    const tema = TEMAS.includes(tq) ? tq : TEMAS.includes(tg) ? tg : "padrao";
+    if (TEMAS.includes(tq)) try { localStorage.setItem("atlas.tema", tema); } catch {}
+    if (tema !== "padrao") document.documentElement.dataset.tema = tema;
     const mapa = j(`/api/mapa/${s}`);
     window.__boot = { mapa, eu: j("/api/eu"), icones: j("/api/icones"), indice: j("/api/indice"), ag: s === "agencia" ? mapa : j("/api/mapa/agencia"), i18n: j(`/ui/i18n/${lang}.json`) };
     for (const p of Object.values(window.__boot)) p.catch(() => {}); // quem espera trata o erro
@@ -33,6 +39,7 @@
     /* tokens do tema @visant/ui (theme-visant): neutros chumbo, hairline em vez de borda, elevação em vez de contorno */
     --bg: #0d0d0d; --panel: #141414; --panel2: #1b1b1b; --panel3: #242424; --line: rgb(255 255 255 / .07); --hair: rgb(255 255 255 / .055); --text: #ededed; --muted: #8a8a8a; --dim: #5a5a5a;
     --brand: #52ddeb;
+    --tinta: 255,255,255; --rotulo: rgba(237,237,237,.82); --grafo-bg: var(--bg); /* canvas: arestas, rótulos, fundo do grafo */
     --gosto: #e8ff3a; --fonte: #6ad1ff; --aberta: #ffb020; --atraso: #ff5c5c; --elemento: #d9d4cc; --ref: #c4a7ff; --licao: #ffffff;
     --veu: color-mix(in srgb, #000 62%, transparent); --vidro: color-mix(in srgb, var(--panel) 86%, transparent);
     --r: 10px; --r-in: 7px; --r-control: 6px; /* superfície · dentro de um dock (concêntrico ao padding de 3px) · controle pequeno */
@@ -46,6 +53,19 @@
     --ease-out: cubic-bezier(.23,1,.32,1); --ease-drawer: cubic-bezier(.32,.72,0,1);
     --dur-press: .12s; --dur-fast: .16s; --dur-base: .2s; --dur-slow: .3s;
   }
+  /* Tema Caderno: o mapa como o caderno do estúdio. Papel quadriculado, tinta escura, glifos com tinta de caneta. */
+  :root[data-tema="caderno"] {
+    color-scheme: light;
+    --bg: #f7f5ef; --panel: #fdfcf8; --panel2: #f1eee6; --panel3: #e8e4d9; --line: rgb(28 27 25 / .1); --hair: rgb(28 27 25 / .09); --text: #1c1b19; --muted: #6b675e; --dim: #a39e92;
+    --gosto: #7a8c00; --fonte: #0b6fa4; --aberta: #b86e00; --atraso: #c62828; --elemento: #6b655c; --ref: #6d4fc4; --licao: #1c1b19;
+    --veu: color-mix(in srgb, #f7f5ef 70%, transparent);
+    --e-raised: 0 1px 2px rgb(28 27 25 / .08), 0 6px 16px rgb(28 27 25 / .08);
+    --e-overlay: 0 2px 6px rgb(28 27 25 / .1), 0 12px 32px rgb(28 27 25 / .12);
+    --e-modal: 0 8px 40px rgb(28 27 25 / .18);
+    --tinta: 28,27,25; --rotulo: rgba(28,27,25,.78); --grafo-bg: rgba(0,0,0,0);
+  }
+  /* o quadriculado fica no papel (atrás do canvas transparente): parado como a folha, o mapa anda por cima */
+  :root[data-tema="caderno"] #grafo { background: linear-gradient(90deg, transparent 0 63px, rgb(217 83 79 / .3) 63px 64px, transparent 64px) 0 0 / 100% 100% no-repeat, linear-gradient(rgb(59 130 196 / .13) 1px, transparent 1px) 0 0 / 22px 22px, linear-gradient(90deg, rgb(59 130 196 / .13) 1px, transparent 1px) 0 0 / 22px 22px, var(--bg); }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .001ms !important; animation-duration: .001ms !important; } }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-feature-settings: "ss01", "cv11"; -webkit-font-smoothing: antialiased; overflow: hidden; }
@@ -124,6 +144,9 @@
   .legenda .cab .idioma { margin-left: auto; margin-right: 4px; }
   .legenda .cab .idioma button { margin: 0; padding: 4px 7px; font-size: 11px; font-weight: 600; letter-spacing: .04em; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out); }
   .legenda .cab .idioma button:hover { color: var(--text); }
+  .legenda .cab .idioma.tema { margin-left: 0; }
+  .legenda .cab .tema button { display: grid; place-items: center; padding: 4px 6px; }
+  .legenda .cab .tema img { width: 14px; height: 14px; display: block; }
   .legenda .cab .idioma + button { margin-left: 0; }
   .marcaItem { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: var(--r-in); padding: 6px 8px; text-align: left; font-size: 13px; }
   .marcaItem:hover { background: var(--panel2); }
@@ -476,7 +499,7 @@
   <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div></div>
   <div class="direita" id="direita"></div>
 </header>
-<section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button></visant-segmented><visant-segmented class="abas idioma" id="idioma" data-i18n-aria="lang.aria"><button data-l="en" value="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" value="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
+<section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button></visant-segmented><visant-segmented class="abas idioma" id="idioma" data-i18n-aria="lang.aria"><button data-l="en" value="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" value="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></visant-segmented><visant-segmented class="abas idioma tema" id="tema" data-i18n-aria="theme.aria"><button data-t="padrao" value="padrao" data-i18n-title="theme.padrao" data-i18n-aria="theme.padrao"><img data-icon="ph:moon" alt="" /></button><button data-t="caderno" value="caderno" data-i18n-title="theme.caderno" data-i18n-aria="theme.caderno"><img data-icon="ph:notebook" alt="" /></button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
 <div class="dock rapido" id="rapido" role="toolbar" data-i18n-aria="quick.aria"></div>
 <div class="dock previa" id="previa"></div>
 <aside class="dock" id="painel"><div class="topo"><canvas id="pGlifo" width="44" height="44"></canvas><span class="tipo" id="pTipo"></span><button id="pFoco" aria-pressed="false" data-i18n-aria="focus.toggle" data-i18n-title="focus.toggle"><img data-icon="ph:crosshair-simple" alt="" /></button><button class="fechar" id="pFechar" data-i18n-aria="common.close">×</button></div><nav class="trilho" id="pTrilho" data-i18n-aria="panel.sections"></nav><div class="corpo" id="pCorpo"></div></aside>
@@ -517,7 +540,8 @@ $("idioma").querySelectorAll("button").forEach((b) => {
   b.onclick = () => { if (b.dataset.l === LANG) return; try { localStorage.setItem("atlas.lang", b.dataset.l); } catch {} const u = new URLSearchParams(location.search); u.set("lang", b.dataset.l); location.search = u; };
 });
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const COR = Object.fromEntries(["gosto", "fonte", "aberta", "atraso", "elemento", "ref", "text", "muted", "dim", "bg", "panel", "panel2", "panel3", "licao"].map((k) => [k, css(`--${k}`)]));
+const COR = Object.fromEntries(["gosto", "fonte", "aberta", "atraso", "elemento", "ref", "text", "muted", "dim", "bg", "panel", "panel2", "panel3", "licao", "tinta", "rotulo", "grafo-bg"].map((k) => [k, css(`--${k}`)]));
+const TEMA = document.documentElement.dataset.tema || "padrao";
 const params = new URLSearchParams(location.search);
 const slug = params.get("mapa") || "agencia";
 const REVISAR_DIAS = 180;
@@ -541,9 +565,13 @@ const PH = { banknote: "money", bookmark: "bookmark-simple", bot: "robot", brush
   "pen-tool": "pen-nib", "refresh-cw": "arrows-clockwise", search: "magnifying-glass", server: "hard-drives", sparkles: "sparkle", "square-kanban": "kanban",
   "text-cursor-input": "cursor-text", trees: "tree", type: "text-t", video: "video-camera", pointer: "cursor" };
 const LOGO_SOFT = { figma: "https://cdn.simpleicons.org/figma", linear: "https://cdn.simpleicons.org/linear", drive: "https://cdn.simpleicons.org/googledrive", board: "/midia/_logos/visant.png" };
+$("tema").querySelectorAll("button").forEach((b) => {
+  b.setAttribute("aria-pressed", String(b.dataset.t === TEMA));
+  b.onclick = () => { if (b.dataset.t === TEMA) return; try { localStorage.setItem("atlas.tema", b.dataset.t); } catch {} const u = new URLSearchParams(location.search); u.set("tema", b.dataset.t); location.search = u; };
+});
 const svgTxt = {}, icones = {};
 let redesenhar = () => {}, acordar = () => {};
-function icone(nome, cor = "#ededed", peso = "regular") {
+function icone(nome, cor = COR.text, peso = "regular") {
   const k = nome + cor + peso;
   if (icones[k]) return icones[k];
   const im = new Image(); icones[k] = im;
@@ -556,7 +584,7 @@ function icone(nome, cor = "#ededed", peso = "regular") {
   });
   return im;
 }
-function iconesEm(raiz, cor = "#ededed") {
+function iconesEm(raiz, cor = COR.text) {
   raiz.querySelectorAll("img[data-icon]").forEach((el) => { const im = icone(el.dataset.icon, el.dataset.cor || cor); const set = () => (el.src = im.src); im.src ? set() : im.addEventListener("load", set); });
 }
 iconesEm(document);
@@ -813,14 +841,14 @@ function alfa(n) {
 }
 const desenhado = (n) => (n.__a ?? (visivel(n) ? 1 : 0)) > 0;
 const G = new ForceGraph($("grafo")).minZoom(0.06).maxZoom(12)
-  .backgroundColor(COR.bg).nodeId("id") // autoPauseRedraw fica ligado: parado, o canvas não repinta; acordar() religa quando algo muda
+  .backgroundColor(COR["grafo-bg"]).nodeId("id") // autoPauseRedraw fica ligado: parado, o canvas não repinta; acordar() religa quando algo muda
   .nodeVisibility((n) => alfa(n) > 0)
   .linkVisibility((l) => desenhado(l.source) && desenhado(l.target))
   .linkColor((l) => {
     const a = suave(Math.min(l.source.__a ?? 1, l.target.__a ?? 1)), rgba = (rgb, x) => `rgba(${rgb},${x * a})`;
-    if (ESC && (!emEscopo(l.source) || !emEscopo(l.target))) return rgba("255,255,255", 0.02);
-    const f = foco(); if (!f.size) return rgba("255,255,255", 0.11);
-    return f.has(l.source.id) && f.has(l.target.id) ? rgba("237,237,237", 0.5) : rgba("255,255,255", 0.025);
+    if (ESC && (!emEscopo(l.source) || !emEscopo(l.target))) return rgba(COR.tinta, 0.02);
+    const f = foco(); if (!f.size) return rgba(COR.tinta, TEMA === "caderno" ? 0.22 : 0.11);
+    return f.has(l.source.id) && f.has(l.target.id) ? rgba(COR.tinta, 0.5) : rgba(COR.tinta, 0.025);
   })
   .linkWidth((l) => (selecionado && (l.source.id === selecionado.id || l.target.id === selecionado.id) ? 1.4 : 0.6))
   .linkLineDash((l) => (l.tipo === "substitui" || l.tipo === "vem de" ? [2, 2] : null))
@@ -905,7 +933,7 @@ function foco() {
 
 function desenhar(n, ctx, k) {
   const a = suave(n.__a ?? 1), esc = 0.95 + 0.05 * a; // fade do filtro: opacidade + escala .95→1
-  if (!emEscopo(n)) { ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(n.x, n.y, 1.6, 0, 7); ctx.fillStyle = "rgba(255,255,255,.09)"; ctx.fill(); ctx.globalAlpha = 1; return; } // névoa: fora do acesso
+  if (!emEscopo(n)) { ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(n.x, n.y, 1.6, 0, 7); ctx.fillStyle = `rgba(${COR.tinta},.09)`; ctx.fill(); ctx.globalAlpha = 1; return; } // névoa: fora do acesso
   const f = foco(), apagado = f.size && !f.has(n.id);
   const base = (apagado ? 0.13 : n.status === "substituida" ? 0.45 : 1) * a;
   ctx.globalAlpha = base;
@@ -929,13 +957,17 @@ function desenhar(n, ctx, k) {
   if (mostra && !(n.tipo === "peca" && !pronta(imgs[n.id]))) {
     const fs = (n.raiz || n.raizMarca ? 12.5 : 10.5) / k;
     ctx.font = `${n.raiz || n.raizMarca ? 600 : 450} ${fs}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "top";
-    ctx.fillStyle = apagado ? COR.dim : n.raiz || n.raizMarca ? COR.text : "rgba(237,237,237,.82)";
+    ctx.fillStyle = apagado ? COR.dim : n.raiz || n.raizMarca ? COR.text : COR.rotulo;
     const t = n.titulo.length > 30 ? n.titulo.slice(0, 29) + "…" : n.titulo;
     // rótulo que cairia em cima de outro já desenhado neste quadro fica de fora (como num mapa); o zoom traz de volta.
     // Marca, selecionado e foco sempre entram, e entram primeiro na disputa.
     const r = rotuloRet(ctx, n, t, k, h, fs), garantido = rotuloGarantido(n, f);
     const bate = rotulosNoQuadro.some((o) => o !== reservados.get(n.id) && r[0] < o[0] + o[2] && o[0] < r[0] + r[2] && r[1] < o[1] + o[3] && o[1] < r[1] + r[3]);
-    if (garantido || !bate) { if (!garantido) rotulosNoQuadro.push(r); ctx.fillText(t, n.x, n.y + h / 2 + 3 / k); }
+    if (garantido || !bate) {
+      if (!garantido) rotulosNoQuadro.push(r); ctx.fillText(t, n.x, n.y + h / 2 + 3 / k);
+      // caderno: a decisão trocada fica riscada a lápis, nunca apagada
+      if (TEMA === "caderno" && n.status === "substituida") { const lw = ctx.measureText(t).width, ly = n.y + h / 2 + 3 / k + fs * 0.55; ctx.beginPath(); ctx.moveTo(n.x - lw / 2 - 1 / k, ly + 0.6 / k); ctx.lineTo(n.x + lw / 2 + 1 / k, ly - 0.6 / k); ctx.strokeStyle = COR.muted; ctx.lineWidth = 1.1 / k; ctx.lineCap = "round"; ctx.stroke(); }
+    }
   }
   ctx.globalAlpha = 1;
 }
@@ -1168,7 +1200,7 @@ function topo() {
   $("direita").innerHTML = mapa.agencia
     ? (pode("sincronizar") ? `<button class="dock sync" id="btnSync" title="${t("top.syncTitle")}"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })} <img data-icon="refresh-cw" alt="" /></button>`
       : `<span class="dock sync so"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })}</span>`)
-    : pode("capturar") ? `<button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${rev}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="#0d0d0e" alt="" /><span class="rot">${t("top.capture")}</span></button>` : "";
+    : pode("capturar") ? `<button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${rev}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="${COR.bg}" alt="" /><span class="rot">${t("top.capture")}</span></button>` : "";
   iconesEm($("visoes")); iconesEm($("direita"));
   $("btnRevisar") && ($("btnRevisar").onclick = abrirRevisar);
   $("btnSync") && ($("btnSync").onclick = async () => {

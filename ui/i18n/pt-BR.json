@@ -331,5 +331,8 @@
   "time.mudancas": "Mudanças",
   "time.empty": "Nenhuma decisão com data aqui.",
   "time.became": "virou",
-  "time.replaces": "substitui"
+  "time.replaces": "substitui",
+  "theme.aria": "Tema",
+  "theme.padrao": "Tema padrão (escuro)",
+  "theme.caderno": "Tema caderno"
 }
