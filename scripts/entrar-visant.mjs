@@ -5,6 +5,8 @@
 // - Nuvem (nuvem: true): é a porta de entrada. Escopo "identity generate" (a IA gasta créditos da conta), volta em
 //   ATLAS_URL_PUBLICA, cookies Secure em https. Os tokens ficam na sessão cifrados (AES-256-GCM, chave de ATLAS_SEGREDO);
 //   o refresh token gira a cada uso e o novo é gravado na hora.
+// - Bearer (nuvem): agente (MCP) manda "Authorization: Bearer <access token>" do próprio cliente visant-atlas (device flow,
+//   npm run mcp:entrar). contaBearer() confere na Visant e devolve o mesmo perfil do login por cookie.
 // - Início sem estado no servidor: {state, verifier, volta, exp} vão num cookie HttpOnly cifrado (AES-256-GCM), que o
 //   callback confere (state igual, no prazo) e apaga; um state já usado é recusado. Token nunca vai pro log.
 import { randomBytes, createHash, createCipheriv, createDecipheriv, scryptSync } from "node:crypto";
@@ -17,6 +19,10 @@ const ESTADO = "atlas_visant_estado", SESSAO = "atlas_visant";
 const VIDA_ESTADO = 10 * 60 * 1000;
 const VIDA_SESSAO = 30 * 24 * 3600 * 1000;
 const ENTRAR_POR_MIN = 20, MAX_USADOS = 5000; // /entrar não pede sessão: limite leve por IP (nunca global)
+// Bearer (agente na nuvem): o token é conferido na Visant (/oauth/userinfo) e a resposta fica em memória um pouco,
+// pela chave sha256 do token (o token mesmo nunca é guardado). Aceito fica 10 s (revogar na Visant vale em até 10 s);
+// recusado fica 60 s (não martela a API com o mesmo token ruim).
+const VIDA_BEARER = 10 * 1000, VIDA_BEARER_RUIM = 60 * 1000, MAX_BEARER = 5000, BEARER_NOVO_POR_MIN = 60;
 // cookies do Atlas que sair também apaga na nuvem (convite, workspace de convite, prévia)
 const DO_ATLAS = ["atlas_t", "atlas_w", "atlas_como", "atlas_convite"];
 
@@ -26,6 +32,8 @@ export const desafio = (verifier) => b64url(sha256(verifier));
 const cookie = (req, nome) => { const v = (req.headers.cookie || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === nome)?.[1]; return v ? decodeURIComponent(v) : null; };
 const json = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
 const ir = (res, para, cookies = []) => { res.writeHead(302, { location: para, "cache-control": "no-store", ...(cookies.length && { "set-cookie": cookies }) }); res.end(); };
+
+const perfilDe = (u) => ({ sub: String(u.sub), nome: u.name || u.preferred_username || u.email || "", usuario: u.preferred_username || null, email: u.email || null, foto: u.picture || null });
 
 /** Cofre: AES-256-GCM com chave derivada do segredo do servidor por scrypt. Formato iv.tag.cifra (base64url). */
 export function cofre(segredo) {
@@ -52,10 +60,10 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
     const xff = String(req.headers["x-forwarded-for"] || "").split(",").map((x) => x.trim()).filter(Boolean);
     return (proxies > 0 && xff.length >= proxies ? xff[xff.length - proxies] : req.socket?.remoteAddress) || "?";
   };
-  const demais = (req) => {
-    const ip = ipDe(req), t = porIp.get(ip), agoraMs = agora();
-    if (!t || t.ate < agoraMs) { if (porIp.size > 10000) porIp.clear(); porIp.set(ip, { ate: agoraMs + 60000, n: 1 }); return false; }
-    return ++t.n > ENTRAR_POR_MIN;
+  const demais = (req, mapa = porIp, max = ENTRAR_POR_MIN) => {
+    const ip = ipDe(req), t = mapa.get(ip), agoraMs = agora();
+    if (!t || t.ate < agoraMs) { if (mapa.size > 10000) mapa.clear(); mapa.set(ip, { ate: agoraMs + 60000, n: 1 }); return false; }
+    return ++t.n > max;
   };
   const arq = () => (typeof arquivo === "function" ? arquivo() : arquivo);
   const ler = () => { try { return existsSync(arq()) ? JSON.parse(readFileSync(arq(), "utf8")) : {}; } catch { return {}; } };
@@ -70,6 +78,34 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
   const cf = nuvem ? cofre(segredo) : null;
   // cofre do cookie de início: na nuvem o do servidor; local, uma chave do processo (reiniciar só invalida logins pela metade)
   const cfEstado = cf || cofre(randomBytes(32).toString("hex"));
+
+  // ---------- Bearer ----------
+  const bearers = new Map(), bearerPorIp = new Map(); // sha256(token) → { ate, perfil|null }
+  /** O token do cabeçalho Authorization: Bearer, ou null. */
+  const temBearer = (req) => /^Bearer\s+([\w.~+/=-]{10,4096})$/i.exec(String(req.headers.authorization || "").trim())?.[1] || null;
+  /** Payload do JWT (sem conferir assinatura: quem confere é a Visant, no userinfo do mesmo token). */
+  const payload = (tk) => { try { return JSON.parse(Buffer.from(tk.split(".")[1], "base64url").toString("utf8")); } catch { return null; } };
+  /** Perfil da conta dona do token, ou null (token inválido, vencido ou de outro app). Erro 429/502 sem cachear. */
+  async function contaBearer(req) {
+    const tk = temBearer(req); if (!tk) return null;
+    const k = createHash("sha256").update(tk).digest("base64url"), c = bearers.get(k);
+    if (c && c.ate > agora()) return c.perfil;
+    if (demais(req, bearerPorIp, BEARER_NOVO_POR_MIN)) throw Object.assign(new Error("Muitos tokens novos. Espere um minuto."), { status: 429, codigo: "taxa" });
+    const pl = payload(tk);
+    let perfil = null;
+    // só token emitido pro próprio Atlas: um token que a pessoa deu a outro app da Visant não abre o mapa dela
+    if (pl?.client_id === CLIENT_ID && !(pl.exp && pl.exp * 1000 <= agora())) {
+      let r;
+      try { r = await fetch(`${api}/oauth/userinfo`, { headers: { authorization: `Bearer ${tk}`, accept: "application/json" } }); }
+      catch { throw Object.assign(new Error("A Visant não respondeu. Tente de novo."), { status: 502, codigo: "visantFora" }); }
+      if (r.status === 429 || r.status >= 500) throw Object.assign(new Error("A Visant não respondeu. Tente de novo."), { status: 502, codigo: "visantFora" });
+      if (r.ok) { const u = await r.json().catch(() => null); if (u?.sub) perfil = perfilDe(u); }
+    }
+    for (const [x, v] of bearers) if (v.ate <= agora()) bearers.delete(x);
+    if (bearers.size >= MAX_BEARER) bearers.delete(bearers.keys().next().value);
+    bearers.set(k, { perfil, ate: Math.min(agora() + (perfil ? VIDA_BEARER : VIDA_BEARER_RUIM), pl?.exp ? pl.exp * 1000 : Infinity) });
+    return perfil;
+  }
 
   const sessao = (req) => { const sid = cookie(req, COOKIE_SESSAO); if (!sid) return null; const s = ler()[chave(sid)]; return s && s.ate > agora() ? { k: chave(sid), s } : null; };
   const conta = (req) => sessao(req)?.s.perfil || null;
@@ -152,7 +188,7 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
         const u = await ui.json();
         if (!u?.sub) throw new Error("userinfo sem sub");
         // a chave é o sub (nunca o e-mail). Local: o token sai de escopo aqui e não é gravado. Nuvem: vai cifrado.
-        const perfil = { sub: String(u.sub), nome: u.name || u.preferred_username || u.email || "", usuario: u.preferred_username || null, email: u.email || null, foto: u.picture || null };
+        const perfil = perfilDe(u);
         const sid = b64url(randomBytes(32)), s = ler();
         for (const [k, v] of Object.entries(s)) if (!(v.ate > agora())) delete s[k];
         const nova = { perfil, ate: agora() + VIDA_SESSAO };
@@ -165,5 +201,5 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
     }
     return false;
   }
-  return { rota, conta, token };
+  return { rota, conta, token, temBearer, contaBearer };
 }

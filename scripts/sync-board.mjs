@@ -9,6 +9,7 @@ import { conector } from "./mcp.mjs";
 import { ws } from "./lugar.mjs";
 
 const arqBoard = () => join(ws().dados, "_board.json");
+const numero = (v) => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 const FECHADO = /^(done|feito|concluíd|cancel|arquiv)/i;
 const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/@.*/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
@@ -55,10 +56,10 @@ export function ficha(cliente, { ctx, deals = [], jobs = [], propostas = [] }) {
   for (const p of ctx?.linear_projects || []) links.push({ tipo: "linear", rotulo: p.project_name, url: `${BOARD}/linear/${p.project_id}` });
   for (const a of ctx?.arquivos || []) links.push({ tipo: a.kind === "figma" ? "figma" : "drive", rotulo: a.label || a.kind, url: a.url, principal: !!a.is_primary });
   const contratos = jobs.filter((j) => casa(j.cliente_nome) || casa(j.job)).sort((a, b) => (b.data_job || "").localeCompare(a.data_job || ""))
-    .map((j) => ({ id: j.id, titulo: j.job, tipo: j.tipo, status: j.status, pgto: j.pgto, inicio: j.data_job, fim: j.end_date, horas: j.horas_contratadas, contrato: j.contrato_status, figma: j.figma_file, link: j.link }));
+    .map((j) => ({ id: j.id, titulo: j.job, tipo: j.tipo, status: j.status, pgto: j.pgto, inicio: j.data_job, fim: j.end_date, horas: numero(j.horas_contratadas), contrato: j.contrato_status, figma: j.figma_file, link: j.link }));
   for (const j of contratos) { if (j.figma) links.push({ tipo: "figma", rotulo: j.titulo, url: j.figma }); if (j.link) links.push({ tipo: "drive", rotulo: j.titulo, url: j.link }); }
   const props = propostas.filter((p) => idsDeal.has(p.deal_id) || casa(p.cliente))
-    .map((p) => ({ slug: p.slug, versao: p.versao, valida: p.valida_ate, link: p.crm?.link, valor: p.crm?.amount, aberturas: p.crm?.opened_count || 0, respondeu: !!p.crm?.responded_at }));
+    .map((p) => ({ slug: p.slug, versao: p.versao, valida: p.valida_ate, link: p.crm?.link, valor: numero(p.crm?.amount), aberturas: numero(p.crm?.opened_count) || 0, respondeu: !!p.crm?.responded_at }));
   for (const p of props) if (p.link) links.push({ tipo: "proposta", rotulo: `Proposta v${p.versao}`, url: p.link });
   const vistos = new Set();
   return {
@@ -66,7 +67,7 @@ export function ficha(cliente, { ctx, deals = [], jobs = [], propostas = [] }) {
     aliases: ctx?.aliases || [],
     categorias: [...new Set([...meusDeals.map((d) => d.category), ...contratos.map((j) => j.tipo)].filter(Boolean))],
     deals: meusDeals.sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")).map((d) => ({
-      id: d.id, nome: d.name, etapa: d.stage?.name, tipoEtapa: d.stage?.type, origem: d.origem, categoria: d.category, chance: d.probability, valor: d.amount,
+      id: d.id, nome: d.name, etapa: d.stage?.name, tipoEtapa: d.stage?.type, origem: d.origem, categoria: d.category, chance: numero(d.probability), valor: numero(d.amount),
       contato: d.decisor_nome || contato(d.description), decisor: !!d.decisor_identificado, faixa: d.faixa_orcamento, proximo: d.proximo_passo, proximoEm: d.proximo_passo_em,
       criado: d.created_at?.slice(0, 10), mudouEtapa: d.stage_changed_at?.slice(0, 10),
     })),
@@ -82,7 +83,9 @@ async function todas(nome, args, chave) {
   for (let offset = 0; ; ) { const r = await chamar(nome, { ...args, offset }); out.push(...(r[chave] || [])); if (!r.tem_mais) return out; offset = out.length; }
 }
 
-export async function sincronizar() {
+/** antesDeGravar: chamado logo antes de gravar (o servidor passa conferir(): se uma importação trocou o workspace
+ *  enquanto o board respondia, lança e nada é gravado). */
+export async function sincronizar({ antesDeGravar } = {}) {
   const ARQ = arqBoard(), atual = JSON.parse(readFileSync(ARQ, "utf8"));
   const porCliente = {};
   for (const c of atual.clientes) {
@@ -103,6 +106,7 @@ export async function sincronizar() {
     const ctx = await chamar("client_context", { search: c.busca?.[0] || c.nome.replace(/®/g, ""), include_tasks: false }).catch(() => null);
     c.ficha = ficha(c, { ctx, deals, jobs: todosJobs, propostas: Array.isArray(propostas) ? propostas : [] });
   }
+  antesDeGravar?.();
   writeFileSync(ARQ + ".tmp", JSON.stringify(novo, null, 2)); renameSync(ARQ + ".tmp", ARQ);
   return { tarefas: novo.tarefas.length, jobs: novo.jobs.length, sincronizado: novo.sincronizado };
 }

@@ -6,10 +6,12 @@ import { extname, join, normalize, dirname, sep, relative, basename } from "node
 import { spawn } from "node:child_process";
 import { gzipSync, brotliCompressSync, constants as ZC } from "node:zlib";
 import { createHash } from "node:crypto";
-import { zipSync } from "fflate";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { zipar, lerZip, trocarWorkspace } from "./scripts/pacote-workspace.mjs";
 import { RAIZ, NUVEM, ws, noWorkspace, semear, config } from "./scripts/lugar.mjs";
 import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
 import { gerarJson, iaPronta } from "./scripts/ia.mjs";
+import { slugValido } from "./ui/seguro.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
 import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPrevia, cookie, origemLocal, COOKIE, COMO, WS, CONVITE } from "./scripts/identidade.mjs";
 import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.mjs";
@@ -33,10 +35,24 @@ if (NUVEM) {
 // de entrada e as sessões ficam em NUVEM_DIR (a sessão é que diz qual workspace abrir). Nunca no git.
 const entrar = criarEntrar({ arquivo: () => (NUVEM ? join(NUVEM_DIR, "_sessoes.json") : ws().sessoes) });
 
+// A página: script só de arquivo do próprio Atlas (libs em ui/vendor), nada inline, nenhum iframe; dado que escapar do esc() não roda.
+const CSP_PAGINA = { "content-security-policy": ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src https://fonts.gstatic.com", "img-src 'self' data: blob: https:", "connect-src 'self' https://unpkg.com", "frame-src 'none'", "worker-src 'none'", "object-src 'none'", "base-uri 'none'",
+  "frame-ancestors 'none'", "form-action 'self'"].join("; "), "x-content-type-options": "nosniff", "referrer-policy": "same-origin" };
+const MIDIA_SEGURA = { "content-security-policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox", "x-content-type-options": "nosniff" };
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json" };
 const arqMapa = (slug) => join(ws().dados, `${slug.replace(/[^a-z0-9-]/g, "")}.json`);
 const lerMapa = (slug) => JSON.parse(readFileSync(arqMapa(slug), "utf8"));
+// Geração do workspace: a importação troca a pasta inteira. Um pedido que leu antes, esperou (IA, board, corpo) e
+// grava depois não pode escrever o mapa velho por cima do importado: conferir() dá 409 se a geração mudou.
+const geracoes = new Map(), pedido = new AsyncLocalStorage();
+const geracao = () => geracoes.get(ws().raiz) || 0;
+function conferir() {
+  const s = pedido.getStore();
+  if (s && s.g !== geracao()) throw Object.assign(new Error("O workspace foi trocado por uma importação enquanto isto rodava. Nada foi gravado: tente de novo."), { status: 409, codigo: "workspaceTrocado" });
+}
 function gravarMapa(slug, mapa) { // grava atômico: nunca deixa JSON pela metade
+  conferir();
   mapa.atualizado = new Date().toISOString();
   const tmp = arqMapa(slug) + ".tmp";
   writeFileSync(tmp, JSON.stringify(mapa, null, 2));
@@ -50,7 +66,7 @@ let _nomesIcones;
 const nomesIcones = () => (_nomesIcones ||= new Set(JSON.parse(readFileSync(join(RAIZ, "ui", "icones.json"), "utf8")).icones.map(([n]) => n)));
 const SEM_ACESSO = `<!DOCTYPE html><meta charset="utf-8"><title>Visant Atlas</title><body style="background:#0c0c0c;color:#ededed;font:15px/1.5 system-ui;display:grid;place-items:center;height:100vh;margin:0"><p>Open Atlas with your personal link. Ask the studio admin for one.<br><span style="opacity:.6">Abra o Atlas pelo seu link pessoal. Peça um ao admin do estúdio.</span></p>`;
 // devolve true: `if (x) return json(...)` e `if (barrar()) return` param de verdade
-const json = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", ...(NUVEM && { "cache-control": "private, no-store", vary: "cookie" }) }); res.end(JSON.stringify(obj)); return true; };
+const json = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", ...(NUVEM && { "cache-control": "private, no-store", vary: "cookie, authorization" }) }); res.end(JSON.stringify(obj)); return true; };
 
 // ---------- entrega: compressão + ETag (304) + cache em memória invalidado por mtime ----------
 // A resposta pronta (bytes, br, gzip, etag) só é refeita quando algum arquivo de origem muda (mtime/tamanho) ou o dia vira.
@@ -61,9 +77,9 @@ function pacote(buf, tipo) {
   return p;
 }
 /** `publico`: igual pra todos (código da UI). Na nuvem o resto é do workspace: private + Vary: Cookie, nunca num cache compartilhado. */
-function entregar(req, res, p, cache = "no-cache", publico = false) {
+function entregar(req, res, p, cache = "no-cache", publico = false, extra = {}) {
   const priv = NUVEM && !publico;
-  const h = { "content-type": p.tipo, "cache-control": priv ? "private, no-cache" : cache, etag: p.etag, vary: priv ? "accept-encoding, cookie" : "accept-encoding" };
+  const h = { "content-type": p.tipo, "cache-control": priv ? "private, no-cache" : cache, etag: p.etag, vary: priv ? "accept-encoding, cookie, authorization" : "accept-encoding", ...(p.tipo.startsWith("text/html") && CSP_PAGINA), ...extra };
   if (req.headers["if-none-match"] === p.etag) { res.writeHead(304, h); return res.end(); }
   const ae = req.headers["accept-encoding"] || ""; let corpo = p.buf;
   if (p.br && /\bbr\b/.test(ae)) { corpo = p.br; h["content-encoding"] = "br"; } else if (p.gz && /\bgzip\b/.test(ae)) { corpo = p.gz; h["content-encoding"] = "gzip"; }
@@ -94,6 +110,22 @@ const corpo = (req) => new Promise((ok, erro) => {
   };
   req.on("data", grande);
   req.on("end", () => { if (n > MAX_CORPO) return; const s = Buffer.concat(partes).toString("utf8"); try { ok(s ? JSON.parse(s) : {}); } catch (e) { erro(e); } });
+});
+
+/** Corpo cru (o zip da importação), com teto próprio (o limite de JSON é pequeno demais pra um workspace) e prazo
+ *  total: quem manda devagar ou para no meio perde a conexão, sem segurar nada do servidor. */
+const PRAZO_UPLOAD = Number(process.env.ATLAS_PRAZO_UPLOAD_MS) || 30_000;
+const corpoBruto = (req, max, prazo = PRAZO_UPLOAD) => new Promise((ok, erro) => {
+  const partes = []; let n = 0;
+  const falha = (e) => { clearTimeout(relogio); req.off("data", pega); erro(e); };
+  const relogio = setTimeout(() => { falha(Object.assign(new Error(`O envio do zip passou de ${prazo / 1000} s. Tente de novo.`), { status: 408 })); req.destroy(); }, prazo);
+  const pega = (c) => {
+    n += c.length; if (n <= max) return partes.push(c);
+    req.pause();
+    falha(Object.assign(new Error(`Zip grande demais (máximo ${(max / 1e6).toFixed(0)} MB).`), { status: 413, cortar: true }));
+  };
+  req.on("data", pega); req.on("error", falha); req.on("close", () => { if (!req.complete) falha(Object.assign(new Error("O envio caiu no meio."), { status: 400 })); });
+  req.on("end", () => { clearTimeout(relogio); if (n <= max) ok(Buffer.concat(partes)); });
 });
 
 /** Adiciona um nó de decisão e as arestas pros alvos que existem no mapa. */
@@ -263,7 +295,7 @@ createServer(async (req, res) => {
   try {
     if (url.pathname === "/api/saude" && req.method === "GET") return json(res, 200, { ok: true, modo: NUVEM ? "nuvem" : "local" });
     if (trocarToken(req, res, url, { nuvem: NUVEM })) return; // link pessoal (?t=) vira cookie antes de tudo, até antes de entrar
-    return await (NUVEM ? nuvem(req, res, url) : atender(req, res, url));
+    return await (NUVEM ? nuvem(req, res, url) : atenderNaGeracao(req, res, url));
   } catch (e) {
     if (!e.status) console.error(e);
     if (e.cortar && !res.headersSent) { res.writeHead(413, { "content-type": "application/json; charset=utf-8", connection: "close" }); return res.end(JSON.stringify({ erro: e.message }), () => req.destroy()); }
@@ -310,22 +342,19 @@ function rotaConvite(req, res, p, conta) {
   }
   return json(res, 404, { erro: "não achei" });
 }
+const importando = new Set(); // raiz do workspace que está trocando agora (uma troca por workspace)
 const taxas = new Map(); // sub → { ate, n }: janela fixa de um minuto
 function dentroDaTaxa(sub) {
   const agora = Date.now(), t = taxas.get(sub);
   if (!t || t.ate < agora) { if (taxas.size > 10000) taxas.clear(); taxas.set(sub, { ate: agora + 60000, n: 1 }); return true; }
   return ++t.n <= TAXA;
 }
+/** Bytes do workspace e do backup da última importação (o backup conta na cota). */
+const ocupado = (raiz) => tamanho(raiz) + (existsSync(raiz + ".anterior") ? tamanho(raiz + ".anterior") : 0);
 function tamanho(dir) {
   let t = 0;
   for (const e of readdirSync(dir, { withFileTypes: true })) t += e.isDirectory() ? tamanho(join(dir, e.name)) : statSync(join(dir, e.name)).size;
   return t;
-}
-/** Zip do workspace, sem sessões nem arquivos temporários. */
-function zipWorkspace(raiz) {
-  const arqs = {};
-  const anda = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const f = join(d, e.name); if (e.isDirectory()) anda(f); else if (!/^sessoes|\.tmp$/.test(e.name)) arqs[relative(raiz, f).split(sep).join("/")] = readFileSync(f); } };
-  anda(raiz); return zipSync(arqs, { level: 6 });
 }
 
 /**
@@ -335,10 +364,15 @@ function zipWorkspace(raiz) {
  */
 async function nuvem(req, res, url) {
   const p = url.pathname;
-  // CSRF: toda escrita vem da própria página (Origin igual ao endereço público)
-  if (req.method !== "GET" && req.method !== "HEAD" && req.headers.origin !== ORIGEM) return json(res, 403, { erro: "Origem não permitida.", codigo: "origem" });
-  if (p.startsWith("/api/auth/") && (await entrar.rota(req, res, url, { local: false }))) return;
-  const conta = entrar.conta(req);
+  // Agente (MCP, script): Authorization: Bearer <token da Visant> no lugar do cookie. Nesse caso cookie nenhum conta
+  // (sessão, convite, prévia), e por isso o pedido não precisa do Origin: sem cookie, não há CSRF.
+  const bearer = entrar.temBearer(req);
+  if (bearer) delete req.headers.cookie;
+  // CSRF: toda escrita com cookie vem da própria página (Origin igual ao endereço público)
+  else if (req.method !== "GET" && req.method !== "HEAD" && req.headers.origin !== ORIGEM) return json(res, 403, { erro: "Origem não permitida.", codigo: "origem" });
+  if (!bearer && p.startsWith("/api/auth/") && (await entrar.rota(req, res, url, { local: false }))) return;
+  const conta = bearer ? await entrar.contaBearer(req) : entrar.conta(req);
+  if (!conta && bearer) return json(res, 401, { erro: "Token da Visant inválido ou vencido. Entre de novo (npm run mcp:entrar).", codigo: "tokenInvalido" });
   if (!conta) {
     if (p.startsWith("/ui/") && p !== "/ui/index.html") return estatico(req, res, p);
     if (p !== "/" && p !== "/ui/" && p !== "/ui/index.html") return json(res, 401, { erro: "Entre com a sua conta da Visant.", codigo: "semSessao" });
@@ -349,21 +383,24 @@ async function nuvem(req, res, url) {
   // voltar pro meu workspace: esquece o workspace de convite (e a prévia)
   if (p === "/api/workspace/meu" && req.method === "POST") { res.writeHead(204, { "set-cookie": [apaga(WS), apaga(COOKIE), apaga(COMO)] }); return res.end(); }
   if ((p === "/" || p === "/ui/index.html") && cookie(req, CONVITE)) return entregar(req, res, cacheado("convite", [join(RAIZ, "ui", "index.html")], PEDE_ACEITE, TIPOS[".html"], memoUi));
-  const meu = idWorkspace(conta.sub), outro = cookie(req, WS);
+  // workspace de convite: pelo cookie atlas_w (tela) ou pelo cabeçalho X-Atlas-Workspace (Bearer)
+  const meu = idWorkspace(conta.sub), outro = bearer ? String(req.headers["x-atlas-workspace"] || "") : cookie(req, WS);
   let raiz = join(NUVEM_DIR, meu), dono = true;
-  // o workspace de quem convidou só abre com o token preso a esta conta (aceito por ela)
+  // o workspace de quem convidou só abre com o convite aceito por esta conta (o token preso a ela; no Bearer, o sub)
   if (outro && outro !== meu && /^[a-f0-9]{32}$/.test(outro) && existsSync(join(NUVEM_DIR, outro, "atlas.config.json"))
-    && noWorkspace(join(NUVEM_DIR, outro), () => !!identificar(req, { dono: false, sub: conta.sub }).q)) { raiz = join(NUVEM_DIR, outro); dono = false; }
+    && noWorkspace(join(NUVEM_DIR, outro), () => !!identificar(req, { dono: false, sub: conta.sub, porSub: bearer }).q)) { raiz = join(NUVEM_DIR, outro); dono = false; }
   if (dono && !existsSync(join(raiz, "atlas.config.json"))) semear(raiz);
-  return noWorkspace(raiz, () => atender(req, res, url, { dono, sub: conta.sub }), { tokenVisant: () => entrar.token(req) });
+  const tokenVisant = bearer ? async () => bearer : () => entrar.token(req); // a IA cobra de quem pede
+  return noWorkspace(raiz, () => atenderNaGeracao(req, res, url, { dono, sub: conta.sub, porSub: bearer }), { tokenVisant });
 }
 
+const atenderNaGeracao = (...a) => pedido.run({ g: geracao() }, () => atender(...a));
 /** Responde dentro do workspace atual (ws()). `dono`: só na nuvem, diz se a conta é dona deste workspace. */
-async function atender(req, res, url, { dono, sub } = {}) {
+async function atender(req, res, url, { dono, sub, porSub } = {}) {
   const p = url.pathname;
   {
     // ---------- quem pede (scripts/identidade.mjs) ----------
-    const { q, local, previa } = identificar(req, { dono, sub });
+    const { q, local, previa } = identificar(req, { dono, sub, porSub: !!porSub });
     const escrita = req.method !== "GET" && req.method !== "HEAD";
     if (!q && escrita) return json(res, 401, { erro: "Use o seu link pessoal do Atlas." });
     // na própria máquina, um POST de outro site (Origin de fora) não vira ação do dono
@@ -379,7 +416,7 @@ async function atender(req, res, url, { dono, sub } = {}) {
     const servirMapa = (pk) => (local ? entregar(req, res, pk) : json(res, 200, podarMapa(JSON.parse(pk.buf), q)));
     if (req.method !== "GET" && req.method !== "HEAD") {
       memo().clear(); // qualquer escrita: o próximo GET recompõe
-      if (NUVEM && tamanho(ws().raiz) > COTA) return json(res, 507, { erro: `O workspace passou do limite de ${COTA / 1e6} MB. Apague mídia ou baixe o zip.`, codigo: "cota" });
+      if (NUVEM && p !== "/api/workspace/importar" && ocupado(ws().raiz) > COTA) return json(res, 507, { erro: `O workspace (com o backup da última importação) passou do limite de ${COTA / 1e6} MB. Apague mídia ou baixe o zip.`, codigo: "cota" });
       const slugEscrita = p.match(/^\/api\/mapa\/([a-z0-9-]+)\//)?.[1];
       if (slugEscrita && !veMarca(q, slugEscrita, board())) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
       const perm = p === "/api/board/sincronizar" ? "sincronizar" : p.startsWith("/api/board/tarefa/") ? "moverTarefa" : p.startsWith("/api/licao/") ? "aprovarLicao" : p === "/api/icones" ? "editarIcones" : /\/abrir\//.test(p) ? null : slugEscrita ? "capturar" : null;
@@ -391,9 +428,9 @@ async function atender(req, res, url, { dono, sub } = {}) {
     if (p === "/api/board" && req.method === "GET") { const b = lerBoard(); return json(res, 200, { sincronizado: b.sincronizado, temToken: temCredencial() }); }
     if (p === "/api/board/sincronizar" && req.method === "POST") {
       if (!temCredencial()) return json(res, 400, { erro: "Falta BOARD_MCP_TOKEN no .env do visant-map" });
-      try { return json(res, 200, await sincronizar()); }
+      try { return json(res, 200, await sincronizar({ antesDeGravar: conferir })); }
       // board fora do ar ou recusando: o mapa em cache continua valendo; a UI traduz o código
-      catch (e) { console.error("sync do board falhou:", e.message); return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
+      catch (e) { if (e.codigo === "workspaceTrocado") throw e; console.error("sync do board falhou:", e.message); return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
     }
     // quem sou e o que posso: a UI esconde o que o cargo não faz (o servidor barra de qualquer jeito)
     // Quadro: arrastar uma tarefa de coluna muda o status no board (Linear). O board só aceita estes quatro.
@@ -413,7 +450,7 @@ async function atender(req, res, url, { dono, sub } = {}) {
       }
       catch (e) { return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
       const antes = t.estado; t.estado = ESTADO[para];
-      const tmp = join(ws().dados, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(ws().dados, "_board.json"));
+      conferir(); const tmp = join(ws().dados, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(ws().dados, "_board.json"));
       return json(res, 200, { id: t.id, estado: t.estado, antes });
     }
     if (p === "/api/eu" && req.method === "GET") {
@@ -429,7 +466,7 @@ async function atender(req, res, url, { dono, sub } = {}) {
       if (!/^[a-z]+$/.test(tipo || "")) return json(res, 400, { erro: "tipo inválido" });
       if (icone && !nomesIcones().has(icone)) return json(res, 400, { erro: "ícone não existe no catálogo" });
       if (icone) ic[tipo] = icone; else delete ic[tipo];
-      const arq = join(ws().dados, "_icones.json"); writeFileSync(arq + ".tmp", JSON.stringify(ic, null, 2)); renameSync(arq + ".tmp", arq);
+      conferir(); const arq = join(ws().dados, "_icones.json"); writeFileSync(arq + ".tmp", JSON.stringify(ic, null, 2)); renameSync(arq + ".tmp", arq);
       return json(res, 200, ic);
     }
     if (p === "/api/mapas") { const b = board(); return json(res, 200, ["agencia", ...marcas().filter((s) => veMarca(q, s, b))]); }
@@ -447,7 +484,7 @@ async function atender(req, res, url, { dono, sub } = {}) {
       const arq = join(ws().dados, "_licoes.json"); const d = JSON.parse(readFileSync(arq, "utf8"));
       const l = d.licoes.find((x) => x.id === m[1]); if (!l) return json(res, 404, { erro: "lição não existe" });
       const { status } = await corpo(req); if (["aprovada", "descartada", "proposta"].includes(status)) l.status = status;
-      writeFileSync(arq, JSON.stringify(d, null, 2)); return json(res, 200, local ? agencia() : podarMapa(agencia(), q));
+      conferir(); writeFileSync(arq, JSON.stringify(d, null, 2)); return json(res, 200, local ? agencia() : podarMapa(agencia(), q));
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)$/)) && req.method === "GET") {
       if (!existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
@@ -539,7 +576,7 @@ async function atender(req, res, url, { dono, sub } = {}) {
       });
       if (p === "/api/convites" && req.method === "POST") {
         const { pessoa, cargo } = await corpo(req), token = convidar(a, pessoa, { cargo: cargo || undefined });
-        gravarAcessos(a);
+        conferir(); gravarAcessos(a);
         const base = NUVEM ? process.env.ATLAS_URL_PUBLICA.replace(/\/$/, "") : process.env.ATLAS_URL || `http://${req.headers.host}`;
         return json(res, 200, { pessoa, link: `${base}/?${NUVEM ? `w=${basename(ws().raiz)}&` : ""}t=${token}` });
       }
@@ -549,13 +586,31 @@ async function atender(req, res, url, { dono, sub } = {}) {
     // o workspace inteiro num zip: o dado é de quem é dono (na nuvem, pra rodar local quando quiser)
     if (p === "/api/workspace/zip" && req.method === "GET") {
       if (!local) return json(res, 403, { erro: "Só o dono do workspace baixa o zip." });
-      const buf = Buffer.from(zipWorkspace(ws().raiz));
+      const buf = Buffer.from(zipar(ws().raiz));
       res.writeHead(200, { "content-type": "application/zip", "content-disposition": `attachment; filename="atlas-workspace-${hoje()}.zip"`, "content-length": buf.length, "cache-control": "no-store" });
       return res.end(buf);
     }
+    // trocar o workspace por um zip (o mesmo formato do /api/workspace/zip): confere tudo antes, troca de uma vez, guarda o anterior
+    // Uma troca por vez em cada workspace. Na nuvem o espaço do zip + o workspace de agora (que vira o backup) cabem na cota.
+    if (p === "/api/workspace/importar" && req.method === "POST") {
+      if (!local) return json(res, 403, { erro: "Só o dono do workspace importa." });
+      if (NUVEM && COTA - tamanho(ws().raiz) <= 0) return json(res, 507, { erro: `O workspace de agora já ocupa a cota de ${COTA / 1e6} MB, e ele vira o backup da importação. Apague mídia antes.`, codigo: "cota" });
+      // o corpo chega antes e fora da trava, com prazo próprio: um envio parado não segura a importação de ninguém
+      const corpo = await corpoBruto(req, COTA + 1e6);
+      const raiz = ws().raiz;
+      if (importando.has(raiz)) return json(res, 429, { erro: "Já tem uma importação rodando neste workspace. Espere ela terminar.", codigo: "importando" });
+      importando.add(raiz);
+      try {
+        const arqs = lerZip(corpo, { cota: NUVEM ? COTA - tamanho(raiz) : COTA });
+        trocarWorkspace(raiz, arqs);
+        geracoes.set(raiz, geracao() + 1);
+        memo().clear();
+        return json(res, 200, { ok: true, arquivos: Object.keys(arqs).length, marcas: marcas().length });
+      } finally { importando.delete(raiz); }
+    }
 
     // Sem ?mapa, abre o mapa inicial do workspace (atlas.config.json → mapaInicial)
-    if (p === "/" && !url.searchParams.has("mapa")) { res.writeHead(302, { location: `/?mapa=${config().mapaInicial || "agencia"}${url.search ? "&" + url.search.slice(1) : ""}` }); return res.end(); }
+    if (p === "/" && !url.searchParams.has("mapa")) { res.writeHead(302, { location: `/?mapa=${slugValido(config().mapaInicial) ? config().mapaInicial : "agencia"}${url.search ? "&" + url.search.slice(1) : ""}` }); return res.end(); }
     // Estáticos
     const rel = p === "/" || p === "/ui/" || p === "/ui" ? "/ui/index.html" : p;
     if (rel.startsWith("/ui/")) return estatico(req, res, rel);
@@ -568,7 +623,8 @@ async function atender(req, res, url, { dono, sub } = {}) {
     if (!pasta.startsWith("_") && !veMarca(q, pasta, board())) return json(res, 403, { erro: "sem acesso" });
     if (!existsSync(f) || statSync(f).isDirectory()) return json(res, 404, { erro: "não achei" });
     // mídia serve do cache e revalida em segundo plano
-    return entregar(req, res, cacheado(`arq:${f}`, [f], () => readFileSync(f), TIPOS[extname(f)] || "application/octet-stream"), "public, max-age=300, stale-while-revalidate=86400");
+    // sandbox: um SVG aberto direto nunca roda script no domínio do Atlas
+    return entregar(req, res, cacheado(`arq:${f}`, [f], () => readFileSync(f), TIPOS[extname(f)] || "application/octet-stream"), "public, max-age=300, stale-while-revalidate=86400", false, MIDIA_SEGURA);
   }
 }
 

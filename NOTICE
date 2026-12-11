@@ -2,3 +2,8 @@ Visant Atlas
 Copyright 2026 Visant
 
 This product includes software developed at Visant (https://visantlabs.com).
+
+ui/vendor/ bundles third-party files, unmodified, under their own licenses:
+- force-graph 1.49.6 (MIT, Vasco Asturiano)
+- d3-force 3.0.1, d3-dispatch, d3-quadtree, d3-timer (ISC, Mike Bostock)
+- Sortable 1.15.7 (MIT, SortableJS contributors)

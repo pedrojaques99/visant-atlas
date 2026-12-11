@@ -8,7 +8,7 @@ export function subirServidor(env) {
   let log = "";
   const parar = () => new Promise((ok) => { if (srv.exitCode !== null || srv.signalCode) return ok(); srv.once("exit", () => ok()); srv.kill(); });
   return new Promise((ok, erro) => {
-    const t = setTimeout(() => { parar(); erro(new Error(`server did not start:\n${log}`)); }, 15000);
+    const t = setTimeout(() => { parar(); erro(new Error(`server did not start:\n${log}`)); }, 60000); // partida a frio no Z: leva ~21 s
     srv.stderr.on("data", (c) => (log += c));
     srv.stdout.on("data", (c) => {
       log += c; const m = log.match(/localhost:(\d+)/);

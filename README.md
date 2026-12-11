@@ -118,6 +118,15 @@ claude mcp add atlas -- node /path/to/visant-atlas/scripts/atlas-mcp.mjs
 
 `ATLAS_URL` points it at another Atlas (default `http://127.0.0.1:5208`, where you are the admin). On a server, `ATLAS_TOKEN` takes a person's invite token and the agent sees only what that person sees.
 
+**Against the cloud.** Sign the MCP in once with your Visant account (device flow: it prints one link, you approve it):
+
+```
+ATLAS_URL=https://atlas.visantlabs.com npm run mcp:entrar
+claude mcp add atlas -e ATLAS_URL=https://atlas.visantlabs.com -- node /path/to/visant-atlas/scripts/atlas-mcp.mjs
+```
+
+The tokens are stored encrypted in your user config folder (`%LOCALAPPDATA%\visant-atlas` on Windows, `~/.config/visant-atlas` elsewhere), never in the repo or `.env`, and only go to the Atlas you signed in to. The MCP refreshes them on its own; `npm run mcp:entrar -- --sair` forgets them. It opens your own workspace; to work in a workspace you were invited to (and accepted), set `ATLAS_WORKSPACE=<workspace id>`.
+
 ## Run in the cloud
 
 The same Atlas can run hosted, with one workspace per Visant account and "Sign in with Visant" as the front door (`ATLAS_MODO=nuvem`). Nothing changes in local mode.
@@ -125,7 +134,8 @@ The same Atlas can run hosted, with one workspace per Visant account and "Sign i
 - Every route except the page, the UI files, `/api/saude` and `/api/auth/*` needs a Visant session. The first sign-in creates the account's workspace from `exemplo/`; that account is its admin.
 - Invite links keep working inside a workspace: the owner creates them with the invite button next to **View as**, and they look like `/?w=<workspace>&t=<token>`.
 - AI capture always goes through the Visant API and spends the account's credits; no provider keys live on the server. Connectors are off in the cloud.
-- `GET /api/workspace/zip` downloads the whole workspace, to run it locally whenever you want.
+- `GET /api/workspace/zip` downloads the whole workspace, to run it locally whenever you want. `POST /api/workspace/importar` (owner only; the download and import buttons sit in the account dock) replaces the workspace with a zip in the same format: every entry is checked first (paths, allowed folders and file types, uncompressed size against `ATLAS_COTA_MB`), then the swap happens at once and the previous workspace is kept as one backup (`<workspace>.anterior`), which counts in the quota. Fields that become links, images or colors (`img`, `logo`, `url`, `cores`…) must be https/`/midia/` URLs or hex/oklch colors, or the whole import is refused; the page itself runs under a CSP with no inline script. Invites and sessions stay; they never travel in the zip. To move a local workspace to the cloud: `npm run exportar`, then import the file.
+- Agents can call the API with `Authorization: Bearer <Visant access token>` (issued to the `visant-atlas` client) instead of the cookie: Atlas checks it with Visant (`/oauth/userinfo`, cached by hash for 10 s, rejections for 60 s) and opens the same workspace the sign-in would. `X-Atlas-Workspace` picks a workspace only where that account accepted an invite. Bearer requests skip the Origin check (no cookie) but keep the per-account rate limit.
 
 | Variable | |
 |---|---|
@@ -153,6 +163,9 @@ docker run -p 5208:5208 -v atlas-data:/data -e ATLAS_URL_PUBLICA=https://atlas.e
 | `npm run connect` / `sync` | adds a tool and pulls its tasks |
 | `npm run invite -- <person>` | prints a personal link once; `--cargo <role>` for a new person, `--revogar` revokes it. The owner can also do it from the invite button next to **View as** |
 | `npm run mcp` | starts the MCP server over stdio (agents usually start it themselves) |
+| `npm run mcp:entrar` | signs the MCP in with your Visant account to talk to a cloud Atlas (`ATLAS_URL`) |
+| `npm run exportar -- [file.zip]` | zips the local workspace in the format the cloud imports (no sessions, invites or temp files) |
+| `npm run vendor:libs` | copies force-graph, d3-force and sortablejs (pinned devDependencies) into `ui/vendor/`; the page loads no script from a CDN |
 | `npm test` | runs the tests |
 | `npm run check:secrets` | checks for private names and secrets before a push |
 

@@ -45,6 +45,12 @@ export function pessoaDoToken(acessos, token, sub) {
   return pessoa && (sub === undefined || v.sub === sub) ? pessoa : null;
 }
 
+/** Pessoa cujo convite foi aceito pela conta `sub` (nuvem, pedido com Bearer: não há link, há a conta). */
+export function pessoaDoSub(acessos, sub) {
+  if (!sub) return null;
+  return Object.entries(acessos.tokens || {}).find(([, v]) => v.sub === sub)?.[0] || null;
+}
+
 const CAMPOS_COMERCIAIS = ["deals", "propostas"];
 function podarFicha(f, q) {
   if (!f) return f;

@@ -11,3 +11,6 @@ antes/
 depois/
 *.local.*
 PLAN-*.md
+atlas-workspace-*.zip
+*.anterior/
+*.importando-*/
