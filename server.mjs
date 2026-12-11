@@ -11,8 +11,8 @@ import { RAIZ, NUVEM, ws, noWorkspace, semear, config } from "./scripts/lugar.mj
 import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
 import { gerarJson, iaPronta } from "./scripts/ia.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
-import { identificar, trocarToken, veMarca, lerAcessos, opcoesPrevia, cookie } from "./scripts/identidade.mjs";
-import { podarMapa } from "./scripts/acessos.mjs";
+import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPrevia, cookie } from "./scripts/identidade.mjs";
+import { podarMapa, convidar, revogar } from "./scripts/acessos.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
@@ -365,7 +365,7 @@ async function atender(req, res, url, { dono } = {}) {
     if (p === "/api/eu" && req.method === "GET") {
       const pessoas = board().pessoas || [], nomeDe = (id) => pessoas.find((x) => x.id === id)?.nome || id;
       const quemDe = (x) => ({ pessoa: x.pessoa, nome: x.pessoa ? nomeDe(x.pessoa) : null, cargo: x.cargo, cargoNome: x.nome, permite: [...x.permite] });
-      return json(res, 200, { ...quemDe(q), local: local && !NUVEM, ...(NUVEM && { nuvem: true, workspace: basename(ws().raiz) }), previa: previa ? { como: previa.como, de: quemDe(previa.de) } : null,
+      return json(res, 200, { ...quemDe(q), local: local && !NUVEM, convida: !!local, ...(NUVEM && { nuvem: true, workspace: basename(ws().raiz) }), previa: previa ? { como: previa.como, de: quemDe(previa.de) } : null,
         opcoesPrevia: (previa?.de || q).permite.has("previa") ? opcoesPrevia(lerAcessos(), nomeDe) : [] });
     }
     // ícone de cada categoria (tipo → nome no Phosphor), em dados/_icones.json
@@ -474,6 +474,24 @@ async function atender(req, res, url, { dono } = {}) {
       return json(res, 200, { ok: true });
     }
 
+    // convites: só o dono do workspace cria, lista e revoga links pessoais (mesma regra do npm run invite)
+    if (p === "/api/convites" || p.startsWith("/api/convites/")) {
+      if (!local) return json(res, 403, { erro: "Só o dono do workspace convida." });
+      const a = lerAcessos(), time = board().pessoas || [], nomeDe = (id) => time.find((x) => x.id === id)?.nome || id;
+      if (p === "/api/convites" && req.method === "GET") return json(res, 200, {
+        cargos: Object.entries(a.cargos).map(([id, c]) => ({ id, nome: c.nome })),
+        pessoas: Object.entries(a.pessoas).map(([id, v]) => ({ id, nome: nomeDe(id), cargo: v.cargo, convite: a.tokens?.[id]?.criado || null })),
+        time: time.filter((x) => !a.pessoas[x.id]).map((x) => ({ id: x.id, nome: x.nome })), // do board, ainda sem acesso
+      });
+      if (p === "/api/convites" && req.method === "POST") {
+        const { pessoa, cargo } = await corpo(req), token = convidar(a, pessoa, { cargo: cargo || undefined });
+        gravarAcessos(a);
+        const base = NUVEM ? process.env.ATLAS_URL_PUBLICA.replace(/\/$/, "") : process.env.ATLAS_URL || `http://${req.headers.host}`;
+        return json(res, 200, { pessoa, link: `${base}/?${NUVEM ? `w=${basename(ws().raiz)}&` : ""}t=${token}` });
+      }
+      if ((m = p.match(/^\/api\/convites\/([a-z0-9-]+)$/)) && req.method === "DELETE") { revogar(a, m[1]); gravarAcessos(a); return json(res, 200, { pessoa: m[1] }); }
+      return json(res, 404, { erro: "não achei" });
+    }
     // o workspace inteiro num zip: o dado é de quem é dono (na nuvem, pra rodar local quando quiser)
     if (p === "/api/workspace/zip" && req.method === "GET") {
       if (!local) return json(res, 403, { erro: "Só o dono do workspace baixa o zip." });

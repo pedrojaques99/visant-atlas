@@ -104,3 +104,13 @@ test("Quadro: moving a task needs moverTarefa and a valid board status", async (
   const some = await fetch(`${BASE}/api/board/tarefa/NAO-EXISTE/estado`, { method: "POST", body: JSON.stringify({ para: "review" }) });
   assert.equal(some.status, 404);
 });
+test("invites: the local owner creates and revokes links; a remote admin cannot", async () => {
+  const r = await (await fetch(`${BASE}/api/convites`, { method: "POST", body: JSON.stringify({ pessoa: "bia" }) })).json();
+  const t = new URL(r.link).searchParams.get("t");
+  assert.ok(t && !new URL(r.link).searchParams.has("w"));
+  assert.equal((await pede("/api/eu", { token: t }).then((x) => x.json())).pessoa, "bia");
+  assert.equal((await pede("/api/eu", { token: "tok-bia" })).status, 401, "a new link replaces the old one");
+  assert.equal((await pede("/api/convites", { token: t })).status, 403);
+  assert.equal((await fetch(`${BASE}/api/convites/bia`, { method: "DELETE" })).status, 200);
+  assert.equal((await pede("/api/eu", { token: t })).status, 401);
+});

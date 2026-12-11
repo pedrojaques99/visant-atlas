@@ -2,7 +2,7 @@
 // Em qualquer outro lugar, só com o link pessoal: /?t=<token> vira um cookie HttpOnly e o token sai da URL.
 // Sem identidade fora da máquina: 401. Na nuvem quem diz se é dono é a sessão Visant (server.mjs → identificar(req, { dono })),
 // e o convite traz também o workspace: /?w=<id>&t=<token> (o cookie atlas_w diz em qual workspace o token vale). Regras do que cada um vê e faz: scripts/acessos.mjs.
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { ws } from "./lugar.mjs";
 import { quem, pessoaDoToken } from "./acessos.mjs";
@@ -14,6 +14,8 @@ export const lerAcessos = () => {
   const f = join(ws().dados, "_acessos.json");
   return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : { cargos: { admin: { nome: "Admin", permite: [] } }, pessoas: {}, tokens: {} };
 };
+
+export const gravarAcessos = (a) => { const f = join(ws().dados, "_acessos.json"); writeFileSync(f + ".tmp", JSON.stringify(a, null, 2)); renameSync(f + ".tmp", f); };
 
 /** Pedido feito na própria máquina, sem proxy no meio (um proxy reverso manda X-Forwarded-For). */
 export const ehLocal = (req) => LOOPBACK.test(req.socket.remoteAddress || "") && !req.headers["x-forwarded-for"] && !req.headers.forwarded;

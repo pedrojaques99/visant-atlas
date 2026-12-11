@@ -123,7 +123,7 @@ claude mcp add atlas -- node /caminho/do/visant-atlas/scripts/atlas-mcp.mjs
 O mesmo Atlas pode rodar hospedado, com um workspace por conta da Visant e o "Entrar com Visant" como porta de entrada (`ATLAS_MODO=nuvem`). No modo local nada muda.
 
 - Toda rota, menos a página, os arquivos da UI, `/api/saude` e `/api/auth/*`, pede a sessão Visant. A primeira entrada cria o workspace da conta a partir do `exemplo/`, e essa conta é a admin dele.
-- O link de convite continua valendo dentro do workspace: `/?w=<workspace>&t=<token>` (o id do workspace vem do `/api/eu`).
+- O link de convite continua valendo dentro do workspace: o dono cria pelo botão de convite ao lado do **Ver como**, e ele fica `/?w=<workspace>&t=<token>`.
 - A captura por IA passa sempre pela API da Visant e gasta os créditos da conta; o servidor não guarda chave de provedor. Conectores ficam desligados na nuvem.
 - `GET /api/workspace/zip` baixa o workspace inteiro, pra rodar local quando quiser.
 
@@ -150,7 +150,7 @@ docker run -p 5208:5208 -v atlas-data:/data -e ATLAS_URL_PUBLICA=https://atlas.e
 | `npm run doctor` | confere tudo o que o Atlas precisa e diz como resolver o que falta |
 | `npm run dev` | só o servidor, na porta 5208 (`PORT` muda) |
 | `npm run connect` / `sync` | conecta uma ferramenta e puxa as tarefas |
-| `npm run invite -- <pessoa>` | imprime o link pessoal uma vez; `--revogar` revoga |
+| `npm run invite -- <pessoa>` | imprime o link pessoal uma vez; `--cargo <cargo>` pra pessoa nova, `--revogar` revoga. O dono também faz isso pelo botão de convite ao lado do **Ver como** |
 | `npm run mcp` | sobe o servidor MCP por stdio (normalmente o agente sobe sozinho) |
 | `npm test` | roda os testes |
 | `npm run check:secrets` | procura nomes privados e segredos antes do push |

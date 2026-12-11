@@ -146,6 +146,9 @@
   #entrar p { margin: 0; color: var(--muted); text-wrap: pretty; }
   #entrar .btn { height: var(--h-dock); margin-top: 6px; background: var(--gosto); color: #0c0c0c; transition: transform var(--dur-press) var(--ease-out); }
   #entrar .btn:active { transform: scale(.97); } #entrar .btn:focus-visible { outline: 0; box-shadow: var(--focus); }
+  .convidar { background: none; border: 0; padding: 7px; border-radius: var(--r-in); display: grid; cursor: pointer; } .convidar img { width: 15px; opacity: .7; } .convidar:hover img { opacity: 1; }
+  .convites { display: grid; gap: 6px; } .convites .linha { display: flex; align-items: center; gap: 8px; } .convites .linha .nm { flex: 1; min-width: 0; } .convites .linha small { color: var(--muted); }
+  .convites .novo { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; } .convites .link { display: flex; gap: 8px; }
   #conta { position: fixed; right: calc(var(--dir) + var(--g)); bottom: var(--g); z-index: 4; } #conta:empty { display: none; } /* canto de baixo à direita: o topo já está cheio */
   #conta .btn { height: var(--h-dock); }
   .conta { display: flex; align-items: center; gap: 8px; height: var(--h-dock); box-sizing: border-box; padding: 0 4px 0 8px; font-size: 13px; }
@@ -563,7 +566,7 @@
   <div class="dock marca"><canvas id="marcaGlifo" width="60" height="60"></canvas><div><small>Visant Atlas</small><div class="sel" id="trocaMapa"></div></div></div>
   <visant-segmented class="dock seg" id="visoes" data-i18n-aria="top.views"></visant-segmented>
   <label class="dock busca"><img data-icon="search" alt="" /><input id="busca" data-i18n-placeholder="search.placeholder" /></label>
-  <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div></div>
+  <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div><button class="convidar" id="btnConvites" hidden data-i18n-aria="invite.open" data-i18n-title="invite.open"><img data-icon="ph:user-plus" alt="" /></button></div>
   <div class="direita" id="direita"></div>
 </header>
 <div id="conta"></div>
@@ -1276,7 +1279,7 @@ function topo() {
   $("visoes").querySelectorAll("button").forEach((b) => (b.onclick = () => trocarVisao(b.dataset.v)));
   const rev = mapa.nos.filter(precisaRevisar).length;
   $("direita").innerHTML = mapa.agencia
-    ? (pode("sincronizar") ? `<button class="dock sync" id="btnSync" title="${t("top.syncTitle")}"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })} <img data-icon="refresh-cw" alt="" /></button>`
+    ? EU.nuvem ? "" : (pode("sincronizar") ? `<button class="dock sync" id="btnSync" title="${t("top.syncTitle")}"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })} <img data-icon="refresh-cw" alt="" /></button>`
       : `<span class="dock sync so"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })}</span>`)
     : pode("capturar") ? `<button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${rev}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="${COR.bg}" alt="" /><span class="rot">${t("top.capture")}</span></button>` : "";
   iconesEm($("visoes")); iconesEm($("direita"));
@@ -1880,7 +1883,7 @@ function abrirRevisar() {
 // ---------- capturar ----------
 function abaCapturar(aba) {
   const pend = mapa.pendentes || [];
-  const corpoIA = `<p class="dica">${t("capture.hint")}</p>
+  const corpoIA = `<p class="dica">${t("capture.hint")}${EU.nuvem ? " " + t("capture.credits") : ""}</p>
     <input class="txt" id="cOrigem" placeholder="${t("capture.originPh")}" />
     <textarea id="cTexto" rows="8" placeholder="${t("capture.textPh")}"></textarea>
     <div><button class="btn" id="cExtrair">${t("capture.extract")}</button></div><div id="cProps" style="display:grid;gap:8px">${pend.map(cardPend).join("")}</div>`;
@@ -2015,6 +2018,25 @@ function seletor(raiz, { grupos, valor, rotulo, aoMudar, aoApontar, busca, semGl
   document.addEventListener("pointerdown", (e) => { if (!raiz.contains(e.target)) abrir(false); });
   raiz.__escolher = escolher;
   pintarGatilho();
+}
+
+// ---------- convites (só o dono do workspace): link pessoal por pessoa, com cargo ----------
+if (EU.convida) { $("btnConvites").hidden = false; $("btnConvites").onclick = () => abrirConvites(); }
+async function abrirConvites(link) {
+  const d = await fetch("/api/convites").then((r) => r.json());
+  const cargo = (id) => d.cargos.find((c) => c.id === id)?.nome || id;
+  dialogo(t("invite.title"), `<div class="convites"><p class="dica">${t("invite.hint")}</p>
+    ${link ? `<div class="link"><input class="txt" id="cvLink" readonly value="${esc(link)}" /><button class="btn" id="cvCopiar">${t("invite.copy")}</button></div><p class="dica">${t("invite.once")}</p>` : ""}
+    ${d.pessoas.map((p) => `<div class="linha"><span class="nm">${esc(p.nome)} <small>· ${esc(cargo(p.cargo))}${p.convite ? ` · ${t("invite.since", { d: fmtData(p.convite) })}` : ""}</small></span>
+      <button class="mini" data-novo="${esc(p.id)}">${t(p.convite ? "invite.newLink" : "invite.create")}</button>${p.convite ? `<button class="mini" data-revoga="${esc(p.id)}">${t("invite.revoke")}</button>` : ""}</div>`).join("")}
+    <div class="novo"><input class="txt" id="cvPessoa" list="cvTime" placeholder="${t("invite.personPh")}" autocomplete="off" /><datalist id="cvTime">${d.time.map((x) => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join("")}</datalist>
+      <select class="txt" id="cvCargo">${d.cargos.map((c) => `<option value="${esc(c.id)}"${c.id === "freelancer" ? " selected" : ""}>${esc(c.nome)}</option>`).join("")}</select>
+      <button class="btn" id="cvCriar">${t("invite.create")}</button></div></div>`);
+  const criar = async (pessoa, cg) => { try { abrirConvites((await post("/api/convites", { pessoa, cargo: cg })).link); } catch (e) { toast(e.message); } };
+  $("dlg").querySelectorAll("[data-novo]").forEach((b) => (b.onclick = () => criar(b.dataset.novo)));
+  $("dlg").querySelectorAll("[data-revoga]").forEach((b) => (b.onclick = async () => { await fetch(`/api/convites/${b.dataset.revoga}`, { method: "DELETE" }); toast(t("invite.revoked")); abrirConvites(); }));
+  $("cvCriar").onclick = () => { const p = $("cvPessoa").value.trim().toLowerCase(); if (!p) return $("cvPessoa").focus(); criar(p, $("cvCargo").value); };
+  if (link) $("cvCopiar").onclick = async () => { try { await navigator.clipboard.writeText(link); toast(t("invite.copied")); } catch { $("cvLink").select(); } };
 }
 
 // ---------- prévia de acesso (só admin): o servidor responde como o cargo escolhido ----------

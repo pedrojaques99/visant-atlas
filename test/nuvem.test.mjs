@@ -100,6 +100,28 @@ test("invite link works inside the inviter's workspace, with the invite's role",
   assert.equal(outro.workspace, id("conta-b")); assert.equal(outro.cargo, "admin");
 });
 
+test("cloud invites: the owner creates a link, the invitee uses it, the owner revokes it; nobody else manages invites", async () => {
+  const post = (sid, body, o = {}) => pede("/api/convites", sid, { method: "POST", body: JSON.stringify(body), ...o });
+  assert.equal((await post(null, { pessoa: "rui", cargo: "freelancer" })).status, 401);
+  assert.equal((await post("sid-a", { pessoa: "rui" })).status, 400, "a new person needs a role");
+  assert.equal((await post("sid-a", { pessoa: "rui", cargo: "rei" })).status, 400);
+  const r = await (await post("sid-a", { pessoa: "rui", cargo: "freelancer" })).json();
+  const link = new URL(r.link);
+  assert.equal(link.origin, "https://atlas.exemplo.test"); assert.equal(link.searchParams.get("w"), id("conta-a"));
+  const lista = await (await pede("/api/convites", "sid-a")).json();
+  assert.ok(lista.pessoas.some((x) => x.id === "rui" && x.cargo === "freelancer" && x.convite));
+  assert.ok(lista.cargos.some((c) => c.id === "freelancer"));
+  const entra = await pede(link.pathname + link.search);
+  const ck = `atlas_visant=sid-b; ${entra.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ")}`;
+  const eu = await (await pede("/api/eu", null, { headers: { cookie: ck } })).json();
+  assert.equal(eu.workspace, id("conta-a")); assert.equal(eu.pessoa, "rui"); assert.equal(eu.convida, false);
+  assert.equal((await post(null, { pessoa: "intruso", cargo: "admin" }, { headers: { cookie: ck } })).status, 403, "the invitee cannot invite");
+  assert.equal((await pede("/api/convites", null, { headers: { cookie: ck } })).status, 403);
+  assert.equal((await pede("/api/convites/rui", "sid-a", { method: "DELETE" })).status, 200);
+  const depois = await (await pede("/api/eu", null, { headers: { cookie: ck } })).json();
+  assert.equal(depois.workspace, id("conta-b"), "revoked: back to their own workspace");
+});
+
 test("limits: request body size and per-account rate", async () => {
   const grande = await pede("/api/mapa/orla/decisao", "sid-a", { method: "POST", body: JSON.stringify({ titulo: "x", oque: "y".repeat(60000) }) });
   assert.equal(grande.status, 413);
@@ -133,7 +155,8 @@ test("cloud AI goes through the Visant provider; no credits is a clear 402 with 
     writeFileSync(arq, JSON.stringify(ss));
     const r = await fetch(`${s.base}/api/mapa/orla/extrair`, { method: "POST", headers: { cookie: "atlas_visant=sid-a" }, body: JSON.stringify({ texto: "a cor é verde" }) });
     assert.equal(r.status, 402);
-    assert.deepEqual(await r.json(), { erro: "Sem créditos na conta da Visant pra usar a IA. O mapa segue funcionando.", codigo: "semCreditos", planos: "https://planos.exemplo.test" });
+    const j = await r.json();
+    assert.equal(j.codigo, "semCreditos"); assert.equal(j.planos, "https://planos.exemplo.test"); assert.match(j.erro, /sua conta da Visant/);
     assert.equal(pedido.url, "/api/ai/json"); assert.equal(pedido.auth, "Bearer AT-A"); assert.equal(pedido.corpo.temperature, 0.2);
     assert.ok(pedido.corpo.prompt.includes("a cor é verde") && pedido.corpo.schema.properties.decisoes);
   } finally { api.close(); }

@@ -76,7 +76,7 @@ async function gerarVisant(prompt, schema, model) {
   });
   if (r.status === 402) {
     const d = await r.json().catch(() => ({}));
-    throw Object.assign(new Error("Sem créditos na conta da Visant pra usar a IA. O mapa segue funcionando."), { status: 402, codigo: "semCreditos", planos: d.plansUrl || null });
+    throw Object.assign(new Error("Sem créditos na sua conta da Visant. A IA usa os créditos de quem captura, mesmo no workspace de outra pessoa; o mapa segue funcionando."), { status: 402, codigo: "semCreditos", planos: d.plansUrl || null });
   }
   if (r.status === 401 || r.status === 403) throw Object.assign(new Error("A conta da Visant não autorizou a IA. Entre de novo."), { status: 401, codigo: "semSessao" });
   if (!r.ok) throw Object.assign(new Error(`IA da Visant ${r.status}`), { status: 502 });

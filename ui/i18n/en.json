@@ -369,5 +369,18 @@
   "account.error": "Couldn't sign in with Visant. Try again.",
   "cloud.title": "Every decision behind your brands, in one map.",
   "cloud.text": "Sign in with your Visant account. The first time, you get an example map to explore.",
-  "cloud.plans": "See plans"
+  "cloud.plans": "See plans",
+  "invite.open": "Invite people",
+  "invite.title": "Invites",
+  "invite.hint": "Each person gets a personal link. The role decides what they see.",
+  "invite.create": "Create link",
+  "invite.newLink": "New link",
+  "invite.revoke": "Revoke",
+  "invite.revoked": "Link revoked.",
+  "invite.since": "link since {d}",
+  "invite.personPh": "Person (id, e.g. bia)",
+  "invite.copy": "Copy",
+  "invite.copied": "Link copied.",
+  "invite.once": "This link shows only once. A new link replaces the old one.",
+  "capture.credits": "AI uses the credits of your own Visant account, even in someone else's workspace."
 }
