@@ -16,8 +16,9 @@ export const LIBS = [
   ["sortablejs/modular/sortable.esm.js", "sortable.esm.js"],
 ];
 
+const semCR = (f) => readFileSync(f, "utf8").replace(/\r\n/g, "\n"); // o git pode trocar o fim de linha no checkout
 export function conferirLibs() {
-  return LIBS.filter(([de, para]) => { const a = join(RAIZ, "node_modules", de), b = join(RAIZ, "ui", "vendor", para); return !existsSync(a) || !existsSync(b) || !readFileSync(a).equals(readFileSync(b)); }).map(([, p]) => p);
+  return LIBS.filter(([de, para]) => { const a = join(RAIZ, "node_modules", de), b = join(RAIZ, "ui", "vendor", para); return !existsSync(a) || !existsSync(b) || semCR(a) !== semCR(b); }).map(([, p]) => p);
 }
 
 if (process.argv[1]?.endsWith("vendor-libs.mjs")) {
