@@ -2,17 +2,15 @@
 // local owner, as a remote person with a personal link, and as a stranger. "Remote" = request with X-Forwarded-For.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashToken } from "../scripts/acessos.mjs";
+import { subirServidor, RAIZ } from "./_servidor.mjs";
 
-const RAIZ = join(import.meta.dirname, "..");
-const PORTA = 5290 + Math.floor(Math.random() * 50);
-const BASE = `http://127.0.0.1:${PORTA}`;
 const REMOTO = { "x-forwarded-for": "203.0.113.7" };
-let dir, srv;
+let dir, S, BASE;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "atlas-"));
@@ -21,11 +19,9 @@ before(async () => {
   a.pessoas.caio = { cargo: "freelancer" }; // sem tarefa nenhuma
   a.tokens = { bia: { hash: hashToken("tok-bia") }, caio: { hash: hashToken("tok-caio") } };
   writeFileSync(arq, JSON.stringify(a));
-  srv = spawn(process.execPath, [join(RAIZ, "server.mjs")], { env: { ...process.env, ATLAS_DIR: dir, PORT: String(PORTA) }, stdio: "pipe" });
-  for (let i = 0; i < 150; i++) { try { await fetch(`${BASE}/ui/index.html`); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
-  throw new Error("server did not start");
+  S = await subirServidor({ ATLAS_DIR: dir }); BASE = S.base;
 });
-after(() => { srv?.kill(); rmSync(dir, { recursive: true, force: true }); });
+after(async () => { await S?.parar(); rmSync(dir, { recursive: true, force: true }); });
 
 const pede = (p, { token, ...o } = {}) => fetch(BASE + p, { redirect: "manual", ...o, headers: { ...REMOTO, ...(token && { cookie: `atlas_t=${token}` }), ...o.headers } });
 
@@ -49,9 +45,35 @@ test("freelancer sees only their own tasks", async () => {
   assert.deepEqual(tarefas, ["T-2", "T-3"]);
   assert.equal(m.acesso.cargo, "freelancer");
 });
-test("freelancer cannot write decisions", async () => {
-  const r = await pede("/api/mapa/orla/decisao", { token: "tok-bia", method: "POST", body: JSON.stringify({ titulo: "x" }) });
-  assert.equal(r.status, 403);
+const orla = () => readFileSync(join(dir, "dados", "orla.json"), "utf8");
+test("freelancer cannot write: decisions, icons, pending items and replacements stay as they were on disk", async () => {
+  const m = JSON.parse(orla()); m.pendentes = [{ pid: "pX1", titulo: "pendente", origem: "sugestão" }]; writeFileSync(join(dir, "dados", "orla.json"), JSON.stringify(m, null, 2));
+  const antes = orla(), icones = join(dir, "dados", "_icones.json"), iconesAntes = existsSync(icones) && readFileSync(icones, "utf8");
+  assert.equal((await pede("/api/mapa/orla/decisao", { token: "tok-bia", method: "POST", body: JSON.stringify({ titulo: "x" }) })).status, 403);
+  assert.equal((await pede("/api/icones", { token: "tok-bia", method: "PUT", body: JSON.stringify({ tipo: "marca", icone: "acorn" }) })).status, 403);
+  assert.equal((await pede("/api/mapa/orla/pendente/pX1", { token: "tok-bia" })).status, 404, "GET never mutates");
+  assert.equal((await pede("/api/mapa/orla/pendente/pX1", { token: "tok-bia", method: "DELETE" })).status, 403);
+  assert.equal((await pede("/api/mapa/orla/substituir/d-areia", { token: "tok-bia", method: "POST", body: "{}" })).status, 403);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(orla(), antes, "orla.json unchanged");
+  assert.equal(existsSync(icones) && readFileSync(icones, "utf8"), iconesAntes, "_icones.json unchanged");
+});
+const cru = (path, headers = {}, method = "GET") => new Promise((ok, erro) => request({ host: "127.0.0.1", port: S.porta, path, method, headers }, (r) => { r.resume(); ok(r); }).on("error", erro).end());
+test("no open redirect: ?como= and ?t= on a path like /.//evil stay on this site", async () => {
+  for (const p of ["/.//evil.example/?como=", "//evil.example/?como=", "/\\evil.example/?t=x"]) {
+    const r = await cru(p);
+    assert.equal(r.statusCode, 302, p); assert.match(r.headers.location, /^\/(?![/\\])/, p);
+  }
+});
+test("local owner needs a local Host (DNS rebinding) and, to write, a local Origin (cross-site POST)", async () => {
+  assert.equal((await cru("/api/eu", { host: "evil.example" })).statusCode, 401);
+  assert.equal((await cru("/api/eu", { host: `localhost:${S.porta}` })).statusCode, 200);
+  assert.equal((await cru("/api/eu", { host: `localhost:${S.porta + 1}` })).statusCode, 401);
+  const antes = orla();
+  const r = await fetch(`${BASE}/api/mapa/orla/decisao`, { method: "POST", headers: { origin: "https://evil.example" }, body: JSON.stringify({ titulo: "cross-site", oque: "x" }) });
+  assert.equal(r.status, 403); assert.equal(orla(), antes);
+  const ok = await fetch(`${BASE}/api/icones`, { method: "PUT", headers: { origin: `http://localhost:${S.porta}` }, body: JSON.stringify({ tipo: "gosto", icone: "" }) });
+  assert.equal(ok.status, 200);
 });
 test("freelancer without tasks sees no brand at all", async () => {
   assert.deepEqual((await (await pede("/api/indice", { token: "tok-caio" })).json()).map((i) => i.slug), ["agencia"]);

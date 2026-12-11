@@ -132,7 +132,7 @@ O mesmo Atlas pode rodar hospedado, com um workspace por conta da Visant e o "En
 | `ATLAS_MODO` | `nuvem` (padrão `local`) |
 | `NUVEM_DIR` | onde ficam os workspaces e as sessões (no Docker: `/data`, um volume) |
 | `ATLAS_URL_PUBLICA` | endereço público; o login volta em `<ele>/api/auth/callback/visant` (obrigatória) |
-| `ATLAS_SEGREDO` | chave que cifra os tokens da conta em repouso (obrigatória) |
+| `ATLAS_SEGREDO` | chave que cifra os tokens da conta em repouso (obrigatória, pelo menos 32 caracteres aleatórios) |
 | `VISANT_API` | padrão `https://api.visantlabs.com` |
 | `ATLAS_COTA_MB` · `ATLAS_MAX_UPLOAD_MB` · `ATLAS_TAXA_MIN` | tamanho do workspace (50), tamanho do pedido (2), pedidos de API por conta por minuto (300) |
 

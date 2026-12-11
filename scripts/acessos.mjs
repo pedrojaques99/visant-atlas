@@ -34,11 +34,15 @@ export const revogar = (acessos, pessoa) => { delete (acessos.tokens || {})[pess
 
 export const pode = (q, coisa) => !!q?.permite.has(coisa);
 
-/** Pessoa dona do token (o arquivo guarda só o hash). */
-export function pessoaDoToken(acessos, token) {
+/**
+ * Pessoa dona do token (o arquivo guarda só o hash). Com `sub` (nuvem): o token só vale pra conta da Visant que aceitou
+ * o convite (gravada em `sub` junto do hash); convite ainda não aceito não abre nada.
+ */
+export function pessoaDoToken(acessos, token, sub) {
   if (!token) return null;
   const h = hashToken(token);
-  return Object.entries(acessos.tokens || {}).find(([, v]) => v.hash === h)?.[0] || null;
+  const [pessoa, v] = Object.entries(acessos.tokens || {}).find(([, v]) => v.hash === h) || [];
+  return pessoa && (sub === undefined || v.sub === sub) ? pessoa : null;
 }
 
 const CAMPOS_COMERCIAIS = ["deals", "propostas"];

@@ -2,26 +2,23 @@
 // over stdio, the way Claude Code or another agent would. Reads summarize the brand; writes land on disk marked "agente".
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
-const RAIZ = join(import.meta.dirname, "..");
-const PORTA = 5350 + Math.floor(Math.random() * 50);
-let dir, srv, mcp;
+import { subirServidor, RAIZ } from "./_servidor.mjs";
+let dir, S, mcp;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "atlas-mcp-"));
   cpSync(join(RAIZ, "exemplo"), dir, { recursive: true });
-  srv = spawn(process.execPath, [join(RAIZ, "server.mjs")], { env: { ...process.env, ATLAS_DIR: dir, PORT: String(PORTA) }, stdio: "pipe" });
-  for (let i = 0; i < 150; i++) { try { await fetch(`http://127.0.0.1:${PORTA}/ui/index.html`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  S = await subirServidor({ ATLAS_DIR: dir });
   mcp = new Client({ name: "teste", version: "0" });
-  await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [join(RAIZ, "scripts", "atlas-mcp.mjs")], env: { ...process.env, ATLAS_URL: `http://127.0.0.1:${PORTA}` } }));
+  await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [join(RAIZ, "scripts", "atlas-mcp.mjs")], env: { ...process.env, ATLAS_URL: S.base } }));
 });
-after(async () => { await mcp?.close(); srv?.kill(); rmSync(dir, { recursive: true, force: true }); });
+after(async () => { await mcp?.close(); await S?.parar(); rmSync(dir, { recursive: true, force: true }); });
 
 const chama = async (name, args = {}) => { const r = await mcp.callTool({ name, arguments: args }); return { erro: !!r.isError, txt: r.content[0].text }; };
 
@@ -50,7 +47,6 @@ test("the references brief only reads", async () => {
   assert.equal(readFileSync(join(dir, "dados", "orla.json"), "utf8"), antes);
 });
 
-const base = `http://127.0.0.1:${PORTA}`;
 const disco = () => JSON.parse(readFileSync(join(dir, "dados", "orla.json"), "utf8"));
 test("atlas_direcao: the art-direction tree by axis, with gaps", async () => {
   const r = JSON.parse((await chama("atlas_direcao", { marca: "orla" })).txt);
@@ -70,11 +66,11 @@ test("suggest, accept (becomes a decision tied to its base), discard (remembered
   const r = await chama("atlas_sugerir", { marca: "orla", sugestoes: sug }); assert.ok(!r.erro, r.txt);
   const pend = disco().pendentes.filter((p) => p.origem === "sugestão"); assert.equal(pend.length, 2);
   assert.equal(pend[0].via, "agente");
-  const ok = await fetch(`${base}/api/mapa/orla/pendente/${pend[0].pid}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((x) => x.json());
+  const ok = await fetch(`${S.base}/api/mapa/orla/pendente/${pend[0].pid}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((x) => x.json());
   assert.equal(ok.no.eixo, "grafismo");
   const d = disco();
   assert.deepEqual(d.arestas.filter((a) => a.de === ok.no.id && a.tipo === "vem de").map((a) => a.para).sort(), ["d-mapa", "ref-cartas"]);
-  await fetch(`${base}/api/mapa/orla/pendente/${pend[1].pid}`, { method: "DELETE" });
+  await fetch(`${S.base}/api/mapa/orla/pendente/${pend[1].pid}`, { method: "DELETE" });
   const depois = disco();
   assert.equal(depois.pendentes.filter((p) => p.origem === "sugestão").length, 0);
   assert.equal(depois.recusadas.at(-1).titulo, "Teal accent");
@@ -82,6 +78,6 @@ test("suggest, accept (becomes a decision tied to its base), discard (remembered
   assert.ok(arv.eixos.grafismo.vale.some((x) => x.includes("Route line")));
 });
 test("in-app suggest without AI configured says so instead of failing", async () => {
-  const r = await fetch(`${base}/api/mapa/orla/sugerir`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  const r = await fetch(`${S.base}/api/mapa/orla/sugerir`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   if (r.status === 400) assert.equal((await r.json()).codigo, "semIA");
 });

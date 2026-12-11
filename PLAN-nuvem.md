@@ -24,7 +24,7 @@ O que já existe:
 
 - **Fase 1.** `ws()` em `scripts/lugar.mjs` (AsyncLocalStorage); servidor e CLIs leem o workspace por ele; cache por workspace. Local sem mudança.
 - **Fase 2.** `ATLAS_MODO=nuvem` com `NUVEM_DIR`, `ATLAS_URL_PUBLICA` e `ATLAS_SEGREDO`. Workspace por conta em `NUVEM_DIR/<sha256 do sub>`, semeado do `exemplo/`. Mídia confinada ao workspace. Cota, limite de corpo e taxa por conta. Conectores desligados na nuvem (o config é da conta). `GET /api/saude`, `GET /api/workspace/zip` (fflate, só o dono). Tela de entrar quando não há sessão.
-- **Convites.** O dono cria, lista e revoga links pela tela (botão ao lado do "Ver como") ou por `POST/GET/DELETE /api/convites`; na nuvem o link é `/?w=<workspace>&t=<token>`. Mesma regra do `npm run invite`.
+- **Convites.** Abrir o link só mostra a tela de aceite; aceitar (POST) prende o token à conta da Visant de quem aceitou, e nenhuma outra conta usa o mesmo link. Sair apaga os cookies de convite, e há o botão "voltar pro meu workspace". O dono cria, lista e revoga links pela tela (botão ao lado do "Ver como") ou por `POST/GET/DELETE /api/convites`; na nuvem o link é `/?w=<workspace>&t=<token>`. Mesma regra do `npm run invite`.
 - **Fase 3.** Provedor `visant` (`POST /api/ai/json`, contrato confirmado pela plataforma), forçado na nuvem. Tokens cifrados (AES-256-GCM) e refresh que gira. Sem créditos: aviso com link de planos. Quem captura gasta os créditos da própria conta, mesmo no workspace de outra pessoa, e a tela diz isso.
 - **Fase 4.** `Dockerfile` (node:22-slim, usuário sem root, HEALTHCHECK em `/api/saude`, volume `/data`) e `.dockerignore`. README com "Rodar na nuvem".
 - Testes: isolamento entre duas contas (mapa, cache, mídia, zip), 401 sem sessão, semeadura, convites, limites e a IA com fetch falso.
@@ -35,6 +35,8 @@ O que falta:
 - **Backup** diário do volume.
 - **Importar** um workspace (zip) pra nuvem: fase 5.
 - Taxa por conta fica na memória: zera ao reiniciar e não vale entre várias instâncias.
+- Tirar do event loop o zip do workspace e o `tamanho()` da cota (hoje são síncronos: um workspace grande trava os outros pedidos enquanto roda).
+- Revalidar a sessão com a Visant (conta desativada ou login revogado na plataforma hoje só cai quando o refresh falha ou a sessão de 30 dias vence).
 
 ## Fases
 

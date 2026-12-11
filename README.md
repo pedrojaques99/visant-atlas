@@ -132,7 +132,7 @@ The same Atlas can run hosted, with one workspace per Visant account and "Sign i
 | `ATLAS_MODO` | `nuvem` (default `local`) |
 | `NUVEM_DIR` | where workspaces and sessions live (Docker: `/data`, a volume) |
 | `ATLAS_URL_PUBLICA` | public address; sign-in returns to `<it>/api/auth/callback/visant` (required) |
-| `ATLAS_SEGREDO` | key that encrypts account tokens at rest (required) |
+| `ATLAS_SEGREDO` | key that encrypts account tokens at rest (required, at least 32 random characters) |
 | `VISANT_API` | default `https://api.visantlabs.com` |
 | `ATLAS_COTA_MB` · `ATLAS_MAX_UPLOAD_MB` · `ATLAS_TAXA_MIN` | workspace size (50), request size (2), API requests per account per minute (300) |
 

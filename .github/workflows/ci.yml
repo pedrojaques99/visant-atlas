@@ -17,6 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run setup
       - run: npm test
+        timeout-minutes: 5 # um servidor ou socket esquecido trava o runner: falha rápido em vez de 15 min
       - run: npm run doctor
   secrets:
     runs-on: ubuntu-latest

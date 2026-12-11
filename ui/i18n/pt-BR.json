@@ -382,5 +382,12 @@
   "invite.copy": "Copiar",
   "invite.copied": "Link copiado.",
   "invite.once": "O link só aparece agora. Um link novo substitui o anterior.",
-  "capture.credits": "A IA usa os créditos da sua conta da Visant, mesmo no workspace de outra pessoa."
+  "capture.credits": "A IA usa os créditos da sua conta da Visant, mesmo no workspace de outra pessoa.",
+  "accept.title": "Convite pra {x}",
+  "accept.text": "Você entra como {x}, com a sua conta da Visant. Só esta conta vai poder usar o convite.",
+  "accept.yes": "Aceitar convite",
+  "accept.no": "Agora não",
+  "accept.invalid": "Este convite não vale mais.",
+  "accept.home": "Ir pro meu workspace",
+  "account.mine": "Voltar pro meu workspace"
 }

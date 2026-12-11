@@ -11,12 +11,12 @@ import { RAIZ, NUVEM, ws, noWorkspace, semear, config } from "./scripts/lugar.mj
 import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
 import { gerarJson, iaPronta } from "./scripts/ia.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
-import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPrevia, cookie } from "./scripts/identidade.mjs";
-import { podarMapa, convidar, revogar } from "./scripts/acessos.mjs";
+import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPrevia, cookie, origemLocal, COOKIE, COMO, WS, CONVITE } from "./scripts/identidade.mjs";
+import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
-const PORTA = Number(process.env.PORT) || 5208;
+const PORTA = process.env.PORT ? Number(process.env.PORT) : 5208; // 0 = porta livre (testes)
 // Nuvem (ATLAS_MODO=nuvem): um workspace por conta da Visant em NUVEM_DIR/<hash do sub>, com limites por conta.
 const NUVEM_DIR = NUVEM ? normalize(process.env.NUVEM_DIR || join(RAIZ, "nuvem")) : null;
 const MB = (v, padrao) => (Number(v) || padrao) * 1e6;
@@ -25,6 +25,7 @@ const MAX_CORPO = NUVEM ? MB(process.env.ATLAS_MAX_UPLOAD_MB, 2) : Infinity; // 
 const TAXA = Number(process.env.ATLAS_TAXA_MIN) || 300;          // pedidos de API por conta por minuto
 if (NUVEM) {
   for (const v of ["ATLAS_URL_PUBLICA", "ATLAS_SEGREDO"]) if (!process.env[v]) throw new Error(`ATLAS_MODO=nuvem precisa de ${v}`);
+  if (process.env.ATLAS_SEGREDO.length < 32) throw new Error("ATLAS_SEGREDO precisa de pelo menos 32 caracteres aleatórios");
   mkdirSync(NUVEM_DIR, { recursive: true });
 }
 // Entrar com Visant: no local é opcional (só mostra quem é) e as sessões ficam no workspace; na nuvem é a porta
@@ -47,7 +48,8 @@ const lerIcones = () => { try { return JSON.parse(readFileSync(join(ws().dados, 
 let _nomesIcones;
 const nomesIcones = () => (_nomesIcones ||= new Set(JSON.parse(readFileSync(join(RAIZ, "ui", "icones.json"), "utf8")).icones.map(([n]) => n)));
 const SEM_ACESSO = `<!DOCTYPE html><meta charset="utf-8"><title>Visant Atlas</title><body style="background:#0c0c0c;color:#ededed;font:15px/1.5 system-ui;display:grid;place-items:center;height:100vh;margin:0"><p>Open Atlas with your personal link. Ask the studio admin for one.<br><span style="opacity:.6">Abra o Atlas pelo seu link pessoal. Peça um ao admin do estúdio.</span></p>`;
-const json = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8" }); res.end(JSON.stringify(obj)); };
+// devolve true: `if (x) return json(...)` e `if (barrar()) return` param de verdade
+const json = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", ...(NUVEM && { "cache-control": "private, no-store", vary: "cookie" }) }); res.end(JSON.stringify(obj)); return true; };
 
 // ---------- entrega: compressão + ETag (304) + cache em memória invalidado por mtime ----------
 // A resposta pronta (bytes, br, gzip, etag) só é refeita quando algum arquivo de origem muda (mtime/tamanho) ou o dia vira.
@@ -57,8 +59,10 @@ function pacote(buf, tipo) {
   if (COMPRIMIVEL.test(tipo) && buf.length > 1024) { p.br = brotliCompressSync(buf, { params: { [ZC.BROTLI_PARAM_QUALITY]: 5 } }); p.gz = gzipSync(buf, { level: 6 }); }
   return p;
 }
-function entregar(req, res, p, cache = "no-cache") {
-  const h = { "content-type": p.tipo, "cache-control": cache, etag: p.etag, vary: "accept-encoding" };
+/** `publico`: igual pra todos (código da UI). Na nuvem o resto é do workspace: private + Vary: Cookie, nunca num cache compartilhado. */
+function entregar(req, res, p, cache = "no-cache", publico = false) {
+  const priv = NUVEM && !publico;
+  const h = { "content-type": p.tipo, "cache-control": priv ? "private, no-cache" : cache, etag: p.etag, vary: priv ? "accept-encoding, cookie" : "accept-encoding" };
   if (req.headers["if-none-match"] === p.etag) { res.writeHead(304, h); return res.end(); }
   const ae = req.headers["accept-encoding"] || ""; let corpo = p.buf;
   if (p.br && /\bbr\b/.test(ae)) { corpo = p.br; h["content-encoding"] = "br"; } else if (p.gz && /\bgzip\b/.test(ae)) { corpo = p.gz; h["content-encoding"] = "gzip"; }
@@ -79,10 +83,16 @@ function cacheado(chave, arqs, gerar, tipo = "application/json; charset=utf-8", 
   const v = gerar(), p = pacote(Buffer.isBuffer(v) ? v : Buffer.from(typeof v === "string" ? v : JSON.stringify(v)), tipo);
   mm.set(chave, { sig, p }); return p;
 }
+// conta bytes; passou do limite, para de ler (a resposta 413 sai com connection: close e o pedido é destruído)
 const corpo = (req) => new Promise((ok, erro) => {
-  let s = "", grande = false;
-  req.on("data", (c) => { if (grande) return; s += c; if (s.length > MAX_CORPO) { grande = true; s = ""; } });
-  req.on("end", () => { if (grande) return erro(Object.assign(new Error(`Envio grande demais (máximo ${MAX_CORPO / 1e6} MB).`), { status: 413 })); try { ok(s ? JSON.parse(s) : {}); } catch (e) { erro(e); } });
+  const partes = []; let n = 0;
+  const grande = (c) => {
+    n += c.length; if (n <= MAX_CORPO) return partes.push(c);
+    req.off("data", grande); req.pause();
+    erro(Object.assign(new Error(`Envio grande demais (máximo ${MAX_CORPO / 1e6} MB).`), { status: 413, cortar: true }));
+  };
+  req.on("data", grande);
+  req.on("end", () => { if (n > MAX_CORPO) return; const s = Buffer.concat(partes).toString("utf8"); try { ok(s ? JSON.parse(s) : {}); } catch (e) { erro(e); } });
 });
 
 /** Adiciona um nó de decisão e as arestas pros alvos que existem no mapa. */
@@ -251,22 +261,54 @@ createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   try {
     if (url.pathname === "/api/saude" && req.method === "GET") return json(res, 200, { ok: true, modo: NUVEM ? "nuvem" : "local" });
-    if (trocarToken(req, res, url)) return; // link pessoal (?t=) vira cookie antes de tudo, até antes de entrar
+    if (trocarToken(req, res, url, { nuvem: NUVEM })) return; // link pessoal (?t=) vira cookie antes de tudo, até antes de entrar
     return await (NUVEM ? nuvem(req, res, url) : atender(req, res, url));
   } catch (e) {
     if (!e.status) console.error(e);
+    if (e.cortar && !res.headersSent) { res.writeHead(413, { "content-type": "application/json; charset=utf-8", connection: "close" }); return res.end(JSON.stringify({ erro: e.message }), () => req.destroy()); }
     if (!res.headersSent) json(res, e.status || 500, { erro: String(e.message || e), ...(e.codigo && { codigo: e.codigo }), ...(e.planos && { planos: e.planos }) }); else res.end();
   }
 }).on("error", (e) => {
   if (e.code !== "EADDRINUSE") throw e;
   console.error(`Port ${PORTA} is already in use (maybe Atlas is already running). Another port: PORT=5209 npm run dev`);
   process.exit(1);
-}).listen(PORTA, () => console.log(`Visant Atlas at http://localhost:${PORTA} · ${NUVEM ? `nuvem, workspaces em ${NUVEM_DIR}` : `workspace ${ws().raiz}`}`));
+}).listen(PORTA, function () { console.log(`Visant Atlas at http://localhost:${this.address().port} · ${NUVEM ? `nuvem, workspaces em ${NUVEM_DIR}` : `workspace ${ws().raiz}`}`); });
 
 // ---------- nuvem: sessão → workspace ----------
 /** Pasta do workspace de uma conta: hash do sub (o sub nunca vira nome de pasta). */
 const idWorkspace = (sub) => createHash("sha256").update(String(sub)).digest("hex").slice(0, 32);
-const FORA = () => readFileSync(join(RAIZ, "ui", "index.html"), "utf8").replace("<html lang=\"pt-BR\">", "<html lang=\"pt-BR\" data-fora>");
+// a mesma página, marcada: data-fora (sem sessão → tela de entrar) ou data-convite (convite esperando o aceite)
+const marcada = (attr) => () => readFileSync(join(RAIZ, "ui", "index.html"), "utf8").replace("<html lang=\"pt-BR\">", `<html lang="pt-BR" ${attr}>`);
+const FORA = marcada("data-fora"), PEDE_ACEITE = marcada("data-convite");
+const ORIGEM = NUVEM ? new URL(process.env.ATLAS_URL_PUBLICA).origin : null;
+const SEGURO = NUVEM && ORIGEM.startsWith("https:") ? "; Secure" : "";
+const apaga = (nome) => `${nome}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${SEGURO}`;
+/** Convite que espera o aceite (cookie atlas_convite = "<workspace>.<token>"), se ainda vale. */
+function conviteEsperando(req) {
+  const [w, t] = String(cookie(req, CONVITE) || "").split(".");
+  if (!/^[a-f0-9]{32}$/.test(w || "") || !t || !existsSync(join(NUVEM_DIR, w, "atlas.config.json"))) return null;
+  return noWorkspace(join(NUVEM_DIR, w), () => {
+    const a = lerAcessos(), pessoa = pessoaDoToken(a, t);
+    return pessoa && { w, t, pessoa, dono: a.tokens[pessoa].sub, org: config().org.nome, cargo: a.cargos[a.pessoas[pessoa]?.cargo]?.nome || "" };
+  });
+}
+/** /api/convite (o que é), /api/convite/aceitar (prende o token a esta conta e abre o workspace), /api/convite/recusar. */
+function rotaConvite(req, res, p, conta) {
+  const c = conviteEsperando(req), outraConta = c?.dono && c.dono !== conta.sub;
+  if (p === "/api/convite/recusar" && req.method === "POST") { res.writeHead(204, { "set-cookie": apaga(CONVITE) }); return res.end(); }
+  if (!c || outraConta) {
+    res.writeHead(c ? 409 : 404, { "content-type": "application/json; charset=utf-8", "set-cookie": apaga(CONVITE) });
+    return res.end(JSON.stringify({ erro: c ? "Este convite já foi aceito por outra conta." : "Convite inválido ou revogado." }));
+  }
+  if (p === "/api/convite" && req.method === "GET") return json(res, 200, { org: c.org, cargo: c.cargo });
+  if (p === "/api/convite/aceitar" && req.method === "POST") {
+    noWorkspace(join(NUVEM_DIR, c.w), () => { const a = lerAcessos(); a.tokens[c.pessoa].sub = conta.sub; gravarAcessos(a); });
+    const ano = `HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${SEGURO}`;
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "set-cookie": [`${COOKIE}=${encodeURIComponent(c.t)}; ${ano}`, `${WS}=${c.w}; ${ano}`, apaga(CONVITE), apaga(COMO)] });
+    return res.end(JSON.stringify({ ok: true }));
+  }
+  return json(res, 404, { erro: "não achei" });
+}
 const taxas = new Map(); // sub → { ate, n }: janela fixa de um minuto
 function dentroDaTaxa(sub) {
   const agora = Date.now(), t = taxas.get(sub);
@@ -292,6 +334,8 @@ function zipWorkspace(raiz) {
  */
 async function nuvem(req, res, url) {
   const p = url.pathname;
+  // CSRF: toda escrita vem da própria página (Origin igual ao endereço público)
+  if (req.method !== "GET" && req.method !== "HEAD" && req.headers.origin !== ORIGEM) return json(res, 403, { erro: "Origem não permitida.", codigo: "origem" });
   if (p.startsWith("/api/auth/") && (await entrar.rota(req, res, url, { local: false }))) return;
   const conta = entrar.conta(req);
   if (!conta) {
@@ -300,27 +344,36 @@ async function nuvem(req, res, url) {
     return entregar(req, res, cacheado("fora", [join(RAIZ, "ui", "index.html")], FORA, TIPOS[".html"], memoUi));
   }
   if (p.startsWith("/api/") && !dentroDaTaxa(conta.sub)) return json(res, 429, { erro: "Muitos pedidos. Espere um minuto.", codigo: "taxa" });
-  const meu = idWorkspace(conta.sub), outro = cookie(req, "atlas_w");
+  if (p === "/api/convite" || p.startsWith("/api/convite/")) return rotaConvite(req, res, p, conta);
+  // voltar pro meu workspace: esquece o workspace de convite (e a prévia)
+  if (p === "/api/workspace/meu" && req.method === "POST") { res.writeHead(204, { "set-cookie": [apaga(WS), apaga(COOKIE), apaga(COMO)] }); return res.end(); }
+  if ((p === "/" || p === "/ui/index.html") && cookie(req, CONVITE)) return entregar(req, res, cacheado("convite", [join(RAIZ, "ui", "index.html")], PEDE_ACEITE, TIPOS[".html"], memoUi));
+  const meu = idWorkspace(conta.sub), outro = cookie(req, WS);
   let raiz = join(NUVEM_DIR, meu), dono = true;
+  // o workspace de quem convidou só abre com o token preso a esta conta (aceito por ela)
   if (outro && outro !== meu && /^[a-f0-9]{32}$/.test(outro) && existsSync(join(NUVEM_DIR, outro, "atlas.config.json"))
-    && noWorkspace(join(NUVEM_DIR, outro), () => !!identificar(req, { dono: false }).q)) { raiz = join(NUVEM_DIR, outro); dono = false; }
+    && noWorkspace(join(NUVEM_DIR, outro), () => !!identificar(req, { dono: false, sub: conta.sub }).q)) { raiz = join(NUVEM_DIR, outro); dono = false; }
   if (dono && !existsSync(join(raiz, "atlas.config.json"))) semear(raiz);
-  return noWorkspace(raiz, () => atender(req, res, url, { dono }), { tokenVisant: () => entrar.token(req) });
+  return noWorkspace(raiz, () => atender(req, res, url, { dono, sub: conta.sub }), { tokenVisant: () => entrar.token(req) });
 }
 
 /** Responde dentro do workspace atual (ws()). `dono`: só na nuvem, diz se a conta é dona deste workspace. */
-async function atender(req, res, url, { dono } = {}) {
+async function atender(req, res, url, { dono, sub } = {}) {
   const p = url.pathname;
   {
     // ---------- quem pede (scripts/identidade.mjs) ----------
-    const { q, local, previa } = identificar(req, { dono });
+    const { q, local, previa } = identificar(req, { dono, sub });
+    const escrita = req.method !== "GET" && req.method !== "HEAD";
+    if (!q && escrita) return json(res, 401, { erro: "Use o seu link pessoal do Atlas." });
+    // na própria máquina, um POST de outro site (Origin de fora) não vira ação do dono
+    if (!NUVEM && local && escrita && req.headers.origin && !origemLocal(req)) return json(res, 403, { erro: "Origem não permitida." });
     if (!q) {
       if (p.startsWith("/api/") || p.startsWith("/midia/")) return json(res, 401, { erro: "Use o seu link pessoal do Atlas." });
       if (!p.startsWith("/ui/") || p === "/ui/index.html") { res.writeHead(401, { "content-type": "text/html; charset=utf-8" }); return res.end(SEM_ACESSO); }
     }
     if (!NUVEM && p.startsWith("/api/auth/") && (await entrar.rota(req, res, url, { local }))) return;
     const board = () => { try { return lerBoard(); } catch { return { tarefas: [] }; } };
-    const proibido = (perm) => (perm && !q.permite.has(perm) ? json(res, 403, { erro: `Seu acesso não permite isto (${perm}).` }) : null);
+    const proibido = (perm) => !!perm && !q.permite.has(perm) && json(res, 403, { erro: `Seu acesso não permite isto (${perm}).` });
     // dono na máquina: resposta inteira do cache; qualquer outro: a mesma resposta podada pro que pode ver
     const servirMapa = (pk) => (local ? entregar(req, res, pk) : json(res, 200, podarMapa(JSON.parse(pk.buf), q)));
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -365,7 +418,7 @@ async function atender(req, res, url, { dono } = {}) {
     if (p === "/api/eu" && req.method === "GET") {
       const pessoas = board().pessoas || [], nomeDe = (id) => pessoas.find((x) => x.id === id)?.nome || id;
       const quemDe = (x) => ({ pessoa: x.pessoa, nome: x.pessoa ? nomeDe(x.pessoa) : null, cargo: x.cargo, cargoNome: x.nome, permite: [...x.permite] });
-      return json(res, 200, { ...quemDe(q), local: local && !NUVEM, convida: !!local, ...(NUVEM && { nuvem: true, workspace: basename(ws().raiz) }), previa: previa ? { como: previa.como, de: quemDe(previa.de) } : null,
+      return json(res, 200, { ...quemDe(q), local: local && !NUVEM, convida: !!local, ...(NUVEM && { nuvem: true, workspace: basename(ws().raiz), meu: idWorkspace(sub) }), previa: previa ? { como: previa.como, de: quemDe(previa.de) } : null,
         opcoesPrevia: (previa?.de || q).permite.has("previa") ? opcoesPrevia(lerAcessos(), nomeDe) : [] });
     }
     // ícone de cada categoria (tipo → nome no Phosphor), em dados/_icones.json
@@ -428,7 +481,7 @@ async function atender(req, res, url, { dono } = {}) {
       const nova = inserirDecisao(mapa, { ...velha, ...d, alvos, quando: hoje(), status: "vigente" }, "manual");
       velha.status = "substituida"; velha.substituidaPor = nova.id;
       mapa.arestas.push({ de: nova.id, para: velha.id, tipo: "substitui" });
-      gravarMapa(m[1], mapa); return json(res, 200, { no: nova, mapa });
+      gravarMapa(m[1], mapa); return json(res, 200, { no: nova, mapa: local ? mapa : podarMapa(mapa, q) });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/extrair$/)) && req.method === "POST") {
       const mapa = lerMapa(m[1]); const { texto, origem } = await corpo(req);
@@ -448,7 +501,7 @@ async function atender(req, res, url, { dono } = {}) {
       if (!novas.length) return json(res, 400, { erro: "Nenhuma sugestão válida: cada uma precisa de título e de base (ids de decisões ou referências que existem)." });
       mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: local ? mapa : podarMapa(mapa, q) });
     }
-    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/pendente\/(\w+)$/))) {
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/pendente\/(\w+)$/)) && (req.method === "POST" || req.method === "DELETE")) {
       const mapa = lerMapa(m[1]); const i = (mapa.pendentes || []).findIndex((x) => x.pid === m[2]);
       if (i < 0) return json(res, 404, { erro: "pendente não existe" });
       const [pend] = mapa.pendentes.splice(i, 1);
@@ -480,7 +533,7 @@ async function atender(req, res, url, { dono } = {}) {
       const a = lerAcessos(), time = board().pessoas || [], nomeDe = (id) => time.find((x) => x.id === id)?.nome || id;
       if (p === "/api/convites" && req.method === "GET") return json(res, 200, {
         cargos: Object.entries(a.cargos).map(([id, c]) => ({ id, nome: c.nome })),
-        pessoas: Object.entries(a.pessoas).map(([id, v]) => ({ id, nome: nomeDe(id), cargo: v.cargo, convite: a.tokens?.[id]?.criado || null })),
+        pessoas: Object.entries(a.pessoas).map(([id, v]) => ({ id, nome: nomeDe(id), cargo: v.cargo, convite: a.tokens?.[id]?.criado || null, aceito: !!a.tokens?.[id]?.sub })),
         time: time.filter((x) => !a.pessoas[x.id]).map((x) => ({ id: x.id, nome: x.nome })), // do board, ainda sem acesso
       });
       if (p === "/api/convites" && req.method === "POST") {
@@ -529,5 +582,5 @@ function dentro(base, rel) {
 function estatico(req, res, rel) {
   const base = join(RAIZ, "ui"), f = dentro(base, rel.slice("/ui/".length));
   if (!f || !existsSync(f) || statSync(f).isDirectory()) return json(res, 404, { erro: "não achei" });
-  return entregar(req, res, cacheado(`arq:${f}`, [f], () => readFileSync(f), TIPOS[extname(f)] || "application/octet-stream", memoUi));
+  return entregar(req, res, cacheado(`arq:${f}`, [f], () => readFileSync(f), TIPOS[extname(f)] || "application/octet-stream", memoUi), "no-cache", true);
 }

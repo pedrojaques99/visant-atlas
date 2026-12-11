@@ -382,5 +382,12 @@
   "invite.copy": "Copy",
   "invite.copied": "Link copied.",
   "invite.once": "This link shows only once. A new link replaces the old one.",
-  "capture.credits": "AI uses the credits of your own Visant account, even in someone else's workspace."
+  "capture.credits": "AI uses the credits of your own Visant account, even in someone else's workspace.",
+  "accept.title": "Invite to {x}",
+  "accept.text": "You'll join as {x}, with your Visant account. Only this account can use this invite.",
+  "accept.yes": "Accept invite",
+  "accept.no": "Not now",
+  "accept.invalid": "This invite is no longer valid.",
+  "accept.home": "Go to my workspace",
+  "account.mine": "Back to my workspace"
 }

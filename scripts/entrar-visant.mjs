@@ -6,7 +6,7 @@
 //   ATLAS_URL_PUBLICA, cookies Secure em https. Os tokens ficam na sessão cifrados (AES-256-GCM, chave de ATLAS_SEGREDO);
 //   o refresh token gira a cada uso e o novo é gravado na hora.
 // - code_verifier fica só na memória do servidor; o navegador recebe só o state (cookie HttpOnly). Token nunca vai pro log.
-import { randomBytes, createHash, createCipheriv, createDecipheriv } from "node:crypto";
+import { randomBytes, createHash, createCipheriv, createDecipheriv, scryptSync } from "node:crypto";
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -15,6 +15,9 @@ export const VOLTA = "/api/auth/callback/visant";
 const COOKIE_ESTADO = "atlas_visant_estado", COOKIE_SESSAO = "atlas_visant";
 const VIDA_ESTADO = 10 * 60 * 1000;
 const VIDA_SESSAO = 30 * 24 * 3600 * 1000;
+const MAX_PENDENTES = 2000, ENTRAR_POR_MIN = 20; // /entrar não pede sessão: limite por IP e teto de states guardados
+// cookies do Atlas que sair também apaga na nuvem (convite, workspace de convite, prévia)
+const DO_ATLAS = ["atlas_t", "atlas_w", "atlas_como", "atlas_convite"];
 
 const b64url = (b) => Buffer.from(b).toString("base64url");
 const sha256 = (s) => createHash("sha256").update(s).digest();
@@ -23,12 +26,13 @@ const cookie = (req, nome) => { const v = (req.headers.cookie || "").split(/;\s*
 const json = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
 const ir = (res, para, cookies = []) => { res.writeHead(302, { location: para, "cache-control": "no-store", ...(cookies.length && { "set-cookie": cookies }) }); res.end(); };
 
-/** Cofre: AES-256-GCM com chave derivada do segredo do servidor. Formato iv.tag.cifra (base64url). */
+/** Cofre: AES-256-GCM com chave derivada do segredo do servidor por scrypt. Formato iv.tag.cifra (base64url). */
 export function cofre(segredo) {
-  const chave = sha256(`atlas-cofre:${segredo}`);
+  if (String(segredo || "").length < 32) throw new Error("ATLAS_SEGREDO precisa de pelo menos 32 caracteres aleatórios");
+  const chave = scryptSync(String(segredo), "visant-atlas/cofre/v1", 32);
   return {
     cifrar(txt) { const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", chave, iv), x = Buffer.concat([c.update(String(txt), "utf8"), c.final()]); return [iv, c.getAuthTag(), x].map(b64url).join("."); },
-    abrir(s) { const [iv, tag, x] = String(s).split(".").map((p) => Buffer.from(p, "base64url")); const d = createDecipheriv("aes-256-gcm", chave, iv); d.setAuthTag(tag); return Buffer.concat([d.update(x), d.final()]).toString("utf8"); },
+    abrir(s) { const [iv, tag, x] = String(s).split(".").map((p) => Buffer.from(p, "base64url")); const d = createDecipheriv("aes-256-gcm", chave, iv, { authTagLength: 16 }); d.setAuthTag(tag); return Buffer.concat([d.update(x), d.final()]).toString("utf8"); },
   };
 }
 
@@ -39,6 +43,14 @@ export function cofre(segredo) {
 export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://api.visantlabs.com", fetch = globalThis.fetch, agora = Date.now,
   nuvem = process.env.ATLAS_MODO === "nuvem", urlPublica = process.env.ATLAS_URL_PUBLICA, segredo = process.env.ATLAS_SEGREDO } = {}) {
   const pendentes = new Map(); // state → { verifier, volta, ate }
+  const porIp = new Map(); // ip → { ate, n }
+  // atrás do proxy o socket é o proxy: vale o último X-Forwarded-For (o que o nosso proxy escreveu)
+  const ipDe = (req) => (nuvem && String(req.headers["x-forwarded-for"] || "").split(",").pop().trim()) || req.socket?.remoteAddress || "?";
+  const demais = (req) => {
+    const ip = ipDe(req), t = porIp.get(ip), agoraMs = agora();
+    if (!t || t.ate < agoraMs) { if (porIp.size > 10000) porIp.clear(); porIp.set(ip, { ate: agoraMs + 60000, n: 1 }); return false; }
+    return ++t.n > ENTRAR_POR_MIN;
+  };
   const arq = () => (typeof arquivo === "function" ? arquivo() : arquivo);
   const ler = () => { try { return existsSync(arq()) ? JSON.parse(readFileSync(arq(), "utf8")) : {}; } catch { return {}; } };
   const gravar = (s) => { const f = arq(); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f + ".tmp", JSON.stringify(s, null, 2)); renameSync(f + ".tmp", f); };
@@ -83,12 +95,14 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
     if (p === "/api/auth/visant/sair" && req.method === "POST") {
       const sid = cookie(req, COOKIE_SESSAO);
       if (sid) { const s = ler(); if (s[chave(sid)]) { delete s[chave(sid)]; gravar(s); } }
-      res.writeHead(204, { "set-cookie": `${COOKIE_SESSAO}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${seguro}`, "cache-control": "no-store" }); res.end();
+      const apaga = [COOKIE_SESSAO, ...(nuvem ? DO_ATLAS : [])].map((n) => `${n}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${seguro}`);
+      res.writeHead(204, { "set-cookie": apaga, "cache-control": "no-store" }); res.end();
       return true;
     }
 
     if (p === "/api/auth/visant/entrar" && req.method === "GET") {
       if (!pode) return json(res, 403, { erro: "Entrar com Visant por enquanto só funciona na própria máquina." }), true;
+      if (demais(req)) return json(res, 429, { erro: "Muitas tentativas de entrar. Espere um minuto." }), true;
       let volta;
       if (nuvem) volta = `${base}${VOLTA}`;
       else {
@@ -100,6 +114,7 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
       }
       const state = b64url(randomBytes(24)), verifier = b64url(randomBytes(48));
       for (const [k, v] of pendentes) if (v.ate < agora()) pendentes.delete(k);
+      if (pendentes.size >= MAX_PENDENTES) return json(res, 503, { erro: "Muita gente entrando agora. Tente de novo em instantes." }), true;
       pendentes.set(state, { verifier, volta, ate: agora() + VIDA_ESTADO });
       const q = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: volta, response_type: "code", scope: nuvem ? "identity generate" : "identity", state, code_challenge: desafio(verifier), code_challenge_method: "S256" });
       return ir(res, `${api}/oauth/authorize?${q}`, [`${COOKIE_ESTADO}=${state}; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=${VIDA_ESTADO / 1000}${seguro}`]), true;

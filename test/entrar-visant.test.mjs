@@ -140,7 +140,7 @@ test("nuvem: scope identity generate, volta na URL pública, cookies Secure, tok
     if (corpo.get("grant_type") === "refresh_token") { n++; await new Promise((r) => setTimeout(r, 20)); return { ok: true, status: 200, json: async () => ({ access_token: `AT-NOVO-${n}`, refresh_token: `RT-NOVO-${n}`, expires_in: 3600 }) }; }
     return { ok: true, status: 200, json: async () => ({ access_token: "AT-SECRETO", refresh_token: "RT-SECRETO", expires_in: 3600 }) };
   };
-  const e = criarEntrar({ arquivo, api: API, fetch, agora: () => agora, nuvem: true, urlPublica: "https://atlas.exemplo.test/", segredo: "s3gredo" });
+  const e = criarEntrar({ arquivo, api: API, fetch, agora: () => agora, nuvem: true, urlPublica: "https://atlas.exemplo.test/", segredo: "s3gredo-de-teste-com-32-caracteres-ou-mais" });
   let p = pedido("/api/auth/visant/entrar", { host: "10.0.0.5:5208" });
   await e.rota(p.req, p.res, p.url, { local: false });
   const loc = new URL(p.res.headers.location), state = valorCookie(p.res, "atlas_visant_estado");

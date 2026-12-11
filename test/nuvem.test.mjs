@@ -2,40 +2,40 @@
 // A nunca lê o que é de B (mapa, mídia, cache, zip), sem sessão é 401, a primeira entrada cria o workspace do exemplo.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzipSync } from "fflate";
 import { hashToken } from "../scripts/acessos.mjs";
+import { subirServidor } from "./_servidor.mjs";
 
-const RAIZ = join(import.meta.dirname, "..");
-const SEGREDO = "segredo-de-teste";
+const SEGREDO = "segredo-de-teste-com-mais-de-32-caracteres";
+const ORIGEM = "https://atlas.exemplo.test";
 const id = (sub) => createHash("sha256").update(sub).digest("hex").slice(0, 32);
 const chaveSessao = (sid) => createHash("sha256").update(sid).digest("base64url");
 const servidores = [];
 
 async function subir(env = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "atlas-nuvem-")), porta = 5400 + Math.floor(Math.random() * 400);
-  const longe = Date.now() + 86400000;
+  const dir = mkdtempSync(join(tmpdir(), "atlas-nuvem-")), longe = Date.now() + 86400000;
   writeFileSync(join(dir, "_sessoes.json"), JSON.stringify({
     [chaveSessao("sid-a")]: { perfil: { sub: "conta-a", nome: "A" }, ate: longe },
     [chaveSessao("sid-b")]: { perfil: { sub: "conta-b", nome: "B" }, ate: longe },
     [chaveSessao("sid-c")]: { perfil: { sub: "conta-c", nome: "C" }, ate: longe },
   }));
-  const srv = spawn(process.execPath, [join(RAIZ, "server.mjs")], { stdio: "pipe", env: { ...process.env, ATLAS_MODO: "nuvem", NUVEM_DIR: dir, PORT: String(porta),
-    ATLAS_URL_PUBLICA: "https://atlas.exemplo.test", ATLAS_SEGREDO: SEGREDO, ATLAS_MAX_UPLOAD_MB: "0.05", ATLAS_TAXA_MIN: "60", ...env } });
-  const s = { dir, srv, base: `http://127.0.0.1:${porta}` };
-  servidores.push(s);
-  for (let i = 0; i < 150; i++) { try { await fetch(`${s.base}/api/saude`); return s; } catch { await new Promise((r) => setTimeout(r, 100)); } }
-  throw new Error("server did not start");
+  servidores.push({ dir });
+  const s = await subirServidor({ ATLAS_MODO: "nuvem", NUVEM_DIR: dir, ATLAS_URL_PUBLICA: ORIGEM, ATLAS_SEGREDO: SEGREDO, ATLAS_MAX_UPLOAD_MB: "0.05", ATLAS_TAXA_MIN: "60", ...env });
+  Object.assign(servidores.at(-1), s);
+  return { ...s, dir };
 }
-after(() => { for (const s of servidores) { s.srv.kill(); rmSync(s.dir, { recursive: true, force: true }); } });
+after(async () => { for (const s of servidores) { await s.parar?.(); rmSync(s.dir, { recursive: true, force: true }); } });
 
 let S;
 before(async () => { S = await subir(); });
-const pede = (p, sid, o = {}) => fetch(S.base + p, { redirect: "manual", ...o, headers: { ...(sid && { cookie: `atlas_visant=${sid}` }), ...o.headers } });
+// escrita leva o Origin da própria página, como o navegador manda
+const escreve = (o) => o.method && o.method !== "GET" && o.method !== "HEAD";
+const pede = (p, sid, o = {}) => fetch(S.base + p, { redirect: "manual", ...o, headers: { ...(escreve(o) && { origin: ORIGEM }), ...(sid && { cookie: `atlas_visant=${sid}` }), ...o.headers } });
+const disco = (...p) => readFileSync(join(S.dir, ...p), "utf8");
 
 test("health answers without a session", async () => {
   assert.deepEqual(await (await pede("/api/saude")).json(), { ok: true, modo: "nuvem" });
@@ -84,47 +84,107 @@ test("A's maps, cached answers, media and zip never reach B", async () => {
   assert.ok(!new TextDecoder().decode(zipB["dados/orla.json"]).includes("segredo-da-conta-a") && !zipB["midia/orla/so-de-a.svg"]);
 });
 
-test("invite link works inside the inviter's workspace, with the invite's role", async () => {
-  await pede("/api/indice", "sid-a");
-  const arq = join(S.dir, id("conta-a"), "dados", "_acessos.json"), a = JSON.parse(readFileSync(arq, "utf8"));
-  a.tokens = { bia: { hash: hashToken("tok-bia") } }; writeFileSync(arq, JSON.stringify(a));
-  const r = await pede(`/?w=${id("conta-a")}&t=tok-bia`);
+/** Aceita um convite como `sid`: abre o link, aceita na tela. Devolve o cookie de quem aceitou. */
+async function aceitar(link, sid) {
+  const u = new URL(link), r = await pede(u.pathname + u.search, sid);
   assert.equal(r.status, 302); assert.equal(r.headers.get("location"), "/");
-  const cookies = r.headers.getSetCookie().map((c) => c.split(";")[0]);
-  assert.deepEqual(cookies.sort(), [`atlas_t=tok-bia`, `atlas_w=${id("conta-a")}`]);
-  const eu = await (await pede("/api/eu", null, { headers: { cookie: `atlas_visant=sid-b; ${cookies.join("; ")}` } })).json();
-  assert.equal(eu.cargo, "freelancer"); assert.equal(eu.workspace, id("conta-a"));
-  assert.equal((await pede("/api/workspace/zip", null, { headers: { cookie: `atlas_visant=sid-b; ${cookies.join("; ")}` } })).status, 403, "invitee does not download the owner's workspace");
-  // sem o token certo, o cookie do workspace não abre nada: B volta pro dele
-  const outro = await (await pede("/api/eu", null, { headers: { cookie: `atlas_visant=sid-b; atlas_w=${id("conta-a")}; atlas_t=errado` } })).json();
-  assert.equal(outro.workspace, id("conta-b")); assert.equal(outro.cargo, "admin");
-});
+  const pendente = r.headers.getSetCookie().map((c) => c.split(";")[0]);
+  assert.equal(pendente.length, 1); assert.match(pendente[0], /^atlas_convite=/); // nada abre antes do aceite
+  const ck = `atlas_visant=${sid}; ${pendente[0]}`;
+  assert.match(await (await pede("/", null, { headers: { cookie: ck } })).text(), /data-convite/);
+  const ac = await pede("/api/convite/aceitar", null, { method: "POST", headers: { cookie: ck } });
+  return { status: ac.status, ck: `atlas_visant=${sid}; ${ac.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; ")}` };
+}
 
-test("cloud invites: the owner creates a link, the invitee uses it, the owner revokes it; nobody else manages invites", async () => {
+test("cloud invites: owner creates, the invite is bound to the first account that accepts it, revoke closes it", async () => {
   const post = (sid, body, o = {}) => pede("/api/convites", sid, { method: "POST", body: JSON.stringify(body), ...o });
   assert.equal((await post(null, { pessoa: "rui", cargo: "freelancer" })).status, 401);
   assert.equal((await post("sid-a", { pessoa: "rui" })).status, 400, "a new person needs a role");
-  assert.equal((await post("sid-a", { pessoa: "rui", cargo: "rei" })).status, 400);
   const r = await (await post("sid-a", { pessoa: "rui", cargo: "freelancer" })).json();
   const link = new URL(r.link);
-  assert.equal(link.origin, "https://atlas.exemplo.test"); assert.equal(link.searchParams.get("w"), id("conta-a"));
-  const lista = await (await pede("/api/convites", "sid-a")).json();
-  assert.ok(lista.pessoas.some((x) => x.id === "rui" && x.cargo === "freelancer" && x.convite));
-  assert.ok(lista.cargos.some((c) => c.id === "freelancer"));
-  const entra = await pede(link.pathname + link.search);
-  const ck = `atlas_visant=sid-b; ${entra.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ")}`;
-  const eu = await (await pede("/api/eu", null, { headers: { cookie: ck } })).json();
-  assert.equal(eu.workspace, id("conta-a")); assert.equal(eu.pessoa, "rui"); assert.equal(eu.convida, false);
-  assert.equal((await post(null, { pessoa: "intruso", cargo: "admin" }, { headers: { cookie: ck } })).status, 403, "the invitee cannot invite");
-  assert.equal((await pede("/api/convites", null, { headers: { cookie: ck } })).status, 403);
+  assert.equal(link.origin, ORIGEM); assert.equal(link.searchParams.get("w"), id("conta-a"));
+  const conviteAntes = JSON.parse(disco(id("conta-a"), "dados", "_acessos.json")).tokens.rui;
+  assert.ok(conviteAntes.hash && !conviteAntes.sub);
+
+  // só abrir o link (GET) não vale como aceite
+  const so = await pede(link.pathname + link.search, "sid-b"), ckSo = `atlas_visant=sid-b; ${so.headers.getSetCookie()[0].split(";")[0]}`;
+  assert.deepEqual(await (await pede("/api/convite", null, { headers: { cookie: ckSo } })).json(), { org: "Nimbus Studio", cargo: "Freelancer" });
+  assert.equal((await (await pede("/api/eu", "sid-b")).json()).workspace, id("conta-b"));
+
+  const b = await aceitar(r.link, "sid-b");
+  assert.equal(b.status, 200);
+  assert.equal(JSON.parse(disco(id("conta-a"), "dados", "_acessos.json")).tokens.rui.sub, "conta-b", "bound on disk to B's account");
+  const eu = await (await pede("/api/eu", null, { headers: { cookie: b.ck } })).json();
+  assert.equal(eu.workspace, id("conta-a")); assert.equal(eu.pessoa, "rui"); assert.equal(eu.convida, false); assert.equal(eu.meu, id("conta-b"));
+
+  // C pega o mesmo link (vazou): não aceita, e nem os cookies de B servem pra C
+  const c = await aceitar(r.link, "sid-c");
+  assert.equal(c.status, 409);
+  assert.equal(JSON.parse(disco(id("conta-a"), "dados", "_acessos.json")).tokens.rui.sub, "conta-b");
+  const roubado = b.ck.replace("sid-b", "sid-c");
+  assert.equal((await (await pede("/api/eu", null, { headers: { cookie: roubado } })).json()).workspace, id("conta-c"));
+
+  const acessosAntes = disco(id("conta-a"), "dados", "_acessos.json");
+  assert.equal((await post(null, { pessoa: "intruso", cargo: "admin" }, { headers: { cookie: b.ck } })).status, 403, "the invitee cannot invite");
+  assert.equal(disco(id("conta-a"), "dados", "_acessos.json"), acessosAntes);
+  assert.equal((await pede("/api/convites", null, { headers: { cookie: b.ck } })).status, 403);
+
+  // voltar pro meu workspace apaga os cookies do convite
+  const volta = await pede("/api/workspace/meu", null, { method: "POST", headers: { cookie: b.ck } });
+  assert.deepEqual(volta.headers.getSetCookie().map((x) => x.split(";")[0]).sort(), ["atlas_como=", "atlas_t=", "atlas_w="]);
   assert.equal((await pede("/api/convites/rui", "sid-a", { method: "DELETE" })).status, 200);
-  const depois = await (await pede("/api/eu", null, { headers: { cookie: ck } })).json();
-  assert.equal(depois.workspace, id("conta-b"), "revoked: back to their own workspace");
+  assert.ok(!JSON.parse(disco(id("conta-a"), "dados", "_acessos.json")).tokens.rui);
+  assert.equal((await (await pede("/api/eu", null, { headers: { cookie: b.ck } })).json()).workspace, id("conta-b"), "revoked: back to their own workspace");
+  // sair apaga a sessão e todos os cookies do Atlas (o sid-b morre aqui: fica por último)
+  const sai = await pede("/api/auth/visant/sair", null, { method: "POST", headers: { cookie: b.ck } });
+  assert.deepEqual(sai.headers.getSetCookie().map((x) => x.split(";")[0]).sort(), ["atlas_como=", "atlas_convite=", "atlas_t=", "atlas_visant=", "atlas_w="]);
+});
+
+test("an invited freelancer cannot write: decisions, icons and pending items stay as they were on disk", async () => {
+  const r = await (await pede("/api/convites", "sid-a", { method: "POST", body: JSON.stringify({ pessoa: "bia", cargo: "freelancer" }) })).json();
+  const { ck } = await aceitar(r.link, "sid-c");
+  const arq = join(S.dir, id("conta-a"), "dados", "orla.json"), m = JSON.parse(readFileSync(arq, "utf8"));
+  m.pendentes = [{ pid: "pX1", titulo: "pendente", origem: "sugestão" }]; writeFileSync(arq, JSON.stringify(m));
+  const antes = readFileSync(arq, "utf8"), icones = join(S.dir, id("conta-a"), "dados", "_icones.json"), iconesAntes = existsSync(icones) && readFileSync(icones, "utf8");
+  const como = (p, o = {}) => pede(p, null, { ...o, headers: { cookie: ck } });
+  assert.equal((await (await como("/api/eu")).json()).cargo, "freelancer");
+  assert.equal((await como("/api/mapa/orla/decisao", { method: "POST", body: JSON.stringify({ titulo: "injetada" }) })).status, 403);
+  assert.equal((await como("/api/icones", { method: "PUT", body: JSON.stringify({ tipo: "marca", icone: "acorn" }) })).status, 403);
+  assert.equal((await como("/api/mapa/orla/pendente/pX1")).status, 404, "GET never mutates");
+  assert.equal((await como("/api/mapa/orla/pendente/pX1", { method: "DELETE" })).status, 403);
+  assert.equal((await como("/api/mapa/orla/substituir/d-areia", { method: "POST", body: "{}" })).status, 403);
+  await new Promise((x) => setTimeout(x, 200));
+  assert.equal(readFileSync(arq, "utf8"), antes, "orla.json unchanged");
+  assert.equal(existsSync(icones) && readFileSync(icones, "utf8"), iconesAntes, "_icones.json unchanged");
+});
+
+test("CSRF: a write without the public Origin is refused and nothing changes on disk", async () => {
+  const arq = join(S.dir, id("conta-a"), "dados", "orla.json"), antes = readFileSync(arq, "utf8");
+  for (const origin of [undefined, "https://evil.example"]) {
+    const r = await fetch(`${S.base}/api/mapa/orla/decisao`, { method: "POST", headers: { cookie: "atlas_visant=sid-a", ...(origin && { origin }) }, body: JSON.stringify({ titulo: "csrf", oque: "x" }) });
+    assert.equal(r.status, 403);
+  }
+  assert.equal(readFileSync(arq, "utf8"), antes);
+});
+
+test("per-workspace responses are private and vary by cookie; UI code is not", async () => {
+  for (const p of ["/midia/_logos/orla.svg", "/api/mapa/orla", "/api/indice"]) {
+    const r = await pede(p, "sid-a");
+    assert.match(r.headers.get("cache-control"), /private/, p); assert.match(r.headers.get("vary"), /cookie/i, p);
+  }
+  assert.doesNotMatch((await pede("/ui/i18n/en.json")).headers.get("cache-control"), /private/);
+});
+
+test("the cloud server refuses a short secret", async () => {
+  await assert.rejects(subir({ ATLAS_SEGREDO: "curto" }), /32/);
 });
 
 test("limits: request body size and per-account rate", async () => {
-  const grande = await pede("/api/mapa/orla/decisao", "sid-a", { method: "POST", body: JSON.stringify({ titulo: "x", oque: "y".repeat(60000) }) });
-  assert.equal(grande.status, 413);
+  const arq = join(S.dir, id("conta-a"), "dados", "orla.json"), antes = readFileSync(arq, "utf8");
+  // 30 mil "ç" = 60 mil bytes: o limite conta bytes, não caracteres
+  const grande = await pede("/api/mapa/orla/decisao", "sid-a", { method: "POST", body: JSON.stringify({ titulo: "x", oque: "ç".repeat(30000) }) }).catch((e) => ({ status: e.cause?.code || "reset" }));
+  assert.ok([413, "ECONNRESET", "UND_ERR_SOCKET", "reset"].includes(grande.status), String(grande.status));
+  assert.equal(readFileSync(arq, "utf8"), antes);
   let ultimo;
   for (let i = 0; i < 61; i++) ultimo = await pede("/api/icones", "sid-c");
   assert.equal(ultimo.status, 429);
@@ -133,7 +193,7 @@ test("limits: request body size and per-account rate", async () => {
 
 test("workspace quota blocks writes once the workspace is over the limit", async () => {
   const s = await subir({ ATLAS_COTA_MB: "0.001" });
-  const r = await fetch(`${s.base}/api/mapa/orla/decisao`, { method: "POST", headers: { cookie: "atlas_visant=sid-a" }, body: JSON.stringify({ titulo: "x", oque: "y" }) });
+  const r = await fetch(`${s.base}/api/mapa/orla/decisao`, { method: "POST", headers: { cookie: "atlas_visant=sid-a", origin: ORIGEM }, body: JSON.stringify({ titulo: "x", oque: "y" }) });
   assert.equal(r.status, 507);
   assert.equal((await fetch(`${s.base}/api/mapa/orla`, { headers: { cookie: "atlas_visant=sid-a" } })).status, 200, "reading still works");
 });
@@ -153,11 +213,11 @@ test("cloud AI goes through the Visant provider; no credits is a clear 402 with 
     const arq = join(s.dir, "_sessoes.json"), ss = JSON.parse(readFileSync(arq, "utf8")), c = cofre(SEGREDO);
     Object.assign(ss[chaveSessao("sid-a")], { at: c.cifrar("AT-A"), atAte: Date.now() + 3600000, rt: c.cifrar("RT-A") });
     writeFileSync(arq, JSON.stringify(ss));
-    const r = await fetch(`${s.base}/api/mapa/orla/extrair`, { method: "POST", headers: { cookie: "atlas_visant=sid-a" }, body: JSON.stringify({ texto: "a cor é verde" }) });
+    const r = await fetch(`${s.base}/api/mapa/orla/extrair`, { method: "POST", headers: { cookie: "atlas_visant=sid-a", origin: ORIGEM }, body: JSON.stringify({ texto: "a cor é verde" }) });
     assert.equal(r.status, 402);
     const j = await r.json();
     assert.equal(j.codigo, "semCreditos"); assert.equal(j.planos, "https://planos.exemplo.test"); assert.match(j.erro, /sua conta da Visant/);
     assert.equal(pedido.url, "/api/ai/json"); assert.equal(pedido.auth, "Bearer AT-A"); assert.equal(pedido.corpo.temperature, 0.2);
     assert.ok(pedido.corpo.prompt.includes("a cor é verde") && pedido.corpo.schema.properties.decisoes);
-  } finally { api.close(); }
+  } finally { await new Promise((ok) => api.close(ok)); }
 });

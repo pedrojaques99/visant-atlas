@@ -29,7 +29,7 @@
     if (TEMAS.includes(tq)) try { localStorage.setItem("atlas.tema", tema); } catch {}
     if (tema !== "padrao") document.documentElement.dataset.tema = tema;
     // nuvem sem sessão (o servidor marca <html data-fora>): só o idioma; o resto pede login
-    if (document.documentElement.hasAttribute("data-fora")) { const nada = Promise.reject(new Error("fora")); window.__boot = { fora: true, eu: nada, icones: nada, i18n: j(`/ui/i18n/${lang}.json`) }; for (const p of Object.values(window.__boot)) p.catch?.(() => {}); return; }
+    if (document.documentElement.matches("[data-fora], [data-convite]")) { const nada = Promise.reject(new Error("fora")); window.__boot = { fora: true, eu: nada, icones: nada, i18n: j(`/ui/i18n/${lang}.json`) }; for (const p of Object.values(window.__boot)) p.catch?.(() => {}); return; }
     const mapa = j(`/api/mapa/${s}`);
     window.__boot = { mapa, eu: j("/api/eu"), icones: j("/api/icones"), indice: j("/api/indice"), ag: s === "agencia" ? mapa : j("/api/mapa/agencia"), i18n: j(`/ui/i18n/${lang}.json`) };
     for (const p of Object.values(window.__boot)) p.catch(() => {}); // quem espera trata o erro
@@ -137,7 +137,8 @@
   .sync { font-size: 12px; color: var(--muted); padding: 0 12px; height: 40px; display: flex; align-items: center; gap: 6px; }
   /* Entrar com Visant (opcional): botão discreto ou quem está logado + sair */
   /* nuvem sem sessão: só a porta de entrada, no centro */
-  :root[data-fora] body > :not(#entrar, .toast, script) { display: none !important; }
+  :root:is([data-fora], [data-convite]) body > :not(#entrar, .toast, script) { display: none !important; }
+  #entrar .acoes { display: flex; gap: 8px; margin-top: 6px; } #entrar .acoes .btn { margin-top: 0; } #entrar .acoes .btn.sec { background: var(--panel3); color: var(--text); }
   #entrar { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; }
   #entrar .caixa { width: min(380px, 100%); display: grid; gap: 14px; justify-items: start; }
   #entrar small { color: var(--muted); font-size: 12px; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
@@ -661,6 +662,16 @@ function iconesEm(raiz, cor = COR.text) {
 }
 iconesEm(document);
 // ---------- nuvem sem sessão: a tela de entrar no lugar do mapa (o módulo para aqui) ----------
+// convite esperando o aceite: a pessoa vê de quem é o workspace e o cargo, e aceita com a conta dela
+if (document.documentElement.hasAttribute("data-convite")) {
+  const r = await fetch("/api/convite"), c = await r.json().catch(() => ({}));
+  const sai = async (u) => { await fetch(u, { method: "POST" }).catch(() => {}); location.href = "/"; };
+  document.body.insertAdjacentHTML("afterbegin", `<main id="entrar"><div class="caixa"><small>Visant Atlas</small>${r.ok
+    ? `<h1>${t("accept.title", { x: esc(c.org) })}</h1><p>${t("accept.text", { x: esc(c.cargo) })}</p><div class="acoes"><button class="btn" id="cvAceitar">${t("accept.yes")}</button><button class="btn sec" id="cvRecusar">${t("accept.no")}</button></div>`
+    : `<h1>${esc(c.erro || t("accept.invalid"))}</h1><div class="acoes"><a class="btn sec" href="/">${t("accept.home")}</a></div>`}</div></main>`);
+  if (r.ok) { $("cvAceitar").onclick = () => sai("/api/convite/aceitar"); $("cvRecusar").onclick = () => sai("/api/convite/recusar"); }
+  await new Promise(() => {});
+}
 if (window.__boot.fora) {
   const aviso = params.get("visant");
   document.body.insertAdjacentHTML("afterbegin", `<main id="entrar"><div class="caixa"><small>Visant Atlas</small><h1>${t("cloud.title")}</h1><p>${t("cloud.text")}</p>
@@ -2139,7 +2150,9 @@ G.onEngineStop(() => {
   } else {
     const c = r.conta, nome = c.nome || c.usuario || "";
     const av = c.foto ? `<img class="av" src="${esc(c.foto)}" alt="" referrerpolicy="no-referrer" />` : `<span class="av ini" aria-hidden="true">${esc(nome.slice(0, 1).toUpperCase())}</span>`;
-    el.innerHTML = `<div class="dock conta" title="${esc(t("account.as", { x: nome }))}">${av}<span class="nm">${esc(nome)}</span><button id="btnSair" aria-label="${t("account.signOut")}" title="${t("account.signOut")}"><img data-icon="ph:sign-out" alt="" /></button></div>`;
+    const fora = EU.nuvem && EU.meu && EU.workspace !== EU.meu; // num workspace de convite
+    el.innerHTML = `<div class="dock conta" title="${esc(t("account.as", { x: nome }))}">${av}<span class="nm">${esc(nome)}</span>${fora ? `<button id="btnMeu" aria-label="${t("account.mine")}" title="${t("account.mine")}"><img data-icon="ph:house" alt="" /></button>` : ""}<button id="btnSair" aria-label="${t("account.signOut")}" title="${t("account.signOut")}"><img data-icon="ph:sign-out" alt="" /></button></div>`;
+    if (fora) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
     $("btnSair").onclick = async () => { await fetch("/api/auth/visant/sair", { method: "POST" }).catch(() => {}); location.reload(); };
   }
   iconesEm(el);
