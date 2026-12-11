@@ -125,7 +125,7 @@ ATLAS_URL=https://atlas.visantlabs.com npm run mcp:entrar
 claude mcp add atlas -e ATLAS_URL=https://atlas.visantlabs.com -- node /caminho/do/visant-atlas/scripts/atlas-mcp.mjs
 ```
 
-Os tokens ficam cifrados na pasta de config do usuário (`%APPDATA%\visant-atlas` no Windows, `~/.config/visant-atlas` no resto), nunca no repo nem no `.env`, e só vão pro Atlas em que você entrou. O MCP renova sozinho; `npm run mcp:entrar -- --sair` esquece o login. Ele abre o seu workspace; pra trabalhar num workspace em que você foi convidado (e aceitou), use `ATLAS_WORKSPACE=<id do workspace>`.
+Os tokens ficam cifrados na pasta de config do usuário (`%LOCALAPPDATA%\visant-atlas` no Windows, `~/.config/visant-atlas` no resto), nunca no repo nem no `.env`, e só vão pro Atlas em que você entrou. O MCP renova sozinho; `npm run mcp:entrar -- --sair` esquece o login. Ele abre o seu workspace; pra trabalhar num workspace em que você foi convidado (e aceitou), use `ATLAS_WORKSPACE=<id do workspace>`.
 
 ## Rodar na nuvem
 
@@ -134,8 +134,8 @@ O mesmo Atlas pode rodar hospedado, com um workspace por conta da Visant e o "En
 - Toda rota, menos a página, os arquivos da UI, `/api/saude` e `/api/auth/*`, pede a sessão Visant. A primeira entrada cria o workspace da conta a partir do `exemplo/`, e essa conta é a admin dele.
 - O link de convite continua valendo dentro do workspace: o dono cria pelo botão de convite ao lado do **Ver como**, e ele fica `/?w=<workspace>&t=<token>`.
 - A captura por IA passa sempre pela API da Visant e gasta os créditos da conta; o servidor não guarda chave de provedor. Conectores ficam desligados na nuvem.
-- `GET /api/workspace/zip` baixa o workspace inteiro, pra rodar local quando quiser. `POST /api/workspace/importar` (só o dono; os botões de baixar e importar ficam no canto da conta) troca o workspace por um zip no mesmo formato: cada entrada é conferida antes (caminho, pastas e tipos de arquivo permitidos, tamanho descomprimido contra `ATLAS_COTA_MB`), a troca acontece de uma vez e o workspace anterior fica como um backup (`<workspace>.anterior`). Convites e sessões ficam; eles nunca vão no zip. Pra subir o workspace local pra nuvem: `npm run exportar` e importe o arquivo.
-- Agentes chamam a API com `Authorization: Bearer <access token da Visant>` (emitido pro cliente `visant-atlas`) no lugar do cookie: o Atlas confere na Visant (`/oauth/userinfo`, guardado um minuto pelo hash) e abre o mesmo workspace que o login abriria. `X-Atlas-Workspace` escolhe um workspace só onde essa conta aceitou um convite. Pedido com Bearer não passa pela checagem de Origin (não há cookie), mas segue o limite de pedidos por conta.
+- `GET /api/workspace/zip` baixa o workspace inteiro, pra rodar local quando quiser. `POST /api/workspace/importar` (só o dono; os botões de baixar e importar ficam no canto da conta) troca o workspace por um zip no mesmo formato: cada entrada é conferida antes (caminho, pastas e tipos de arquivo permitidos, tamanho descomprimido contra `ATLAS_COTA_MB`), a troca acontece de uma vez e o workspace anterior fica como um backup (`<workspace>.anterior`), que conta na cota. Campo que vira link, imagem ou cor (`img`, `logo`, `url`, `cores`…) tem que ser URL https/`/midia/` ou cor hex/oklch, senão a importação inteira é recusada; a página roda com CSP sem script inline. Convites e sessões ficam; eles nunca vão no zip. Pra subir o workspace local pra nuvem: `npm run exportar` e importe o arquivo.
+- Agentes chamam a API com `Authorization: Bearer <access token da Visant>` (emitido pro cliente `visant-atlas`) no lugar do cookie: o Atlas confere na Visant (`/oauth/userinfo`, guardado pelo hash por 10 s, recusa por 60 s) e abre o mesmo workspace que o login abriria. `X-Atlas-Workspace` escolhe um workspace só onde essa conta aceitou um convite. Pedido com Bearer não passa pela checagem de Origin (não há cookie), mas segue o limite de pedidos por conta.
 
 | Variável | |
 |---|---|

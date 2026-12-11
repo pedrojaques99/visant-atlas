@@ -9,6 +9,8 @@ import { join, relative, sep } from "node:path";
 import { zipSync, unzipSync } from "fflate";
 import { hashToken } from "../scripts/acessos.mjs";
 import { subirServidor, RAIZ } from "./_servidor.mjs";
+import { zipCru } from "./_zip.mjs";
+import { request } from "node:http";
 
 const SEGREDO = "segredo-de-teste-com-mais-de-32-caracteres";
 const ORIGEM = "https://atlas.exemplo.test";
@@ -133,4 +135,99 @@ test("local mode: the owner imports from the machine; sessions stay; backup sits
     assert.ok(existsSync(join(pai, "workspace.anterior", "dados", "orla.json")));
     assert.deepEqual((await (await fetch(`${L.base}/api/mapas`)).json()).sort(), ["agencia", "so"]);
   } finally { await L.parar(); rmSync(pai, { recursive: true, force: true }); }
+});
+
+// ---------- revisão: XSS por campo importado, zip que mente, nomes do Windows, cota com o backup, uma importação por vez ----------
+const ex = (f) => readFileSync(join(RAIZ, "exemplo", "dados", f));
+const base = () => ({ "atlas.config.json": config, "dados/_board.json": ex("_board.json"), "dados/_licoes.json": ex("_licoes.json") });
+const comNo = (campos) => { const o = JSON.parse(ex("orla.json")); o.nos.push({ id: "d-x", tipo: "decisao", titulo: "x", ...campos }); return new TextEncoder().encode(JSON.stringify(o)); };
+
+test("fields that become src/href/style are checked on import: the whole zip is refused, naming file and field", async () => {
+  const raizC = join(dir, id("conta-c")), antes = arvore(raizC);
+  const casos = [
+    [{ "dados/orla.json": comNo({ img: 'x" onerror="alert(1)' }) }, /dados\/orla\.json: nos\[\d+\]\.img/],
+    [{ "dados/orla.json": comNo({ url: "javascript:alert(1)" }) }, /nos\[\d+\]\.url/],
+    [{ "dados/orla.json": comNo({ logo: "http://inseguro.example/x.png" }) }, /\.logo/],
+    [{ "dados/orla.json": comNo({ cores: ["#fff", "red;background:url(https://x)"] }) }, /cores\[1\]/],
+    [{ "dados/_board.json": new TextEncoder().encode(JSON.stringify({ clientes: [{ id: "c", nome: "C", logo: "data:text/html,<script>" }], pessoas: [], tarefas: [], jobs: [] })) }, /_board\.json: clientes\[0\]\.logo/],
+    [{ "atlas.config.json": new TextEncoder().encode(JSON.stringify({ org: { nome: "x" }, mapaInicial: "orla&no=d-x" })) }, /mapaInicial/],
+  ];
+  for (const [troca, re] of casos) {
+    const r = await importa(zipSync({ ...base(), ...troca }), "sid-c");
+    assert.equal(r.status, 400); assert.match((await r.json()).erro, re);
+  }
+  assert.ok((await importa(zipSync({ ...base(), "dados/orla.json": comNo({ img: "/midia/orla/a.png", url: "https://linear.app/x", cores: ["#0c0c0c", "oklch(70% 0.1 200)"] }) }), "sid-c")).ok, "valid values pass");
+  assert.notDeepEqual(arvore(raizC), antes);
+});
+
+test("the page ships no inline script and a CSP without unsafe-inline; a bad mapaInicial on disk never reaches the redirect", async () => {
+  for (const p of ["/ui/index.html", "/"]) {
+    const r = await pede(p, p === "/" ? null : "sid-a"), html = await r.text(), csp = r.headers.get("content-security-policy") || "";
+    const script = csp.split(";").find((d) => d.trim().startsWith("script-src"));
+    assert.ok(script && !/unsafe-inline|unsafe-eval/.test(script), `${p}: ${csp}`);
+    assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), `${p} has an inline script`);
+    assert.ok(!/\son[a-z]+=/i.test(html), `${p} has an inline handler`);
+  }
+  for (const f of ["app.mjs", "boot.js"]) assert.equal((await pede(`/ui/${f}`)).status, 200, f);
+  const cfg = join(dir, id("conta-a"), "atlas.config.json"), c = JSON.parse(readFileSync(cfg, "utf8"));
+  writeFileSync(cfg, JSON.stringify({ ...c, mapaInicial: 'orla"><script>' }));
+  const r = await pede("/", "sid-a", { redirect: "manual" });
+  assert.equal(r.headers.get("location"), "/?mapa=agencia");
+  writeFileSync(cfg, JSON.stringify(c));
+});
+
+test("a zip that lies: small declared sizes, 60 MB real against a 1 MB quota, is cut at the declared size; shared or stored-mismatch entries are refused", async () => {
+  const raizC = join(dir, id("conta-c")), antes = arvore(raizC), pastas = pastasDe();
+  const zeros = Buffer.alloc(60e6);
+  const mentira = zipCru([{ nome: "atlas.config.json", dados: config }, { nome: "dados/x.json", metodo: 8, comprimido: (await import("node:zlib")).deflateRawSync(zeros, { level: 9 }), declarado: 1000, crc: 0 }]);
+  assert.ok(mentira.length < 200000);
+  let r = await importa(mentira, "sid-c");
+  assert.equal(r.status, 413); assert.match((await r.json()).erro, /maior do que o zip declara/);
+  r = await importa(zipCru([{ nome: "atlas.config.json", dados: config }, { nome: "dados/a.json", dados: Buffer.from("{}") }, { nome: "dados/b.json", offsetDe: 1 }]), "sid-c");
+  assert.equal(r.status, 400, "two entries over the same data");
+  r = await importa(zipCru([{ nome: "atlas.config.json", dados: config }, { nome: "dados/a.json", dados: Buffer.from("{}"), declarado: 9000 }]), "sid-c");
+  assert.equal(r.status, 400, "stored entry with size != compressed size");
+  assert.deepEqual(arvore(raizC), antes); assert.deepEqual(pastasDe(), pastas);
+});
+
+test("Windows names: case variants of _acessos.json are skipped, unknown _ files, reserved names, trailing dot/space and dir/file clashes are refused", async () => {
+  const raizC = join(dir, id("conta-c")), ac = readFileSync(join(raizC, "dados", "_acessos.json"), "utf8");
+  const planta = Buffer.from(JSON.stringify({ cargos: { admin: { nome: "Admin", permite: [] } }, pessoas: { intruso: { cargo: "admin" } }, tokens: {} }));
+  assert.ok((await importa(zipCru([{ nome: "atlas.config.json", dados: config }, { nome: "dados/_ACESSOS.json", dados: planta }, { nome: "dados/_Acessos.json", dados: planta }]), "sid-c")).ok);
+  assert.deepEqual(readdirSync(join(raizC, "dados")), ["_acessos.json"]);
+  assert.equal(readFileSync(join(raizC, "dados", "_acessos.json"), "utf8"), ac, "the destination's invites, not the planted ones");
+  const antes = arvore(raizC);
+  for (const nome of ["dados/_outro.json", "dados/_Board.json", "dados/Orla.json", "midia/CON.png", "midia/aux/x.png", "midia/lpt1.txt.png", "midia/x. /a.png", "midia/x /a.png", "midia/a.png."]) {
+    const r = await importa(zipCru([{ nome: "atlas.config.json", dados: config }, { nome, dados: Buffer.from("{}") }]), "sid-c");
+    assert.equal(r.status, 400, nome);
+  }
+  for (const par of [["midia/a.png", "midia/a.png/b.png"], ["midia/A.png", "midia/a.png"]]) {
+    const r = await importa(zipCru([{ nome: "atlas.config.json", dados: config }, ...par.map((nome) => ({ nome, dados: Buffer.from("x") }))]), "sid-c");
+    assert.equal(r.status, 400, par.join(" + "));
+  }
+  assert.deepEqual(arvore(raizC), antes);
+});
+
+test("the backup of the last import counts in the quota", async () => {
+  const bak = join(dir, `${id("conta-b")}.anterior`);
+  assert.ok(existsSync(bak));
+  writeFileSync(join(bak, "peso.bin"), Buffer.alloc(1.1e6));
+  try {
+    const r = await pede("/api/mapa/orla/decisao", "sid-b", { method: "POST", body: JSON.stringify({ titulo: "x", oque: "y" }) });
+    assert.equal(r.status, 507); assert.match((await r.json()).erro, /backup/);
+  } finally { rmSync(join(bak, "peso.bin")); }
+});
+
+test("one import at a time: a second one while the first is still uploading gets 429", async () => {
+  const zip = Buffer.from(zipSync(base()));
+  const u = new URL(S.base);
+  const primeira = new Promise((ok, erro) => {
+    const req = request({ host: u.hostname, port: u.port, path: "/api/workspace/importar", method: "POST", headers: { origin: ORIGEM, cookie: "__Host-atlas_visant=sid-c", "content-type": "application/zip", "content-length": zip.length } }, (res) => { let b = ""; res.on("data", (c) => (b += c)); res.on("end", () => ok(res.statusCode)); });
+    req.on("error", erro);
+    req.write(zip.subarray(0, 10)); // começa e segura o resto
+    setTimeout(async () => { try { segunda = (await importa(zip, "sid-c")).status; } finally { req.end(zip.subarray(10)); } }, 300);
+  });
+  let segunda;
+  assert.equal(await primeira, 200);
+  assert.equal(segunda, 429);
 });

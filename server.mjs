@@ -6,10 +6,12 @@ import { extname, join, normalize, dirname, sep, relative, basename } from "node
 import { spawn } from "node:child_process";
 import { gzipSync, brotliCompressSync, constants as ZC } from "node:zlib";
 import { createHash } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { zipar, lerZip, trocarWorkspace } from "./scripts/pacote-workspace.mjs";
 import { RAIZ, NUVEM, ws, noWorkspace, semear, config } from "./scripts/lugar.mjs";
 import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
 import { gerarJson, iaPronta } from "./scripts/ia.mjs";
+import { slugValido } from "./ui/seguro.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
 import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPrevia, cookie, origemLocal, COOKIE, COMO, WS, CONVITE } from "./scripts/identidade.mjs";
 import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.mjs";
@@ -33,11 +35,24 @@ if (NUVEM) {
 // de entrada e as sessões ficam em NUVEM_DIR (a sessão é que diz qual workspace abrir). Nunca no git.
 const entrar = criarEntrar({ arquivo: () => (NUVEM ? join(NUVEM_DIR, "_sessoes.json") : ws().sessoes) });
 
+// A página: script só de arquivo (do próprio Atlas e do esm.sh), nada inline; dado que escapar do esc() não roda.
+const CSP_PAGINA = { "content-security-policy": ["default-src 'self'", "script-src 'self' https://esm.sh", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src https://fonts.gstatic.com", "img-src 'self' data: blob: https:", "connect-src 'self' https://unpkg.com https://esm.sh", "object-src 'none'", "base-uri 'none'",
+  "frame-ancestors 'none'", "form-action 'self'"].join("; "), "x-content-type-options": "nosniff", "referrer-policy": "same-origin" };
 const MIDIA_SEGURA = { "content-security-policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox", "x-content-type-options": "nosniff" };
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json" };
 const arqMapa = (slug) => join(ws().dados, `${slug.replace(/[^a-z0-9-]/g, "")}.json`);
 const lerMapa = (slug) => JSON.parse(readFileSync(arqMapa(slug), "utf8"));
+// Geração do workspace: a importação troca a pasta inteira. Um pedido que leu antes, esperou (IA, board, corpo) e
+// grava depois não pode escrever o mapa velho por cima do importado: conferir() dá 409 se a geração mudou.
+const geracoes = new Map(), pedido = new AsyncLocalStorage();
+const geracao = () => geracoes.get(ws().raiz) || 0;
+function conferir() {
+  const s = pedido.getStore();
+  if (s && s.g !== geracao()) throw Object.assign(new Error("O workspace foi trocado por uma importação enquanto isto rodava. Nada foi gravado: tente de novo."), { status: 409, codigo: "workspaceTrocado" });
+}
 function gravarMapa(slug, mapa) { // grava atômico: nunca deixa JSON pela metade
+  conferir();
   mapa.atualizado = new Date().toISOString();
   const tmp = arqMapa(slug) + ".tmp";
   writeFileSync(tmp, JSON.stringify(mapa, null, 2));
@@ -64,7 +79,7 @@ function pacote(buf, tipo) {
 /** `publico`: igual pra todos (código da UI). Na nuvem o resto é do workspace: private + Vary: Cookie, nunca num cache compartilhado. */
 function entregar(req, res, p, cache = "no-cache", publico = false, extra = {}) {
   const priv = NUVEM && !publico;
-  const h = { "content-type": p.tipo, "cache-control": priv ? "private, no-cache" : cache, etag: p.etag, vary: priv ? "accept-encoding, cookie, authorization" : "accept-encoding", ...extra };
+  const h = { "content-type": p.tipo, "cache-control": priv ? "private, no-cache" : cache, etag: p.etag, vary: priv ? "accept-encoding, cookie, authorization" : "accept-encoding", ...(p.tipo.startsWith("text/html") && CSP_PAGINA), ...extra };
   if (req.headers["if-none-match"] === p.etag) { res.writeHead(304, h); return res.end(); }
   const ae = req.headers["accept-encoding"] || ""; let corpo = p.buf;
   if (p.br && /\bbr\b/.test(ae)) { corpo = p.br; h["content-encoding"] = "br"; } else if (p.gz && /\bgzip\b/.test(ae)) { corpo = p.gz; h["content-encoding"] = "gzip"; }
@@ -276,7 +291,7 @@ createServer(async (req, res) => {
   try {
     if (url.pathname === "/api/saude" && req.method === "GET") return json(res, 200, { ok: true, modo: NUVEM ? "nuvem" : "local" });
     if (trocarToken(req, res, url, { nuvem: NUVEM })) return; // link pessoal (?t=) vira cookie antes de tudo, até antes de entrar
-    return await (NUVEM ? nuvem(req, res, url) : atender(req, res, url));
+    return await (NUVEM ? nuvem(req, res, url) : atenderNaGeracao(req, res, url));
   } catch (e) {
     if (!e.status) console.error(e);
     if (e.cortar && !res.headersSent) { res.writeHead(413, { "content-type": "application/json; charset=utf-8", connection: "close" }); return res.end(JSON.stringify({ erro: e.message }), () => req.destroy()); }
@@ -323,12 +338,15 @@ function rotaConvite(req, res, p, conta) {
   }
   return json(res, 404, { erro: "não achei" });
 }
+let importando = false;
 const taxas = new Map(); // sub → { ate, n }: janela fixa de um minuto
 function dentroDaTaxa(sub) {
   const agora = Date.now(), t = taxas.get(sub);
   if (!t || t.ate < agora) { if (taxas.size > 10000) taxas.clear(); taxas.set(sub, { ate: agora + 60000, n: 1 }); return true; }
   return ++t.n <= TAXA;
 }
+/** Bytes do workspace e do backup da última importação (o backup conta na cota). */
+const ocupado = (raiz) => tamanho(raiz) + (existsSync(raiz + ".anterior") ? tamanho(raiz + ".anterior") : 0);
 function tamanho(dir) {
   let t = 0;
   for (const e of readdirSync(dir, { withFileTypes: true })) t += e.isDirectory() ? tamanho(join(dir, e.name)) : statSync(join(dir, e.name)).size;
@@ -369,9 +387,10 @@ async function nuvem(req, res, url) {
     && noWorkspace(join(NUVEM_DIR, outro), () => !!identificar(req, { dono: false, sub: conta.sub, porSub: bearer }).q)) { raiz = join(NUVEM_DIR, outro); dono = false; }
   if (dono && !existsSync(join(raiz, "atlas.config.json"))) semear(raiz);
   const tokenVisant = bearer ? async () => bearer : () => entrar.token(req); // a IA cobra de quem pede
-  return noWorkspace(raiz, () => atender(req, res, url, { dono, sub: conta.sub, porSub: bearer }), { tokenVisant });
+  return noWorkspace(raiz, () => atenderNaGeracao(req, res, url, { dono, sub: conta.sub, porSub: bearer }), { tokenVisant });
 }
 
+const atenderNaGeracao = (...a) => pedido.run({ g: geracao() }, () => atender(...a));
 /** Responde dentro do workspace atual (ws()). `dono`: só na nuvem, diz se a conta é dona deste workspace. */
 async function atender(req, res, url, { dono, sub, porSub } = {}) {
   const p = url.pathname;
@@ -393,7 +412,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     const servirMapa = (pk) => (local ? entregar(req, res, pk) : json(res, 200, podarMapa(JSON.parse(pk.buf), q)));
     if (req.method !== "GET" && req.method !== "HEAD") {
       memo().clear(); // qualquer escrita: o próximo GET recompõe
-      if (NUVEM && p !== "/api/workspace/importar" && tamanho(ws().raiz) > COTA) return json(res, 507, { erro: `O workspace passou do limite de ${COTA / 1e6} MB. Apague mídia ou baixe o zip.`, codigo: "cota" });
+      if (NUVEM && p !== "/api/workspace/importar" && ocupado(ws().raiz) > COTA) return json(res, 507, { erro: `O workspace (com o backup da última importação) passou do limite de ${COTA / 1e6} MB. Apague mídia ou baixe o zip.`, codigo: "cota" });
       const slugEscrita = p.match(/^\/api\/mapa\/([a-z0-9-]+)\//)?.[1];
       if (slugEscrita && !veMarca(q, slugEscrita, board())) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
       const perm = p === "/api/board/sincronizar" ? "sincronizar" : p.startsWith("/api/board/tarefa/") ? "moverTarefa" : p.startsWith("/api/licao/") ? "aprovarLicao" : p === "/api/icones" ? "editarIcones" : /\/abrir\//.test(p) ? null : slugEscrita ? "capturar" : null;
@@ -427,7 +446,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       }
       catch (e) { return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
       const antes = t.estado; t.estado = ESTADO[para];
-      const tmp = join(ws().dados, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(ws().dados, "_board.json"));
+      conferir(); const tmp = join(ws().dados, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(ws().dados, "_board.json"));
       return json(res, 200, { id: t.id, estado: t.estado, antes });
     }
     if (p === "/api/eu" && req.method === "GET") {
@@ -443,7 +462,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       if (!/^[a-z]+$/.test(tipo || "")) return json(res, 400, { erro: "tipo inválido" });
       if (icone && !nomesIcones().has(icone)) return json(res, 400, { erro: "ícone não existe no catálogo" });
       if (icone) ic[tipo] = icone; else delete ic[tipo];
-      const arq = join(ws().dados, "_icones.json"); writeFileSync(arq + ".tmp", JSON.stringify(ic, null, 2)); renameSync(arq + ".tmp", arq);
+      conferir(); const arq = join(ws().dados, "_icones.json"); writeFileSync(arq + ".tmp", JSON.stringify(ic, null, 2)); renameSync(arq + ".tmp", arq);
       return json(res, 200, ic);
     }
     if (p === "/api/mapas") { const b = board(); return json(res, 200, ["agencia", ...marcas().filter((s) => veMarca(q, s, b))]); }
@@ -461,7 +480,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       const arq = join(ws().dados, "_licoes.json"); const d = JSON.parse(readFileSync(arq, "utf8"));
       const l = d.licoes.find((x) => x.id === m[1]); if (!l) return json(res, 404, { erro: "lição não existe" });
       const { status } = await corpo(req); if (["aprovada", "descartada", "proposta"].includes(status)) l.status = status;
-      writeFileSync(arq, JSON.stringify(d, null, 2)); return json(res, 200, local ? agencia() : podarMapa(agencia(), q));
+      conferir(); writeFileSync(arq, JSON.stringify(d, null, 2)); return json(res, 200, local ? agencia() : podarMapa(agencia(), q));
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)$/)) && req.method === "GET") {
       if (!existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
@@ -553,7 +572,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       });
       if (p === "/api/convites" && req.method === "POST") {
         const { pessoa, cargo } = await corpo(req), token = convidar(a, pessoa, { cargo: cargo || undefined });
-        gravarAcessos(a);
+        conferir(); gravarAcessos(a);
         const base = NUVEM ? process.env.ATLAS_URL_PUBLICA.replace(/\/$/, "") : process.env.ATLAS_URL || `http://${req.headers.host}`;
         return json(res, 200, { pessoa, link: `${base}/?${NUVEM ? `w=${basename(ws().raiz)}&` : ""}t=${token}` });
       }
@@ -568,16 +587,24 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       return res.end(buf);
     }
     // trocar o workspace por um zip (o mesmo formato do /api/workspace/zip): confere tudo antes, troca de uma vez, guarda o anterior
+    // Uma importação por vez no servidor. Na nuvem o espaço do zip + o workspace de agora (que vira o backup) cabem na cota.
     if (p === "/api/workspace/importar" && req.method === "POST") {
       if (!local) return json(res, 403, { erro: "Só o dono do workspace importa." });
-      const arqs = lerZip(await corpoBruto(req, COTA + 1e6), { cota: COTA });
-      trocarWorkspace(ws().raiz, arqs);
-      memo().clear();
-      return json(res, 200, { ok: true, arquivos: Object.keys(arqs).length, marcas: marcas().length });
+      if (importando) return json(res, 429, { erro: "Já tem uma importação rodando. Espere ela terminar.", codigo: "importando" });
+      importando = true;
+      try {
+        const cota = NUVEM ? COTA - tamanho(ws().raiz) : COTA;
+        if (cota <= 0) return json(res, 507, { erro: `O workspace de agora já ocupa a cota de ${COTA / 1e6} MB, e ele vira o backup da importação. Apague mídia antes.`, codigo: "cota" });
+        const arqs = lerZip(await corpoBruto(req, COTA + 1e6), { cota });
+        trocarWorkspace(ws().raiz, arqs);
+        geracoes.set(ws().raiz, geracao() + 1);
+        memo().clear();
+        return json(res, 200, { ok: true, arquivos: Object.keys(arqs).length, marcas: marcas().length });
+      } finally { importando = false; }
     }
 
     // Sem ?mapa, abre o mapa inicial do workspace (atlas.config.json → mapaInicial)
-    if (p === "/" && !url.searchParams.has("mapa")) { res.writeHead(302, { location: `/?mapa=${config().mapaInicial || "agencia"}${url.search ? "&" + url.search.slice(1) : ""}` }); return res.end(); }
+    if (p === "/" && !url.searchParams.has("mapa")) { res.writeHead(302, { location: `/?mapa=${slugValido(config().mapaInicial) ? config().mapaInicial : "agencia"}${url.search ? "&" + url.search.slice(1) : ""}` }); return res.end(); }
     // Estáticos
     const rel = p === "/" || p === "/ui/" || p === "/ui" ? "/ui/index.html" : p;
     if (rel.startsWith("/ui/")) return estatico(req, res, rel);

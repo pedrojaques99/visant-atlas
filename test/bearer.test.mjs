@@ -22,7 +22,7 @@ const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const jwt = (sub, { cliente = "visant-atlas", sig = "assinado", exp = Math.floor(Date.now() / 1000) + 3600 } = {}) => [b64({ alg: "HS256" }), b64({ sub, client_id: cliente, scope: "identity generate", exp }), sig].join(".");
 
 // ---------- Visant falsa ----------
-const visant = { userinfo: 0, device: [], refresh: {}, pendentes: 1 };
+const visant = { userinfo: 0, device: [], refresh: {}, pendentes: 1, revogados: new Set(), segura: null };
 let API, apiUrl;
 function falsa(req, res) {
   let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => {
@@ -30,8 +30,12 @@ function falsa(req, res) {
     if (req.url === "/oauth/userinfo") {
       visant.userinfo++;
       const tk = String(req.headers.authorization || "").replace(/^Bearer /, ""), [, p, sig] = tk.split(".");
-      if (sig !== "assinado") return ok(401, { error: "invalid_token" });
+      if (sig !== "assinado" || visant.revogados.has(tk)) return ok(401, { error: "invalid_token" });
       const pl = JSON.parse(Buffer.from(p, "base64url")); return ok(200, { sub: pl.sub, name: `Nome ${pl.sub}` });
+    }
+    if (req.url === "/api/ai/json") { // a IA demora: o teste solta quando quiser
+      const solta = () => ok(200, { json: { decisoes: [{ titulo: "da-ia", oque: "x", porque: "", quem: "", classe: "gosto", forca: "preferencia", status: "vigente", alcance: "marca", alvos: [], trecho: "", resolve: "" }] } });
+      return visant.segura ? visant.segura.then(solta) : solta();
     }
     if (req.url === "/oauth/device/code") { const j = JSON.parse(b); visant.device.push(j); return ok(200, { device_code: "DC1", user_code: "ABCD-EFGH", verification_uri: `${apiUrl}/oauth/device`, verification_uri_complete: `${apiUrl}/oauth/device?code=ABCD-EFGH`, expires_in: 600, interval: 5 }); }
     if (req.url === "/oauth/token") {
@@ -176,4 +180,31 @@ test("the MCP without a login gets a clear hint to run mcp:entrar", async () => 
     const r = await mcp.callTool({ name: "atlas_marcas", arguments: {} });
     assert.ok(r.isError); assert.match(r.content[0].text, /mcp:entrar/);
   } finally { await mcp.close(); rmSync(pasta, { recursive: true, force: true }); }
+});
+
+test("a token revoked at Visant stops working within ~10 s (successes are cached briefly)", async () => {
+  const tk = jwt("conta-revoga");
+  assert.equal((await pede("/api/eu", tk)).status, 200);
+  visant.revogados.add(tk);
+  assert.equal((await pede("/api/eu", tk)).status, 200, "still inside the short cache");
+  await new Promise((ok) => setTimeout(ok, 10500));
+  assert.equal((await pede("/api/eu", tk)).status, 401);
+});
+
+test("an AI capture that finishes after an import gets 409 and does not overwrite the imported map", async () => {
+  const tk = jwt("conta-geracao");
+  assert.equal((await pede("/api/eu", tk)).status, 200); // semeia
+  let soltar; visant.segura = new Promise((ok) => (soltar = ok));
+  const captura = pede("/api/mapa/orla/extrair", tk, { method: "POST", body: JSON.stringify({ texto: "a cor é verde" }) });
+  await new Promise((ok) => setTimeout(ok, 300)); // a captura já leu o mapa e espera a IA
+  const { zipSync } = await import("fflate");
+  const ex = (f) => readFileSync(join(RAIZ, "exemplo", "dados", f));
+  const orla = JSON.parse(ex("orla.json")); orla.marca = "Orla importada";
+  const imp = await pede("/api/workspace/importar", tk, { method: "POST", body: zipSync({ "atlas.config.json": readFileSync(join(RAIZ, "exemplo", "atlas.config.json")), "dados/orla.json": new TextEncoder().encode(JSON.stringify(orla)), "dados/_board.json": ex("_board.json"), "dados/_licoes.json": ex("_licoes.json") }) });
+  assert.equal(imp.status, 200);
+  soltar(); visant.segura = null;
+  const r = await captura;
+  assert.equal(r.status, 409); assert.equal((await r.json()).codigo, "workspaceTrocado");
+  const disco = JSON.parse(readFileSync(join(dir, id("conta-geracao"), "dados", "orla.json"), "utf8"));
+  assert.equal(disco.marca, "Orla importada"); assert.ok(!(disco.pendentes || []).length, "the capture wrote nothing");
 });

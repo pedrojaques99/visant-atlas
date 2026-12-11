@@ -1,9 +1,10 @@
 // Login da Visant pro MCP do Atlas (agente na máquina falando com o Atlas na nuvem).
 // Device flow (RFC 8628) no cliente visant-atlas: a pessoa abre um link, aprova, e o MCP recebe access + refresh token.
-// Os tokens ficam cifrados (AES-256-GCM, cofre() do entrar-visant) na pasta de config do usuário, nunca no repo nem
-// no .env: %APPDATA%\visant-atlas no Windows, $XDG_CONFIG_HOME/visant-atlas (ou ~/.config/visant-atlas) no resto.
-// A chave mora num arquivo à parte, só do usuário (0600): o arquivo de sessão copiado ou sincronizado sozinho não abre.
-// Não protege de quem já usa a sua conta no computador (como qualquer CLI logado).
+// Os tokens ficam cifrados (AES-256-GCM, cofre() do entrar-visant) na pasta local do usuário, nunca no repo nem no
+// .env: %LOCALAPPDATA%\visant-atlas no Windows (Local, não Roaming: não viaja com o perfil), $XDG_CONFIG_HOME/visant-atlas
+// (ou ~/.config/visant-atlas) no resto. A chave mora num arquivo à parte na mesma pasta: o arquivo de sessão sozinho
+// (copiado, anexado, colado) não abre. Quem lê a pasta inteira lê os dois: a proteção de verdade é a permissão da pasta
+// do usuário. No Linux/macOS os arquivos saem 0600 (pasta 0700); no Windows o chmod não vale e fica a ACL herdada do perfil.
 // O token só vai pro Atlas em que a pessoa entrou (a origem fica gravada junto): ATLAS_URL apontando pra outro lugar não recebe.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, rmSync, chmodSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +17,7 @@ const DEVICE = "urn:ietf:params:oauth:grant-type:device_code";
 
 export function pastaConfig(env = process.env) {
   if (env.ATLAS_MCP_DIR) return env.ATLAS_MCP_DIR;
-  if (process.platform === "win32" && env.APPDATA) return join(env.APPDATA, "visant-atlas");
+  if (process.platform === "win32" && (env.LOCALAPPDATA || env.APPDATA)) return join(env.LOCALAPPDATA || env.APPDATA, "visant-atlas");
   return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "visant-atlas");
 }
 const origem = (u) => new URL(u).origin;

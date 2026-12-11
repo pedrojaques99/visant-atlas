@@ -20,8 +20,9 @@ const VIDA_ESTADO = 10 * 60 * 1000;
 const VIDA_SESSAO = 30 * 24 * 3600 * 1000;
 const ENTRAR_POR_MIN = 20, MAX_USADOS = 5000; // /entrar não pede sessão: limite leve por IP (nunca global)
 // Bearer (agente na nuvem): o token é conferido na Visant (/oauth/userinfo) e a resposta fica em memória um pouco,
-// pela chave sha256 do token (o token mesmo nunca é guardado). Token que a Visant não conhece também fica (não martela a API).
-const VIDA_BEARER = 60 * 1000, MAX_BEARER = 5000, BEARER_NOVO_POR_MIN = 60;
+// pela chave sha256 do token (o token mesmo nunca é guardado). Aceito fica 10 s (revogar na Visant vale em até 10 s);
+// recusado fica 60 s (não martela a API com o mesmo token ruim).
+const VIDA_BEARER = 10 * 1000, VIDA_BEARER_RUIM = 60 * 1000, MAX_BEARER = 5000, BEARER_NOVO_POR_MIN = 60;
 // cookies do Atlas que sair também apaga na nuvem (convite, workspace de convite, prévia)
 const DO_ATLAS = ["atlas_t", "atlas_w", "atlas_como", "atlas_convite"];
 
@@ -102,7 +103,7 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
     }
     for (const [x, v] of bearers) if (v.ate <= agora()) bearers.delete(x);
     if (bearers.size >= MAX_BEARER) bearers.delete(bearers.keys().next().value);
-    bearers.set(k, { perfil, ate: Math.min(agora() + VIDA_BEARER, pl?.exp ? pl.exp * 1000 : Infinity) });
+    bearers.set(k, { perfil, ate: Math.min(agora() + (perfil ? VIDA_BEARER : VIDA_BEARER_RUIM), pl?.exp ? pl.exp * 1000 : Infinity) });
     return perfil;
   }
 
