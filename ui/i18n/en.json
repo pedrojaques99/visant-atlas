@@ -175,6 +175,7 @@
   "dem.production": "In production",
   "dem.stopped": "On hold",
   "dem.empty": "Nothing here.",
+  "dem.filters": "Filter tasks",
   "dem.internal": "Internal",
   "dem.brandMap": "brand map",
   "dem.executes": "executes “{x}”",

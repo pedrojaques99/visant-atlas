@@ -175,6 +175,7 @@
   "dem.production": "Em produção",
   "dem.stopped": "Parado",
   "dem.empty": "Nada aqui.",
+  "dem.filters": "Filtrar demandas",
   "dem.internal": "Interno",
   "dem.brandMap": "mapa da marca",
   "dem.executes": "executa “{x}”",

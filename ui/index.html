@@ -178,6 +178,10 @@
   .rapido { position: fixed; bottom: var(--g); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2 * (max(var(--esq), var(--dir)) + var(--g))); z-index: 4; display: flex; align-items: center; gap: 2px; padding: 4px; overflow-x: auto; }
   .rapido.transborda { mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); } /* corta suave, não seco */
   .rapido[hidden] { display: none; }
+  /* sem espaço, o dock se compacta em degraus antes de cortar: some o atalho, depois o nome (fica no title); ícone + contagem bastam */
+  .rapido.sem-kbd kbd { display: none; }
+  .rapido.so-glifo .tg > span { display: none; }
+  .rapido.so-glifo .tg { padding: 5px 7px 5px 5px; gap: 4px; }
   .tg { display: flex; align-items: center; gap: 6px; padding: 5px 9px 5px 6px; border-radius: var(--r-in); background: none; border: 0; color: var(--text); font-size: 12px; white-space: nowrap; }
   .tg:hover { background: var(--panel2); }
   .tg canvas { width: 22px; height: 22px; flex: none; }
@@ -331,10 +335,9 @@
   #quadro.lista { display: none; }
   #quadro.lista.on { display: block; overflow-y: auto; }
   .dem { max-width: 980px; }
-  .dem .filtros { display: flex; gap: 6px; margin: 4px 0 24px; flex-wrap: wrap; }
-  .fchip { background: var(--panel2); border: 0; border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
-  .fchip b { font-weight: 500; opacity: .7; }
-  .fchip[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+  .dem .filtros { margin: 4px 0 24px; max-width: 100%; overflow-x: auto; --seg-track: var(--panel); }
+  .dem .filtros button { font-size: 13px; padding: 6px 12px; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+  .dem .filtros button b { font-weight: 500; opacity: .7; }
   .grupo { margin-bottom: 24px; }
   .grupo h3 { display: flex; align-items: center; gap: 10px; font-size: 15px; margin: 0 0 8px; }
   .grupo h3 canvas { width: 30px; height: 30px; }
@@ -351,6 +354,9 @@
   .av canvas { width: 22px; height: 22px; flex: none; }
   .linhaD a { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-control); }
   .linhaD a:hover { background: var(--panel3); }
+  /* o atalho pro Linear se repete em toda linha: quieto até a linha ser apontada ou focada */
+  .linhaD a { opacity: .3; transition: opacity var(--dur-fast, 160ms) var(--ease-out); }
+  .linhaD:is(:hover, :focus-within, :focus-visible) a { opacity: 1; }
   .linhaD a img { width: 15px; }
   .vazio { color: var(--muted); padding: 30px 0; }
 
@@ -449,7 +455,7 @@
 // Um arquivo por lib (build autocontido do esm.sh, imutável) em vez de ~80 módulos em cascata.
 // Mesmas versões que "force-graph@1.49" e "d3-force@3" resolviam. Não usar "?bundle": o stub dele quebra no navegador (145 × 404).
 import ForceGraph from "https://esm.sh/force-graph@1.49.6/es2022/force-graph.bundle.mjs";
-import { forceCollide, forceRadial } from "https://esm.sh/d3-force@3.0.1/es2022/d3-force.bundle.mjs";
+import { forceCollide, forceRadial, forceY } from "https://esm.sh/d3-force@3.0.1/es2022/d3-force.bundle.mjs";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s = "") => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -815,6 +821,9 @@ function forcas() {
   const anel = { marca: 0, projeto: 90, licao: 120, elemento: 170, gosto: 270, fonte: 270, tarefa: 330, peca: 370, referencia: 370, pessoa: 430 };
   G.d3Force("charge").strength((n) => (camadas ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200)); // na agência as marcas se afastam umas das outras
   G.d3Force("link").distance((l) => (l.tipo === "cliente" ? 170 : l.tipo === "marca da casa" ? 120 : l.tipo === "de" || l.tipo === "define" ? 56 : 40)).strength(camadas ? 0.05 : 0.6);
+  // tela larga, grafo alto: uma gravidade só vertical, na medida do formato da tela, deixa a constelação no formato de onde ela vai morar
+  const largura = Math.max(0, innerWidth / Math.max(1, innerHeight - 140) - 1);
+  G.d3Force("aspecto", camadas || !largura ? null : forceY(0).strength(Math.min(0.08, 0.05 * largura)));
   G.d3Force("radial", camadas ? forceRadial((n) => (n.raiz ? 0 : n.raizMarca ? (mapa.agencia ? 120 : 0) : anel[tipoDe(n)?.id] ?? 300)).strength(0.9) : null);
   G.onRenderFramePre((ctx, k) => {
     // os garantidos (marca, selecionado, foco) reservam o lugar antes de qualquer outro rótulo do quadro
@@ -1064,6 +1073,7 @@ function rapido() {
     el.insertAdjacentHTML("beforeend", `<span class="sep"></span>`);
     const b = document.createElement("button"); b.className = "tg tudo"; b.innerHTML = `${t("quick.showAll")} <kbd>0</kbd>`; b.onclick = mostrarTudo; el.append(b);
   }
+  queueMicrotask(() => relayout()); // o conteúdo mudou: mede de novo se precisa compactar
 }
 document.addEventListener("keydown", (e) => {
   if (e.target.closest("input, textarea, select") || $("dlg").open || e.ctrlKey || e.metaKey || e.altKey || visao === "demandas") return;
@@ -1088,6 +1098,10 @@ const medirLayout = () => {
   raiz.setProperty("--topoE", Math.round((acima.length ? Math.max(...acima.map((r) => r.bottom)) : H.getBoundingClientRect().bottom) + 10) + "px");
   raiz.setProperty("--esq", desk && !L.classList.contains("fechada") ? Math.round(L.getBoundingClientRect().right) + "px" : "0px");
   raiz.setProperty("--dir", desk && A.classList.contains("aberto") ? Math.max(0, innerWidth - A.offsetLeft) + "px" /* offsetLeft ignora o transform da entrada: a vaga já reserva o lugar final */ : "0px");
+  if (R && !R.hidden) {
+    R.classList.remove("sem-kbd", "so-glifo");
+    for (const c of ["sem-kbd", "so-glifo"]) if (R.scrollWidth > R.clientWidth + 2) R.classList.add(c);
+  }
   if (R) R.classList.toggle("transborda", R.scrollWidth > R.clientWidth + 2 && R.scrollLeft + R.clientWidth < R.scrollWidth - 2);
 };
 let pedidoLayout = 0; const relayout = () => { cancelAnimationFrame(pedidoLayout); pedidoLayout = requestAnimationFrame(medirLayout); };
@@ -1282,12 +1296,22 @@ async function reclassificar(n, d, kb, nomeCol) {
 const FILTROS_DEM = [["todas", t("dem.all"), () => true], ["atrasadas", t("dem.late"), (n) => n.atrasada], ["aprovacao", t("dem.approval"), (n) => n.estado === "Em aprovação"], ["producao", t("dem.production"), (n) => ["Em progresso", "Agendado"].includes(n.estado)], ["parado", t("dem.stopped"), (n) => n.estado === "Stand-by"]];
 function demandasLista() {
   if (!AG) return aguardarAG($("quadro"), 8); // no mapa de uma marca o agrupamento usa os selos da agência
-  const base =mapa.nos.filter((n) => n.tipo === "tarefa" && emEscopo(n) && daMarca(n) && (!busca || `${n.titulo} ${n.id} ${n.respNome || ""}`.toLowerCase().includes(busca)));
-  const teste = FILTROS_DEM.find((f) => f[0] === filtroDem)[2];
+  const base = mapa.nos.filter((n) => n.tipo === "tarefa" && emEscopo(n) && daMarca(n) && (!busca || `${n.titulo} ${n.id} ${n.respNome || ""}`.toLowerCase().includes(busca)));
   const box = document.createElement("div"); box.className = "dem";
-  const fil = document.createElement("div"); fil.className = "filtros";
-  for (const [id, nome, tf] of FILTROS_DEM) { const b = document.createElement("button"); b.className = "fchip"; b.setAttribute("aria-pressed", filtroDem === id); b.innerHTML = `${nome} ${num(`dem:${id}`, base.filter(tf).length)}`; b.onclick = () => { filtroDem = id; quadro(); }; fil.append(b); }
-  box.append(fil);
+  // o mesmo segmented do topo (uma peça só): o filtro troca só a lista, então o polegar desliza em vez de a barra renascer
+  const fil = document.createElement("visant-segmented"); fil.className = "filtros"; fil.setAttribute("aria-label", t("dem.filters"));
+  const corpo = document.createElement("div"); corpo.className = "demCorpo";
+  for (const [id, nome, tf] of FILTROS_DEM) {
+    const b = document.createElement("button"); b.value = id; b.setAttribute("aria-pressed", filtroDem === id); b.innerHTML = `${nome} ${num(`dem:${id}`, base.filter(tf).length)}`;
+    b.onclick = () => { if (filtroDem === id) return; filtroDem = id; for (const x of fil.querySelectorAll("button")) x.setAttribute("aria-pressed", x.value === id); demandasCorpo(corpo, base); iconesEm(corpo); surgir(corpo); };
+    fil.append(b);
+  }
+  box.append(fil, corpo); demandasCorpo(corpo, base);
+  $("quadro").innerHTML = ""; $("quadro").append(box); iconesEm($("quadro")); surgir($("quadro"));
+}
+function demandasCorpo(box, base) {
+  box.innerHTML = "";
+  const teste = FILTROS_DEM.find((f) => f[0] === filtroDem)[2];
   const itens = base.filter(teste).sort((a, b) => (b.atrasada ? 1 : 0) - (a.atrasada ? 1 : 0) || a.prazo.localeCompare(b.prazo));
   const grupos = {}; for (const n of itens) (grupos[n.marca || "_"] ||= []).push(n);
   const ordem = Object.entries(grupos).sort((a, b) => b[1].filter((n) => n.atrasada).length - a[1].filter((n) => n.atrasada).length || b[1].length - a[1].length);
@@ -1313,7 +1337,6 @@ function demandasLista() {
     }
     box.append(sec);
   }
-  $("quadro").innerHTML = ""; $("quadro").append(box); iconesEm($("quadro")); surgir($("quadro"));
 }
 
 // ---------- ficha do cliente (vem do board no sync) ----------
@@ -1574,8 +1597,15 @@ function dialogo(titulo, html, abas = "") {
 // ---------- enquadrar: zoomToFit com teto ----------
 // Com 1 ou 2 nós o fit vira um logo do tamanho da tela. O teto mantém o mapa legível como mapa; o piso, que ninguém se perca.
 const ZOOM_MAX = 2.4, ZOOM_MIN = 0.08;
+// em Camadas os anéis são a estrutura da visão: o enquadramento inclui o maior anel, não só os nós
+const ANEL_MAX = 390;
+function caixaUtil(filtro) {
+  const bb = G.getGraphBbox(filtro); if (!bb || ![...bb.x, ...bb.y].every(Number.isFinite)) return null;
+  if (visao === "camadas") { bb.x = [Math.min(bb.x[0], -ANEL_MAX), Math.max(bb.x[1], ANEL_MAX)]; bb.y = [Math.min(bb.y[0], -ANEL_MAX), Math.max(bb.y[1], ANEL_MAX)]; }
+  return bb;
+}
 function enquadrar(ms = 700, pad = 90, filtro = () => true) {
-  const bb = G.getGraphBbox(filtro); if (!bb || ![...bb.x, ...bb.y].every(Number.isFinite)) return;
+  const bb = caixaUtil(filtro); if (!bb) return;
   pad = Math.min(pad, innerWidth * 0.06);
   const el = $("grafo"), esq = $("legenda") && !$("legenda").classList.contains("fechada") && innerWidth > 720 ? 280 : 0, dir = document.body.classList.contains("com-painel") ? 416 : 0;
   const W = el.clientWidth - esq - dir - pad * 2, H = el.clientHeight - 140 - pad * 2;
@@ -1729,9 +1759,12 @@ let mexeu = false;
 for (const ev of ["pointerdown", "wheel"]) $("grafo").addEventListener(ev, () => (mexeu = true), { passive: true, once: true });
 G.onEngineStop(() => {
   if (mexeu || selecionado || visao === "quadro" || visao === "demandas" || params.get("no")) return;
-  const f = (n) => emEscopo(n) && visivel(n), bb = G.getGraphBbox(f); if (!bb) return;
+  const f = (n) => emEscopo(n) && visivel(n), bb = caixaUtil(f); if (!bb) return;
   const a = G.graph2ScreenCoords(bb.x[0], bb.y[0]), b = G.graph2ScreenCoords(bb.x[1], bb.y[1]);
-  if (a.x < 8 || a.y < 8 || b.x > innerWidth - 8 || b.y > innerHeight - 8) enquadrar(600, 110, f);
+  const saiu = a.x < 8 || a.y < 8 || b.x > innerWidth - 8 || b.y > innerHeight - 8;
+  // a física também encolhe o grafo (Camadas puxa tudo pros anéis): se ele ocupa pouco da tela, reaproxima
+  const pequeno = (b.x - a.x) < innerWidth * 0.45 && (b.y - a.y) < (innerHeight - 140) * 0.6 && G.zoom() < ZOOM_MAX * 0.95;
+  if (saiu || pequeno) enquadrar(600, 110, f);
 }); // rede: se o motor não tickar (grafo vazio), aparece mesmo assim
 window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)
 </script>
