@@ -1,7 +1,8 @@
 // npm run check:secrets — run before every push. Two checks:
 // 1. Your private workspace leaks into public files? It reads the names of your brands, clients and people from
 //    the workspace (never hardcoded here) and searches every file git would publish.
-// 2. Secrets: runs gitleaks when installed (https://github.com/gitleaks/gitleaks); CI runs it on every PR.
+// 2. Client secrets of the Visant resource servers (VISANT_ATLAS_CLIENT_SECRET, ...) with a real value in a public file.
+// 3. Secrets: runs gitleaks when installed (https://github.com/gitleaks/gitleaks); CI runs it on every PR.
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -53,6 +54,14 @@ for (const f of arquivos) {
     if (m) achados.push(`${f}:${txt.slice(0, m.index).split("\n").length + (m[1] === "\n" ? 1 : 0)}  "${termo}"`);
   }
 }
+// segredo de cliente da Visant com valor (env, docker -e, objeto com string): o .env.example leva só o nome, vazio
+const SEGREDO_CLIENTE = /VISANT_[A-Z_]*CLIENT_SECRET(?:=([^\s.<$"'`][^\s"'`]{7,})|\s*:\s*["'`]([^"'`]{8,})["'`])/;
+const segredos = [];
+for (const f of arquivos) {
+  if (BINARIO.test(f) || TERCEIROS.has(f)) continue;
+  readFileSync(join(RAIZ, f), "utf8").split("\n").forEach((l, i) => { if (SEGREDO_CLIENTE.test(l)) segredos.push(`${f}:${i + 1}`); });
+}
+if (segredos.length) { console.error(`\nVisant client secret with a value in public files (keep it only in .env / the host's env):\n  ${segredos.join("\n  ")}`); process.exitCode = 1; }
 console.log(`${arquivos.length} files to publish, ${termos.length} private names checked`);
 // imagens e PDFs não dá pra ler por nome: fora do exemplo fictício e dos ícones da UI, não sobem
 const MIDIA = /\.(png|jpe?g|webp|gif|avif|heic|pdf|psd|ai|fig|mp4|mov)$/i;
