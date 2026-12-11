@@ -59,6 +59,115 @@
       "titulo": "Blend bag, round 2",
       "texto": "Kraft bag with the map band.",
       "status": "em revisão"
+    },
+    {
+      "id": "proj-loja",
+      "tipo": "projeto",
+      "titulo": "Shop front",
+      "texto": "Sign, menu board and the window.",
+      "quando": "2026-12-12"
+    },
+    {
+      "id": "m-logo",
+      "tipo": "elemento",
+      "titulo": "Logo",
+      "texto": "Wordmark set in a rounded grotesk."
+    },
+    {
+      "id": "d-azul",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "preferencia",
+      "status": "substituida",
+      "titulo": "Sea blue as the main color",
+      "oque": "Deep sea blue leads, sand supports.",
+      "porque": "First round: the sea is the obvious story.",
+      "quem": "estudio",
+      "quando": "2026-11-08"
+    },
+    {
+      "id": "d-areia",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "restricao",
+      "status": "vigente",
+      "titulo": "Sand leads, blue only as accent",
+      "oque": "Sand is the main color; sea blue only on small details.",
+      "porque": "Blue read as a surf shop, not a coffee bar.",
+      "quem": "cliente",
+      "quando": "2026-11-22",
+      "trecho": "it looks like we sell boards"
+    },
+    {
+      "id": "d-selo",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "preferencia",
+      "status": "substituida",
+      "titulo": "Round seal logo",
+      "oque": "A round seal with a compass inside.",
+      "quem": "estudio",
+      "quando": "2026-11-10"
+    },
+    {
+      "id": "d-wordmark",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "preferencia",
+      "status": "vigente",
+      "titulo": "Wordmark only",
+      "oque": "Drop the seal; the name alone carries the logo.",
+      "porque": "The seal got lost on the cup lid at 3 cm.",
+      "quem": "cliente",
+      "quando": "2026-11-26"
+    },
+    {
+      "id": "d-mares",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "preferencia",
+      "status": "aberta",
+      "titulo": "Name blends after tides?",
+      "oque": "Still open: name the three blends after tides or after beaches.",
+      "quem": "estudio",
+      "quando": "2026-12-02"
+    },
+    {
+      "id": "d-ficha",
+      "tipo": "decisao",
+      "classe": "fonte",
+      "forca": "restricao",
+      "status": "vigente",
+      "titulo": "The roast sheet is the source",
+      "oque": "Tasting notes on bags come only from the roaster's sheet.",
+      "quem": "cliente",
+      "quando": "2026-11-20"
+    },
+    {
+      "id": "d-foto",
+      "tipo": "decisao",
+      "classe": "gosto",
+      "forca": "restricao",
+      "status": "vigente",
+      "titulo": "No stock photos",
+      "oque": "Only photos taken at the bar, at opening time.",
+      "porque": "Stock beans look like every other bag.",
+      "quem": "cliente",
+      "quando": "2026-11-28"
+    },
+    {
+      "id": "ref-cartas",
+      "tipo": "referencia",
+      "titulo": "Old nautical charts",
+      "texto": "Line weight and lettering of 19th-century charts.",
+      "trecho": "moodboard, slide 5"
+    },
+    {
+      "id": "p-placa",
+      "tipo": "peca",
+      "titulo": "Menu board, draft",
+      "texto": "Chalk menu with the wordmark.",
+      "status": "em revisão"
     }
   ],
   "arestas": [
@@ -95,6 +204,86 @@
     {
       "de": "d-mapa",
       "para": "p-saco",
+      "tipo": "moldou"
+    },
+    {
+      "de": "proj-loja",
+      "para": "raiz",
+      "tipo": "de"
+    },
+    {
+      "de": "m-logo",
+      "para": "raiz",
+      "tipo": "compõe"
+    },
+    {
+      "de": "d-areia",
+      "para": "d-azul",
+      "tipo": "substitui"
+    },
+    {
+      "de": "d-areia",
+      "para": "m-cor",
+      "tipo": "define"
+    },
+    {
+      "de": "d-azul",
+      "para": "m-cor",
+      "tipo": "define"
+    },
+    {
+      "de": "d-wordmark",
+      "para": "d-selo",
+      "tipo": "substitui"
+    },
+    {
+      "de": "d-wordmark",
+      "para": "m-logo",
+      "tipo": "define"
+    },
+    {
+      "de": "d-selo",
+      "para": "m-logo",
+      "tipo": "define"
+    },
+    {
+      "de": "d-mares",
+      "para": "proj-emb",
+      "tipo": "questiona"
+    },
+    {
+      "de": "d-ficha",
+      "para": "proj-emb",
+      "tipo": "trava"
+    },
+    {
+      "de": "d-foto",
+      "para": "proj-loja",
+      "tipo": "restringe"
+    },
+    {
+      "de": "ref-cartas",
+      "para": "d-mapa",
+      "tipo": "inspira"
+    },
+    {
+      "de": "pes-cliente",
+      "para": "d-areia",
+      "tipo": "decidiu"
+    },
+    {
+      "de": "pes-cliente",
+      "para": "d-wordmark",
+      "tipo": "decidiu"
+    },
+    {
+      "de": "p-placa",
+      "para": "proj-loja",
+      "tipo": "gerou"
+    },
+    {
+      "de": "d-wordmark",
+      "para": "p-placa",
       "tipo": "moldou"
     }
   ],
