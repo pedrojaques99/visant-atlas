@@ -35,9 +35,9 @@ if (NUVEM) {
 // de entrada e as sessões ficam em NUVEM_DIR (a sessão é que diz qual workspace abrir). Nunca no git.
 const entrar = criarEntrar({ arquivo: () => (NUVEM ? join(NUVEM_DIR, "_sessoes.json") : ws().sessoes) });
 
-// A página: script só de arquivo (do próprio Atlas e do esm.sh), nada inline; dado que escapar do esc() não roda.
-const CSP_PAGINA = { "content-security-policy": ["default-src 'self'", "script-src 'self' https://esm.sh", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src https://fonts.gstatic.com", "img-src 'self' data: blob: https:", "connect-src 'self' https://unpkg.com https://esm.sh", "object-src 'none'", "base-uri 'none'",
+// A página: script só de arquivo do próprio Atlas (libs em ui/vendor), nada inline, nenhum iframe; dado que escapar do esc() não roda.
+const CSP_PAGINA = { "content-security-policy": ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src https://fonts.gstatic.com", "img-src 'self' data: blob: https:", "connect-src 'self' https://unpkg.com", "frame-src 'none'", "worker-src 'none'", "object-src 'none'", "base-uri 'none'",
   "frame-ancestors 'none'", "form-action 'self'"].join("; "), "x-content-type-options": "nosniff", "referrer-policy": "same-origin" };
 const MIDIA_SEGURA = { "content-security-policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox", "x-content-type-options": "nosniff" };
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json" };
@@ -112,16 +112,20 @@ const corpo = (req) => new Promise((ok, erro) => {
   req.on("end", () => { if (n > MAX_CORPO) return; const s = Buffer.concat(partes).toString("utf8"); try { ok(s ? JSON.parse(s) : {}); } catch (e) { erro(e); } });
 });
 
-/** Corpo cru (o zip da importação), com teto próprio: o limite de JSON é pequeno demais pra um workspace. */
-const corpoBruto = (req, max) => new Promise((ok, erro) => {
+/** Corpo cru (o zip da importação), com teto próprio (o limite de JSON é pequeno demais pra um workspace) e prazo
+ *  total: quem manda devagar ou para no meio perde a conexão, sem segurar nada do servidor. */
+const PRAZO_UPLOAD = Number(process.env.ATLAS_PRAZO_UPLOAD_MS) || 30_000;
+const corpoBruto = (req, max, prazo = PRAZO_UPLOAD) => new Promise((ok, erro) => {
   const partes = []; let n = 0;
+  const falha = (e) => { clearTimeout(relogio); req.off("data", pega); erro(e); };
+  const relogio = setTimeout(() => { falha(Object.assign(new Error(`O envio do zip passou de ${prazo / 1000} s. Tente de novo.`), { status: 408 })); req.destroy(); }, prazo);
   const pega = (c) => {
     n += c.length; if (n <= max) return partes.push(c);
-    req.off("data", pega); req.pause();
-    erro(Object.assign(new Error(`Zip grande demais (máximo ${(max / 1e6).toFixed(0)} MB).`), { status: 413, cortar: true }));
+    req.pause();
+    falha(Object.assign(new Error(`Zip grande demais (máximo ${(max / 1e6).toFixed(0)} MB).`), { status: 413, cortar: true }));
   };
-  req.on("data", pega); req.on("error", erro);
-  req.on("end", () => { if (n <= max) ok(Buffer.concat(partes)); });
+  req.on("data", pega); req.on("error", falha); req.on("close", () => { if (!req.complete) falha(Object.assign(new Error("O envio caiu no meio."), { status: 400 })); });
+  req.on("end", () => { clearTimeout(relogio); if (n <= max) ok(Buffer.concat(partes)); });
 });
 
 /** Adiciona um nó de decisão e as arestas pros alvos que existem no mapa. */
@@ -338,7 +342,7 @@ function rotaConvite(req, res, p, conta) {
   }
   return json(res, 404, { erro: "não achei" });
 }
-let importando = false;
+const importando = new Set(); // raiz do workspace que está trocando agora (uma troca por workspace)
 const taxas = new Map(); // sub → { ate, n }: janela fixa de um minuto
 function dentroDaTaxa(sub) {
   const agora = Date.now(), t = taxas.get(sub);
@@ -424,9 +428,9 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     if (p === "/api/board" && req.method === "GET") { const b = lerBoard(); return json(res, 200, { sincronizado: b.sincronizado, temToken: temCredencial() }); }
     if (p === "/api/board/sincronizar" && req.method === "POST") {
       if (!temCredencial()) return json(res, 400, { erro: "Falta BOARD_MCP_TOKEN no .env do visant-map" });
-      try { return json(res, 200, await sincronizar()); }
+      try { return json(res, 200, await sincronizar({ antesDeGravar: conferir })); }
       // board fora do ar ou recusando: o mapa em cache continua valendo; a UI traduz o código
-      catch (e) { console.error("sync do board falhou:", e.message); return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
+      catch (e) { if (e.codigo === "workspaceTrocado") throw e; console.error("sync do board falhou:", e.message); return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
     }
     // quem sou e o que posso: a UI esconde o que o cargo não faz (o servidor barra de qualquer jeito)
     // Quadro: arrastar uma tarefa de coluna muda o status no board (Linear). O board só aceita estes quatro.
@@ -587,20 +591,22 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       return res.end(buf);
     }
     // trocar o workspace por um zip (o mesmo formato do /api/workspace/zip): confere tudo antes, troca de uma vez, guarda o anterior
-    // Uma importação por vez no servidor. Na nuvem o espaço do zip + o workspace de agora (que vira o backup) cabem na cota.
+    // Uma troca por vez em cada workspace. Na nuvem o espaço do zip + o workspace de agora (que vira o backup) cabem na cota.
     if (p === "/api/workspace/importar" && req.method === "POST") {
       if (!local) return json(res, 403, { erro: "Só o dono do workspace importa." });
-      if (importando) return json(res, 429, { erro: "Já tem uma importação rodando. Espere ela terminar.", codigo: "importando" });
-      importando = true;
+      if (NUVEM && COTA - tamanho(ws().raiz) <= 0) return json(res, 507, { erro: `O workspace de agora já ocupa a cota de ${COTA / 1e6} MB, e ele vira o backup da importação. Apague mídia antes.`, codigo: "cota" });
+      // o corpo chega antes e fora da trava, com prazo próprio: um envio parado não segura a importação de ninguém
+      const corpo = await corpoBruto(req, COTA + 1e6);
+      const raiz = ws().raiz;
+      if (importando.has(raiz)) return json(res, 429, { erro: "Já tem uma importação rodando neste workspace. Espere ela terminar.", codigo: "importando" });
+      importando.add(raiz);
       try {
-        const cota = NUVEM ? COTA - tamanho(ws().raiz) : COTA;
-        if (cota <= 0) return json(res, 507, { erro: `O workspace de agora já ocupa a cota de ${COTA / 1e6} MB, e ele vira o backup da importação. Apague mídia antes.`, codigo: "cota" });
-        const arqs = lerZip(await corpoBruto(req, COTA + 1e6), { cota });
-        trocarWorkspace(ws().raiz, arqs);
-        geracoes.set(ws().raiz, geracao() + 1);
+        const arqs = lerZip(corpo, { cota: NUVEM ? COTA - tamanho(raiz) : COTA });
+        trocarWorkspace(raiz, arqs);
+        geracoes.set(raiz, geracao() + 1);
         memo().clear();
         return json(res, 200, { ok: true, arquivos: Object.keys(arqs).length, marcas: marcas().length });
-      } finally { importando = false; }
+      } finally { importando.delete(raiz); }
     }
 
     // Sem ?mapa, abre o mapa inicial do workspace (atlas.config.json → mapaInicial)

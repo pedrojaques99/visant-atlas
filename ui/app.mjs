@@ -1,9 +1,7 @@
 // A página do Atlas (era o <script type="module"> do index.html; saiu pro CSP não precisar de script inline).
-// Um arquivo por lib (build autocontido do esm.sh, imutável) em vez de ~80 módulos em cascata.
-// Mesmas versões que "force-graph@1.49" e "d3-force@3" resolviam. Não usar "?bundle": o stub dele quebra no navegador (145 × 404).
 import { imgValida, linkValido, corValida } from "/ui/seguro.mjs";
-import ForceGraph from "https://esm.sh/force-graph@1.49.6/es2022/force-graph.bundle.mjs";
-import { forceCollide, forceRadial, forceY } from "https://esm.sh/d3-force@3.0.1/es2022/d3-force.bundle.mjs";
+// force-graph e d3-force vêm de ui/vendor (UMD, carregados antes pelo index.html; npm run vendor:libs): nada de CDN no script-src.
+const { ForceGraph, d3: { forceCollide, forceRadial, forceY } } = window;
 import { arvore } from "/ui/direcao.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -11,6 +9,8 @@ const esc = (s = "") => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&l
 // dado que vira src/href/style passa pela regra de ui/seguro.mjs (a mesma da importação); o resto vira "" (nada de javascript:)
 const srcImg = (u) => (imgValida(u) ? esc(u.trim()) : "");
 const hrefLink = (u) => (linkValido(u) ? esc(u.trim()) : "");
+// HTML já montado por outro template desta página (que o teste ui-seguro também confere): marca explícita, não escapa.
+const cru = (h) => h;
 const corCss = (c) => (corValida(c) ? c.trim() : "transparent");
 const qMapa = (s) => encodeURIComponent(String(s ?? ""));
 
@@ -526,7 +526,7 @@ function previa(n) {
   if (!n) return p.classList.remove("on");
   const linha = n.oque || n.texto || (n.tipo === "tarefa" ? t("task.line", { estado: rot("taskState", n.estado), prazo: fmtData(n.prazo) }) : "");
   const vis = srcImg(n.img) ? `<img src="${srcImg(n.img)}" alt="" />` : srcImg(logoDe(n)) ? `<img class="logo" src="${srcImg(logoDe(n))}" alt="" />` : "";
-  p.innerHTML = `<div class="vis">${vis}</div><div class="tx"><div class="tp">${esc(rotuloTipo(n))}${n.marcaNome && !n.raizMarca ? ` · ${esc(n.marcaNome)}` : ""}</div><div class="tt">${esc(n.titulo)}</div>${linha ? `<div class="ln">${esc(linha)}</div>` : ""}</div>`;
+  p.innerHTML = `<div class="vis">${cru(vis)}</div><div class="tx"><div class="tp">${esc(rotuloTipo(n))}${n.marcaNome && !n.raizMarca ? ` · ${esc(n.marcaNome)}` : ""}</div><div class="tt">${esc(n.titulo)}</div>${linha ? `<div class="ln">${esc(linha)}</div>` : ""}</div>`;
   if (!vis) p.querySelector(".vis").append(glifoHTML(n, 20));
   p.classList.add("on");
 }
@@ -543,7 +543,7 @@ function pintarChipsMarca(el) { el.querySelectorAll("[data-marca]").forEach((c) 
 
 // contador que mudou desde o último desenho rola curto, uma vez (na 1ª vez não: nasce parado)
 const ultimos = new Map();
-const num = (chave, v, tag = "b", cls = "") => { const ant = ultimos.get(chave); ultimos.set(chave, v); const c = [cls, ant !== undefined && ant !== v ? "rola" : ""].filter(Boolean).join(" "); return `<${tag}${c ? ` class="${c}"` : ""}>${v}</${tag}>`; };
+const num = (chave, v, tag = "b", cls = "") => { const ant = ultimos.get(chave); ultimos.set(chave, v); const c = [cls, ant !== undefined && ant !== v ? "rola" : ""].filter(Boolean).join(" "); return `<${cru(tag)}${c ? ` class="${esc(c)}"` : ""}>${esc(v)}</${cru(tag)}>`; };
 
 // ---------- legenda viva ----------
 let editandoIcones = false;
@@ -552,17 +552,17 @@ function legendaTipos() {
   const tipos = TIPOS.filter((t) => conta(t.teste));
   const estados = ESTADOS.filter((e) => conta(e.teste));
   const exemplo = (t) => mapa.nos.find((n) => t.teste(n) && emEscopo(n) && (t.id === "marca" ? logoDe(n) : !n.img && !n.cores && n.status !== "substituida" && n.status !== "aberta")) || mapa.nos.find((n) => t.teste(n) && emEscopo(n));
-  $("legGrupos").innerHTML = `<h4 class="comAcao">${t("legend.onMap")}${pode("editarIcones") ? `<button class="mini" id="lgIcones" aria-pressed="${editandoIcones}">${editandoIcones ? t("icons.done") : t("icons.edit")}</button>` : ""}</h4>${editandoIcones ? `<p class="dica lgDica">${t("icons.hint")}</p>` : ""}<div id="lgT"${editandoIcones ? ' class="editando"' : ""}></div>${estados.length ? `<h4>${t("legend.states")}</h4><div id="lgE"></div>` : ""}`;
+  $("legGrupos").innerHTML = `<h4 class="comAcao">${t("legend.onMap")}${pode("editarIcones") ? `<button class="mini" id="lgIcones" aria-pressed="${esc(editandoIcones)}">${editandoIcones ? t("icons.done") : t("icons.edit")}</button>` : ""}</h4>${editandoIcones ? `<p class="dica lgDica">${t("icons.hint")}</p>` : ""}<div id="lgT"${editandoIcones ? ' class="editando"' : ""}></div>${estados.length ? `<h4>${t("legend.states")}</h4><div id="lgE"></div>` : ""}`;
   for (const t of tipos) {
     const b = document.createElement("button"); b.className = "item"; b.setAttribute("aria-pressed", tipoLigado[t.id]);
-    b.append(glifoHTML(exemplo(t), 13)); b.insertAdjacentHTML("beforeend", `<span>${t.nome}<small>${t.sub}</small></span>${num(`lt:${t.id}`, conta(t.teste))}`);
+    b.append(glifoHTML(exemplo(t), 13)); b.insertAdjacentHTML("beforeend", `<span>${esc(t.nome)}<small>${esc(t.sub)}</small></span>${num(`lt:${t.id}`, conta(t.teste))}`);
     b.onclick = (e) => (editandoIcones ? escolherIcone(t) : alternarTipo(t.id, e.shiftKey));
     $("lgT").append(b);
   }
   $("lgIcones") && ($("lgIcones").onclick = () => { editandoIcones = !editandoIcones; legendaTipos(); });
   for (const e of estados) {
     const b = document.createElement("button"); b.className = "item estado" + (filtroEstado === e.id ? " so" : ""); b.setAttribute("aria-pressed", filtroEstado === e.id || !filtroEstado);
-    b.append(glifoHTML(e.exemplo, 13)); b.insertAdjacentHTML("beforeend", `<span>${e.nome}<small>${e.sub}</small></span>${num(`le:${e.id}`, conta(e.teste))}`);
+    b.append(glifoHTML(e.exemplo, 13)); b.insertAdjacentHTML("beforeend", `<span>${esc(e.nome)}<small>${esc(e.sub)}</small></span>${num(`le:${e.id}`, conta(e.teste))}`);
     b.title = filtroEstado === e.id ? t("legend.showAll") : t("legend.showOnly", { name: e.nome.toLocaleLowerCase(LANG) });
     b.onclick = () => { filtroEstado = filtroEstado === e.id ? null : e.id; legenda(); rapido(); reaplicar(); quadro(); if (filtroEstado && visao !== "quadro") setTimeout(() => enquadrar(600, 100, visivel), 60); };
     $("lgE").append(b);
@@ -585,9 +585,9 @@ function trilho() {
     const b = document.createElement("button"); b.className = "marcaItem"; b.setAttribute("aria-current", atual);
     b.append(glifoHTML(glifoNo, 16));
     // avisos compactos: ícone + número, o texto inteiro fica no title e no aria-label
-    const sinal = (n, cls, icone, cor, rotulo) => (n ? `<i class="${cls}" title="${esc(rotulo)}" aria-label="${esc(rotulo)}"><img data-icon="${icone}" data-cor="${cor}" alt="" />${n}</i>` : "");
+    const sinal = (n, cls, icone, cor, rotulo) => (n ? `<i class="${esc(cls)}" title="${esc(rotulo)}" aria-label="${esc(rotulo)}"><img data-icon="${esc(icone)}" data-cor="${esc(cor)}" alt="" />${esc(n)}</i>` : "");
     const sub = c ? [sinal(c.t, "", "ph:ticket", "#8a8a8a", t("side.tasks", { n: c.t })), sinal(c.atr, "atr", "ph:alarm", "#ff5c5c", t("side.late", { n: c.atr })), sinal(c.ab, "ab", "ph:seal-question", "#ffb020", t("side.open", { n: c.ab }))].join("") : "";
-    b.insertAdjacentHTML("beforeend", `<span>${esc(nome)}${sub ? `<small>${sub}</small>` : ""}</span>`);
+    b.insertAdjacentHTML("beforeend", `<span>${esc(nome)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>`);
     iconesEm(b);
     b.onclick = ir; g.append(b);
     return b;
@@ -616,7 +616,7 @@ function aguardarAG(el, linhas) {
   }
   if (el.querySelector(".esq")) return;
   el.innerHTML = ""; clearTimeout(el.__esq);
-  el.__esq = setTimeout(() => { if (AG || agFalhou) return; el.innerHTML = `<div class="esq" aria-busy="true" aria-label="${t("common.loading")}">${"<i></i>".repeat(linhas)}</div>`; el.__esqDesde = performance.now(); }, 300);
+  el.__esq = setTimeout(() => { if (AG || agFalhou) return; el.innerHTML = `<div class="esq" aria-busy="true" aria-label="${t("common.loading")}">${cru("<i></i>".repeat(linhas))}</div>`; el.__esqDesde = performance.now(); }, 300);
 }
 /** Conteúdo que substitui um esqueleto entra em crossfade (--dur-base). */
 function surgir(el) {
@@ -657,7 +657,7 @@ function rapido() {
     const b = document.createElement("button"); b.className = "tg"; b.setAttribute("aria-pressed", tipoLigado[tp.id]);
     b.title = t("quick.title", { name: tp.nome }) + (i < 9 ? t("quick.key", { k: i + 1 }) : "");
     b.append(glifoHTML(exemplo(tp), 11));
-    b.insertAdjacentHTML("beforeend", `<span>${tp.curto}</span>${num(`tg:${tp.id}`, qtd)}${i < 9 ? `<kbd>${i + 1}</kbd>` : ""}`);
+    b.insertAdjacentHTML("beforeend", `<span>${esc(tp.curto)}</span>${num(`tg:${tp.id}`, qtd)}${i < 9 ? `<kbd>${esc(i + 1)}</kbd>` : ""}`);
     b.onclick = (e) => alternarTipo(tp.id, e.shiftKey);
     el.append(b);
   });
@@ -710,13 +710,13 @@ rotLeg();
 const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["tempo", "ph:clock-counter-clockwise"], ["direcao", "ph:tree-structure"], ["quadro", "kanban"], ["demandas", "list-checks"]].map(([id, ic]) => [id, ic, t(`view.${id}`)]);
 function topo() {
   const atr = mapa.nos.filter((n) => n.tipo === "tarefa" && n.atrasada && emEscopo(n) && daMarca(n)).length;
-  $("visoes").innerHTML = VISOES.map(([id, ic, nome]) => `<button data-v="${id}" value="${id}" aria-pressed="${visao === id}" title="${nome}"><img data-icon="${ic}" alt="" /><span>${nome}</span>${id === "demandas" && atr ? num("atr", atr, "span", "n atraso") : ""}</button>`).join("");
+  $("visoes").innerHTML = VISOES.map(([id, ic, nome]) => `<button data-v="${esc(id)}" value="${esc(id)}" aria-pressed="${esc(visao === id)}" title="${esc(nome)}"><img data-icon="${esc(ic)}" alt="" /><span>${esc(nome)}</span>${id === "demandas" && atr ? num("atr", atr, "span", "n atraso") : ""}</button>`).join("");
   $("visoes").querySelectorAll("button").forEach((b) => (b.onclick = () => trocarVisao(b.dataset.v)));
   const rev = mapa.nos.filter(precisaRevisar).length;
   $("direita").innerHTML = mapa.agencia
     ? EU.nuvem ? "" : (pode("sincronizar") ? `<button class="dock sync" id="btnSync" title="${t("top.syncTitle")}"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })} <img data-icon="refresh-cw" alt="" /></button>`
       : `<span class="dock sync so"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })}</span>`)
-    : pode("capturar") ? `<button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${rev}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="${COR.bg}" alt="" /><span class="rot">${t("top.capture")}</span></button>` : "";
+    : pode("capturar") ? `<button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${esc(rev)}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="${esc(COR.bg)}" alt="" /><span class="rot">${t("top.capture")}</span></button>` : "";
   iconesEm($("visoes")); iconesEm($("direita"));
   $("btnRevisar") && ($("btnRevisar").onclick = abrirRevisar);
   $("btnSync") && ($("btnSync").onclick = async () => {
@@ -741,7 +741,7 @@ function topo() {
     ].filter((g) => g.ops.length);
     const comoAgora = EU.previa?.como; /* a prévia vive num cookie; o ?como= sai da URL no primeiro redirect */ // na prévia, o seletor diz quem você está vendo
     if (comoAgora && !grupos.some((g) => g.ops.some((o) => o.valor === `como:${comoAgora}`)))
-      grupos.push({ titulo: t("preview.group"), ops: [{ valor: `como:${comoAgora}`, rotulo: EU.nome && EU.nome !== EU.cargoNome ? `${EU.nome} · ${EU.cargoNome}` : EU.cargoNome }] });
+      grupos.push({ titulo: t("preview.group"), ops: [{ valor: `como:${comoAgora}`, rotulo: EU.nome && EU.nome !== EU.cargoNome ? EU.nome + " · " + EU.cargoNome : EU.cargoNome }] });
     seletor($("lente"), { grupos, valor: comoAgora ? `como:${comoAgora}` : lente, rotulo: t("lens.label"), aoMudar: (v) => { if (v.startsWith("como:")) return irPrevia(v.slice(5)); lente = v; ESC = escopo(); urlSet(); legenda(); rapido(); quadro(); fechar(); if (visao !== "quadro") setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n) && visivel(n)), 80); } });
   }
 }
@@ -784,7 +784,7 @@ function quadro() {
     const col = document.createElement("section"); col.className = "col";
     Object.assign(col.dataset, { col: chave, label: nome, accepts: aceita });
     col.innerHTML = `<div class="ct"></div><div class="cards" data-list></div>`;
-    col.querySelector(".ct").append(glifoHTML(ex, 10)); col.querySelector(".ct").insertAdjacentHTML("beforeend", `${nome}<b>${itens.length}</b>`);
+    col.querySelector(".ct").append(glifoHTML(ex, 10)); col.querySelector(".ct").insertAdjacentHTML("beforeend", `${esc(nome)}<b>${itens.length}</b>`);
     for (const n of itens) {
       const c = document.createElement("button"); c.className = "card";
       Object.assign(c.dataset, { id: n.id, label: n.titulo, kind: n.tipo === "decisao" ? (n.status === "aberta" ? "aberta" : "decisao") : n.tipo });
@@ -794,7 +794,7 @@ function quadro() {
       if (n.tipo === "tarefa") { chips.push(`<span class="chip ${n.atrasada ? "atrasada" : ""}">${n.atrasada ? t("task.lateDate", { d: fmtData(n.prazo) }) : fmtData(n.prazo)}</span>`); const p = mapa.nos.find((x) => x.id === `p:${n.resp}`); if (p) chips.push(`<span class="chip forte" data-marca="${esc(p.id)}">${esc(p.titulo)}</span>`); }
       if (precisaRevisar(n)) chips.push(`<span class="chip revisar">${t("chip.review")}</span>`);
       if (n.tipo === "decisao" && n.quem) chips.push(`<span class="chip">${esc(quemNome(n.quem))}</span>`);
-      c.innerHTML = `${srcImg(n.img) ? `<img class="th fade" src="${srcImg(n.img)}" alt="" loading="lazy" decoding="async" />` : ""}<div class="cb"><div><div class="tt">${esc(n.titulo)}</div>${n.oque || n.texto ? `<div class="ln">${esc(n.oque || n.texto)}</div>` : ""}${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}</div></div>`;
+      c.innerHTML = `${srcImg(n.img) ? `<img class="th fade" src="${srcImg(n.img)}" alt="" loading="lazy" decoding="async" />` : ""}<div class="cb"><div><div class="tt">${esc(n.titulo)}</div>${n.oque || n.texto ? `<div class="ln">${esc(n.oque || n.texto)}</div>` : ""}${chips.length ? `<div class="chips">${cru(chips.join(""))}</div>` : ""}</div></div>`;
       if (!n.img) c.querySelector(".cb").prepend(glifoHTML(n, 13));
       pintarChipsMarca(c);
       c.onclick = () => abrir(n);
@@ -818,7 +818,7 @@ function ordemSalva(col, itens) {
   const pos = new Map(ids.map((id, i) => [id, i]));
   return itens.map((n, i) => [n, i]).sort((a, b) => (pos.get(a[0].id) ?? -1) - (pos.get(b[0].id) ?? -1) || a[1] - b[1]).map(([n]) => n); // novo entra no topo
 }
-const cardsDa = (kb, col) => [...kb.querySelectorAll(`[data-col="${col}"] [data-list] > [data-id]`)];
+const cardsDa = (kb, col) => [...kb.querySelectorAll(`[data-col="${CSS.escape(col)}"] [data-list] > [data-id]`)];
 function recontar(kb) { for (const c of kb.querySelectorAll("[data-col]")) c.querySelector(".ct b").textContent = cardsDa(kb, c.dataset.col).length; }
 const STATUS_BOARD = { approval: "review", production: "doing" };
 const STATUS_DE = { "Em aprovação": "review", "Em progresso": "doing", Agendado: "scheduled" };
@@ -828,7 +828,7 @@ async function soltouNoQuadro(d, kb) {
   recontar(kb);
   if (d.from === d.to) return guardar(d.to);
   d.valeu = () => { guardar(d.to); guardar(d.from); }; // a ordem só grava quando o servidor aceitou a mudança; se voltar, nada muda
-  const n = mapa.nos.find((x) => x.id === d.id), nomeCol = kb.querySelector(`[data-col="${d.to}"]`).dataset.label;
+  const n = mapa.nos.find((x) => x.id === d.id), nomeCol = kb.querySelector(`[data-col="${CSS.escape(d.to)}"]`).dataset.label;
   if (!n) return d.revert();
   if (n.tipo === "tarefa") return moverTarefa(n, d, kb, nomeCol);
   if (n.tipo === "decisao" && n.status === "aberta") return responderNoQuadro(n, d, kb);
@@ -923,7 +923,7 @@ function demandasCorpo(box, base) {
       const r = document.createElement("div"); r.className = "linhaD"; r.setAttribute("role", "button"); r.tabIndex = 0;
       r.append(glifoHTML(n, 13));
       r.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div><div class="sub">${esc(n.id)}${dec ? ` · ${t("dem.executes", { x: esc(dec.titulo) })}` : ""}</div></div>
-        <span class="chip est"><i style="background:${ESTADO_TAREFA[n.estado] || COR.muted}"></i>${esc(rot("taskState", n.estado))}</span>
+        <span class="chip est"><i style="background:${cru(ESTADO_TAREFA[n.estado] || COR.muted)}"></i>${esc(rot("taskState", n.estado))}</span>
         <span class="chip ${n.atrasada ? "atrasada" : ""}">${n.atrasada ? t("task.lateDate", { d: fmtData(n.prazo) }) : fmtData(n.prazo)}</span>
         <span class="av"></span><a href="${hrefLink(n.url)}" target="_blank" rel="noopener" title="${t("common.openLinear")}" aria-label="${t("common.openLinear")}"><img data-icon="linear" alt="" /></a>`);
       if (n.respNome) { r.querySelector(".av").append(glifoHTML({ tipo: "pessoa", titulo: n.respNome, foto: n.respFoto }, 11)); r.querySelector(".av").insertAdjacentHTML("beforeend", esc(n.respNome)); }
@@ -1016,17 +1016,17 @@ function tempoCorpo(box, { base, testes, virou, substitui }) {
   if (!itens.length) return box.insertAdjacentHTML("beforeend", `<p class="vazio">${t("time.empty")}</p>`);
   const por = new Map(mapa.nos.map((n) => [n.id, n])), dias = new Map();
   for (const n of itens) (dias.get(n.quando) || dias.set(n.quando, []).get(n.quando)).push(n);
-  const troca = (alvo, ic, rotulo) => `<button class="troca" data-ir="${esc(alvo.id)}"><img data-icon="${ic}" alt="" /><span><em>${rotulo}</em> ${esc(alvo.titulo)}</span></button>`;
+  const troca = (alvo, ic, rotulo) => `<button class="troca" data-ir="${esc(alvo.id)}"><img data-icon="${esc(ic)}" alt="" /><span><em>${esc(rotulo)}</em> ${esc(alvo.titulo)}</span></button>`;
   for (const [d, lista] of dias) {
     const sec = document.createElement("section"); sec.className = "dia";
-    sec.innerHTML = `<h3>${dataLonga(d)} <small>${haQuanto(d)} · ${lista.length}</small></h3>`;
+    sec.innerHTML = `<h3>${esc(dataLonga(d))} <small>${esc(haQuanto(d))} · ${lista.length}</small></h3>`;
     for (const n of lista) {
       const r = document.createElement("div"); r.className = "linhaT" + (virou.has(n.id) ? " velha" : ""); r.setAttribute("role", "button"); r.tabIndex = 0; r.dataset.id = n.id;
       r.append(glifoHTML(n, 13));
       const nova = por.get(virou.get(n.id)), velha = por.get(substitui.get(n.id));
       const marca = mapa.agencia && (AG || mapa).nos.find((x) => x.raizMarca && x.marca === n.marca);
       r.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div>${n.oque ? `<div class="sub">${esc(n.oque)}</div>` : ""}</div><span class="av"></span>
-        ${nova || velha ? `<div class="trocas">${nova ? troca(nova, "ph:arrow-bend-down-right", t("time.became")) : ""}${velha ? troca(velha, "ph:arrow-bend-up-left", t("time.replaces")) : ""}</div>` : ""}`);
+        ${nova || velha ? `<div class="trocas">${nova ? cru(troca(nova, "ph:arrow-bend-down-right", t("time.became"))) : ""}${velha ? cru(troca(velha, "ph:arrow-bend-up-left", t("time.replaces"))) : ""}</div>` : ""}`);
       const av = r.querySelector(".av");
       if (marca) { av.append(glifoHTML(marca, 11)); av.title = marca.titulo; } // na agência o nome se repetia em toda linha: fica o selo, o nome no title
       else if (n.quem) av.textContent = quemNome(n.quem);
@@ -1050,8 +1050,8 @@ function direcaoLista() {
   }
   const a = arvore(mapa), escreve = pode("capturar");
   const bate = (n) => !busca || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.porque || ""}`.toLowerCase().includes(busca);
-  const btnSug = (eixo, rot) => escreve ? `<button class="${eixo === "*" ? "btn" : "mais"}" data-sug="${eixo}" ${sugerindo ? "disabled" : ""} title="${esc(rot)}"><img data-icon="ph:sparkle" alt=""${eixo === "*" ? ` data-cor="${COR.bg}"` : ""} />${eixo === "*" || sugerindo === eixo ? `<span>${sugerindo === eixo ? t("dir.thinking") : esc(rot)}</span>` : ""}</button>` : "";
-  box.innerHTML = `<div class="dRaiz"><div><h2>${esc(a.conceito.titulo)}</h2>${a.conceito.texto ? `<p>${esc(a.conceito.texto)}</p>` : ""}</div>${btnSug("*", t("dir.suggest"))}</div>`;
+  const btnSug = (eixo, rot) => escreve ? `<button class="${eixo === "*" ? "btn" : "mais"}" data-sug="${esc(eixo)}" ${sugerindo ? "disabled" : ""} title="${esc(rot)}"><img data-icon="ph:sparkle" alt=""${eixo === "*" ? ` data-cor="${esc(COR.bg)}"` : ""} />${eixo === "*" || sugerindo === eixo ? `<span>${sugerindo === eixo ? t("dir.thinking") : esc(rot)}</span>` : ""}</button>` : "";
+  box.innerHTML = `<div class="dRaiz"><div><h2>${esc(a.conceito.titulo)}</h2>${a.conceito.texto ? `<p>${esc(a.conceito.texto)}</p>` : ""}</div>${cru(btnSug("*", t("dir.suggest")))}</div>`;
   const tronco = document.createElement("div"); tronco.className = "tronco";
   if (!a.ramos.length) tronco.innerHTML = `<p class="vazio">${t("dir.empty")}</p>`;
   const por = new Map(mapa.nos.map((n) => [n.id, n]));
@@ -1064,13 +1064,13 @@ function direcaoLista() {
     if (busca && !folhas.length && !sugs.length) continue;
     const sec = document.createElement("section"); sec.className = "ramo"; sec.dataset.eixo = r.id;
     const total = r.regras.length + r.vigentes.length + r.abertas.length + r.referencias.length;
-    sec.innerHTML = `<h3><img data-icon="${r.icone}" alt="" />${t(`dir.axis.${r.id}`)} <small>${total}</small>${btnSug(r.id, t("dir.suggestAxis", { x: t(`dir.axis.${r.id}`) }))}</h3>`;
+    sec.innerHTML = `<h3><img data-icon="${esc(r.icone)}" alt="" />${t(`dir.axis.${r.id}`)} <small>${esc(total)}</small>${cru(btnSug(r.id, t("dir.suggestAxis", { x: t(`dir.axis.${r.id}`) })))}</h3>`;
     const grade = document.createElement("div"); grade.className = "folhas";
     for (const [n, k] of folhas) {
       const el = document.createElement("div"); el.className = `folha k-${k}`; el.setAttribute("role", "button"); el.tabIndex = 0; el.dataset.id = n.id;
       el.append(glifoHTML(n, 13));
       const tag = { regra: t("dir.rule"), aberta: t("dir.open"), ref: t("dir.ref") }[k];
-      el.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div>${n.oque || n.texto ? `<div class="sub">${esc(n.oque || n.texto)}</div>` : ""}${tag ? `<span class="tag">${tag}</span>` : ""}</div>`);
+      el.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div>${n.oque || n.texto ? `<div class="sub">${esc(n.oque || n.texto)}</div>` : ""}${tag ? `<span class="tag">${esc(tag)}</span>` : ""}</div>`);
       el.onclick = () => abrir(n); el.onkeydown = (e) => e.key === "Enter" && abrir(n);
       grade.append(el);
     }
@@ -1097,7 +1097,7 @@ function direcaoLista() {
     if (extra.length) { sec.insertAdjacentHTML("beforeend", extra.join("")); sec.querySelectorAll(".dExtra [data-ir]").forEach((b) => (b.onclick = () => abrir(por.get(b.dataset.ir)))); }
     tronco.append(sec);
   }
-  if (a.lacunas.length && !busca) tronco.insertAdjacentHTML("beforeend", `<section class="ramo lacunas"><h3><img data-icon="ph:circle-dashed" alt="" />${t("dir.noDirection")}</h3><div class="dExtra">${a.lacunas.map((id) => escreve ? `<button class="troca" data-sug="${id}" ${sugerindo ? "disabled" : ""}><img data-icon="ph:plus" alt="" /><span>${sugerindo === id ? t("dir.thinking") : t(`dir.axis.${id}`)}</span></button>` : `<span class="troca"><span>${t(`dir.axis.${id}`)}</span></span>`).join("")}</div></section>`);
+  if (a.lacunas.length && !busca) tronco.insertAdjacentHTML("beforeend", `<section class="ramo lacunas"><h3><img data-icon="ph:circle-dashed" alt="" />${t("dir.noDirection")}</h3><div class="dExtra">${cru(a.lacunas.map((id) => escreve ? `<button class="troca" data-sug="${esc(id)}" ${sugerindo ? "disabled" : ""}><img data-icon="ph:plus" alt="" /><span>${sugerindo === id ? t("dir.thinking") : t(`dir.axis.${id}`)}</span></button>` : `<span class="troca"><span>${t(`dir.axis.${id}`)}</span></span>`).join(""))}</div></section>`);
   box.append(tronco);
   box.querySelectorAll("[data-sug]").forEach((b) => (b.onclick = () => pedirSugestao(b.dataset.sug)));
   fim();
@@ -1112,14 +1112,14 @@ async function pedirSugestao(eixo) {
 }
 
 // ---------- ficha do cliente (vem do board no sync) ----------
-const dinheiro = (v) => (v == null ? "" : v.toLocaleString(LANG, { style: "currency", currency: "BRL", maximumFractionDigits: 0 }));
+const dinheiro = (v) => (typeof v !== "number" || !Number.isFinite(v) ? "" : v.toLocaleString(LANG, { style: "currency", currency: "BRL", maximumFractionDigits: 0 }));
 const ICONE_LINK = { board: "board", linear: "linear", figma: "figma", drive: "drive", proposta: "file-text" };
 const ROTULO_LINK = { board: "Board", linear: "Linear", figma: "Figma", drive: "Drive", proposta: t("file.proposalLabel") };
 const FAIXA = Object.fromEntries(["ate_5k", "5k_10k", "10k_20k", "20k_50k", "acima_50k"].map((k) => [k, t(`range.${k}`)]));
-const linkMini = (l) => `<a class="mini" href="${hrefLink(l.url)}" target="_blank" rel="noopener" title="${esc(l.rotulo)}"><img data-icon="${ICONE_LINK[l.tipo] || "external-link"}" alt="" /><span>${esc(l.tipo === "board" ? "Board" : l.rotulo)}</span></a>`;
-const filtroChip = (tipo, valor, txt, cls = "") => `<span class="chip ${cls}" data-tipo="${esc(tipo)}" data-valor="${esc(valor)}" title="${esc(t("file.seeAllWith", { x: txt }))}">${esc(txt)}</span>`;
+const linkMini = (l) => `<a class="mini" href="${hrefLink(l.url)}" target="_blank" rel="noopener" title="${esc(l.rotulo)}"><img data-icon="${esc(ICONE_LINK[l.tipo] || "external-link")}" alt="" /><span>${esc(l.tipo === "board" ? "Board" : l.rotulo)}</span></a>`;
+const filtroChip = (tipo, valor, txt, cls = "") => `<span class="chip ${esc(cls)}" data-tipo="${esc(tipo)}" data-valor="${esc(valor)}" title="${esc(t("file.seeAllWith", { x: txt }))}">${esc(txt)}</span>`;
 function fichaHTML(f) {
-  const sec = (titulo, n, corpo, ic) => (corpo ? `<section class="sec" data-rail="${ic}" data-rotulo="${titulo}" data-n="${n ?? ""}"><h3>${titulo}${n != null ? ` <b>${n}</b>` : ""}</h3>${corpo}</section>` : "");
+  const sec = (titulo, n, corpo, ic) => (corpo ? `<section class="sec" data-rail="${esc(ic)}" data-rotulo="${esc(titulo)}" data-n="${esc(n ?? "")}"><h3>${esc(titulo)}${n != null ? ` <b>${esc(n)}</b>` : ""}</h3>${cru(corpo)}</section>` : "");
   const topo = [];
   if (f.status) topo.push(`<span class="chip forte">${esc(f.status === "active" ? t("file.active") : f.status)}</span>`);
   if (f.area) topo.push(filtroChip("area", f.area, f.area));
@@ -1127,12 +1127,12 @@ function fichaHTML(f) {
   for (const a of f.aliases || []) topo.push(`<span class="chip" title="${t("file.alsoAs")}">${esc(a)}</span>`);
   const deals = (f.deals || []).map((d) => {
     const ch = [`<span class="chip ${d.tipoEtapa === "won" ? "ganho" : d.tipoEtapa === "lost" ? "perdido" : "ativo"}">${esc(d.etapa || t("file.noStage"))}</span>`];
-    if (d.valor) ch.push(`<span class="chip forte">${dinheiro(d.valor)}</span>`); else if (d.faixa) ch.push(`<span class="chip">${esc(FAIXA[d.faixa] || d.faixa)}</span>`);
+    if (dinheiro(d.valor)) ch.push(`<span class="chip forte">${dinheiro(d.valor)}</span>`); else if (d.faixa) ch.push(`<span class="chip">${esc(FAIXA[d.faixa] || d.faixa)}</span>`);
     if (d.tipoEtapa === "active" && d.chance != null) ch.push(`<span class="chip">${t("file.chance", { n: esc(d.chance) })}</span>`);
     if (d.origem) ch.push(filtroChip("origem", d.origem, t("file.via", { x: d.origem })));
     if (d.contato) ch.push(`<span class="chip">${esc(d.contato)}${d.decisor ? t("file.decides") : ""}</span>`);
     if (d.criado) ch.push(`<span class="chip">${t("file.since", { d: fmtData(d.criado) })}</span>`);
-    return `<div class="reg"><div class="tt">${esc(d.nome)}</div><div class="chips">${ch.join("")}</div>${d.proximo ? `<div class="prox">${t("file.next", { x: esc(d.proximo) })}${d.proximoEm ? ` · ${fmtData(d.proximoEm)}` : ""}</div>` : ""}</div>`;
+    return `<div class="reg"><div class="tt">${esc(d.nome)}</div><div class="chips">${cru(ch.join(""))}</div>${d.proximo ? `<div class="prox">${t("file.next", { x: esc(d.proximo) })}${d.proximoEm ? ` · ${fmtData(d.proximoEm)}` : ""}</div>` : ""}</div>`;
   }).join("");
   const contratos = (f.contratos || []).map((j) => {
     const no = mapa.nos.find((x) => x.id === `job-${j.id.slice(0, 8)}`);
@@ -1142,18 +1142,18 @@ function fichaHTML(f) {
     if (j.inicio) ch.push(`<span class="chip">${fmtData(j.inicio)}${j.fim ? ` → ${fmtData(j.fim)}` : ""}</span>`);
     if (j.pgto) ch.push(`<span class="chip ${/pend/i.test(j.pgto) ? "atrasada" : ""}">${t("file.payment", { x: esc(j.pgto.toLowerCase()) })}</span>`);
     const lk = [j.figma && `<a href="${hrefLink(j.figma)}" target="_blank" rel="noopener" title="Figma"><img data-icon="figma" alt="Figma" /></a>`, j.link && `<a href="${hrefLink(j.link)}" target="_blank" rel="noopener" title="${t("file.file")}"><img data-icon="${/drive\.google|docs\.google/.test(j.link) ? "drive" : "folder"}" alt="${t("file.file")}" /></a>`].filter(Boolean).join("");
-    return `<div class="reg"${no ? ` data-ir="${esc(no.id)}" title="${t("file.seeOnMap")}"` : ""}><div class="tt">${esc(j.titulo)}${lk}</div><div class="chips">${ch.join("")}</div></div>`;
+    return `<div class="reg"${no ? ` data-ir="${esc(no.id)}" title="${t("file.seeOnMap")}"` : ""}><div class="tt">${esc(j.titulo)}${cru(lk)}</div><div class="chips">${cru(ch.join(""))}</div></div>`;
   }).join("");
-  const props = (f.propostas || []).map((p) => `<div class="reg"><div class="tt">${t("file.proposal", { v: esc(p.versao) })}${p.link ? `<a href="${hrefLink(p.link)}" target="_blank" rel="noopener"><img data-icon="external-link" alt="${t("common.open")}" /></a>` : ""}</div><div class="chips">${p.valor ? `<span class="chip forte">${dinheiro(p.valor)}</span>` : ""}<span class="chip">${t("file.opens", { n: p.aberturas })}</span><span class="chip ${p.respondeu ? "ganho" : ""}">${p.respondeu ? t("file.replied") : t("file.noReply")}</span>${p.valida ? `<span class="chip">${t("file.validUntil", { d: fmtData(p.valida) })}</span>` : ""}</div></div>`).join("");
+  const props = (f.propostas || []).map((p) => `<div class="reg"><div class="tt">${t("file.proposal", { v: esc(p.versao) })}${p.link ? `<a href="${hrefLink(p.link)}" target="_blank" rel="noopener"><img data-icon="external-link" alt="${t("common.open")}" /></a>` : ""}</div><div class="chips">${dinheiro(p.valor) ? `<span class="chip forte">${dinheiro(p.valor)}</span>` : ""}<span class="chip">${t("file.opens", { n: esc(p.aberturas) })}</span><span class="chip ${p.respondeu ? "ganho" : ""}">${p.respondeu ? t("file.replied") : t("file.noReply")}</span>${p.valida ? `<span class="chip">${t("file.validUntil", { d: fmtData(p.valida) })}</span>` : ""}</div></div>`).join("");
   const pecas = (f.pecas || []).map((p) => `<a class="lig" href="${hrefLink(p.url)}" target="_blank" rel="noopener"><img data-icon="figma" alt="" style="width:14px" /><span><em>${esc(p.formato || t("file.piece"))} · ${fmtData(p.em)}</em>${esc(p.nome)}</span></a>`).join("");
-  const kv = [[t("file.onBoardAs"), f.nome], [t("file.folder"), f.drive]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
-  return `<div class="ficha">${topo.length ? `<div class="chips">${topo.join("")}</div>` : ""}`
+  const kv = [[t("file.onBoardAs"), f.nome], [t("file.folder"), f.drive]].filter(([, v]) => v).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  return `<div class="ficha">${topo.length ? `<div class="chips">${cru(topo.join(""))}</div>` : ""}`
     + sec(t("file.commercial"), f.deals?.length || null, deals, "handshake")
     + sec(t("file.contracts"), f.contratos?.length || null, contratos, "file-pen-line")
     + sec(t("file.proposals"), f.propostas?.length || null, props, "file-text")
     + sec(t("file.delivered"), f.pecas?.length || null, pecas, "shapes")
-    + sec(t("file.links"), f.links?.length || null, f.links?.length ? `<div class="links">${f.links.map(linkMini).join("")}</div>` : "", "link")
-    + (kv ? `<dl class="kv">${kv}</dl>` : "") + `</div>`;
+    + sec(t("file.links"), f.links?.length || null, f.links?.length ? `<div class="links">${cru(f.links.map(linkMini).join(""))}</div>` : "", "link")
+    + (kv ? `<dl class="kv">${cru(kv)}</dl>` : "") + `</div>`;
 }
 /** Chip de categoria/área/origem: lista os outros clientes com o mesmo valor (só na agência). */
 function clientesCom(tipo, valor) {
@@ -1162,7 +1162,7 @@ function clientesCom(tipo, valor) {
 }
 
 // ---------- painel ----------
-const campo = (t, v) => (v ? `<dl class="campo">${t ? `<dt>${t}</dt>` : ""}<dd>${esc(v)}</dd></dl>` : "");
+const campo = (t, v) => (v ? `<dl class="campo">${t ? `<dt>${esc(t)}</dt>` : ""}<dd>${esc(v)}</dd></dl>` : "");
 function abrir(n) {
   selecionado = G.graphData().nodes.find((x) => x.id === n.id) || n;
   $("pFoco").hidden = !noGrafo(); $("pFoco").setAttribute("aria-pressed", String(focoNo === n.id));
@@ -1170,7 +1170,7 @@ function abrir(n) {
   glifoEm($("pGlifo"), no);
   $("pTipo").textContent = rotuloTipo(no) + (no.marcaNome && mapa.agencia && !no.raizMarca ? ` · ${no.marcaNome}` : "");
   let h = `<h2>${esc(no.titulo)}</h2>`;
-  if (srcImg(no.img)) { const im = imgs[no.id]; h += `<img class="img fade" src="${srcImg(no.img)}" alt="" decoding="async"${pronta(im) ? ` style="aspect-ratio:${im.naturalWidth}/${im.naturalHeight}"` : ""} />`; }
+  if (srcImg(no.img)) { const im = imgs[no.id]; h += `<img class="img fade" src="${srcImg(no.img)}" alt="" decoding="async"${pronta(im) ? ` style="aspect-ratio:${esc(im.naturalWidth)}/${esc(im.naturalHeight)}"` : ""} />`; }
   else if (srcImg(logoDe(no))) h += `<img class="img logo fade" src="${srcImg(logoDe(no))}" alt="${esc(t("panel.logo", { x: no.titulo }))}" decoding="async" />`;
   if (no.ficha) h += fichaHTML(no.ficha);
   if (Array.isArray(no.cores)) h += `<div class="swatches">${no.cores.map((c) => `<span style="background:${corCss(c)}" title="${esc(c)}"></span>`).join("")}</div>`;
@@ -1184,7 +1184,7 @@ function abrir(n) {
   if (no.tipo === "licao") { chips.push(`<span class="chip ${no.status === "proposta" ? "aberta" : "forte"}">${esc(rot("status", no.status))}</span>`); for (const s of no.marcas || []) { const m = chipMarca(s); if (m) chips.push(m.html); } }
   if (no.tipo === "peca" && no.status) chips.push(`<span class="chip ${no.status === "finalista" ? "forte" : ""}">${esc(rot("status", no.status))}</span>`);
   if (no.marca && mapa.agencia && !no.raizMarca && no.tipo !== "licao") { const m = chipMarca(no.marca); if (m) chips.unshift(m.html); }
-  if (chips.length) h += `<div class="chips">${chips.join("")}</div>`;
+  if (chips.length) h += `<div class="chips">${cru(chips.join(""))}</div>`;
 
   if (no.tipo === "decisao") h += campo(t("field.what"), no.oque) + campo(t("field.why"), no.porque || t("field.noReason")) + campo(t("field.answer"), no.resposta) + campo(t("field.who"), no.quem) + campo(t("field.when"), fmtData(no.quando)) + campo(t("field.lastReview"), fmtData(no.revisadaEm));
   else if (no.tipo !== "tarefa" && !(no.semMapa && no.ficha)) h += campo("", no.texto);
@@ -1195,11 +1195,11 @@ function abrir(n) {
   const abreMarca = no.raizMarca && !no.semMapa && mapa.agencia; // os dois botões levavam ao mesmo mapa: fica um
   if (no.origem && !abreMarca) acoes.push(`<a class="mini" href="?mapa=${esc(qMapa(no.origem.slug))}&no=${esc(qMapa(no.origem.id))}"><img data-icon="map" alt="" />${t("panel.openBrandMap")}</a>`);
   if (abreMarca) acoes.push(`<a class="mini" href="?mapa=${esc(qMapa(no.marca))}"><img data-icon="map" alt="" />${t("panel.openMapOf", { x: esc(no.titulo) })}</a>`);
-  if (acoes.length) h += `<div class="chips">${acoes.join("")}</div>`;
+  if (acoes.length) h += `<div class="chips">${cru(acoes.join(""))}</div>`;
 
   if (!mapa.agencia && no.tipo === "decisao" && no.status === "aberta" && pode("capturar"))
     { const exec = mapa.arestas.filter((a) => a.para === no.id && a.tipo === "executa").map((a) => a.de).filter((id) => /^[A-Z]{2,}-\d+$/.test(id));
-      h += `<div class="bloco" data-rail="pen-line" data-rotulo="${t("panel.recordAnswer")}"><h3>${t("panel.recordAnswer")}</h3><textarea id="resp" rows="3" placeholder="${t("panel.answerPh")}"></textarea>${exec.length && pode("comentarLinear") ? `<label class="marcar"><input type="checkbox" id="comentar" checked /> ${t("panel.commentOn", { ids: exec.join(", ") })}</label>` : ""}<div class="linha"><button class="btn" id="bResp">${t("panel.decided")}</button></div></div>`; }
+      h += `<div class="bloco" data-rail="pen-line" data-rotulo="${t("panel.recordAnswer")}"><h3>${t("panel.recordAnswer")}</h3><textarea id="resp" rows="3" placeholder="${t("panel.answerPh")}"></textarea>${exec.length && pode("comentarLinear") ? `<label class="marcar"><input type="checkbox" id="comentar" checked /> ${t("panel.commentOn", { ids: esc(exec.join(", ")) })}</label>` : ""}<div class="linha"><button class="btn" id="bResp">${t("panel.decided")}</button></div></div>`; }
   else if (!mapa.agencia && no.tipo === "decisao" && no.status === "vigente" && pode("capturar"))
     h += `<div class="bloco" data-rail="pen-line" data-rotulo="${t("panel.stillValidQ")}"><h3>${t("panel.stillValidQ")}</h3><div class="linha"><button class="btn" id="bVale">${t("panel.stillValid")}</button><button class="btn sec" id="bMudou">${t("panel.changed")}</button></div><div id="subst" hidden><textarea id="sOque" rows="2" placeholder="${t("panel.nowPh")}"></textarea><textarea id="sPorque" rows="2" placeholder="${t("panel.whyChangedPh")}"></textarea><button class="btn" id="bSubst">${t("panel.replace")}</button></div></div>`;
   if (no.tipo === "licao" && no.status === "proposta" && !lente && pode("aprovarLicao"))
@@ -1208,7 +1208,7 @@ function abrir(n) {
   if (no.tipo === "marca" && !mapa.agencia) h += diretrizesHTML();
   const ligs = mapa.arestas.filter((a) => a.de === no.id || a.para === no.id).map((a) => ({ a, outro: mapa.nos.find((x) => x.id === (a.de === no.id ? a.para : a.de)) })).filter((x) => x.outro && emEscopo(x.outro));
   if (ligs.length) h += `<div class="ligacoes sec" data-rail="git-fork" data-rotulo="${t("panel.links")}" data-n="${ligs.length}"><h3>${t("panel.links")} <b>${ligs.length}</b></h3><div class="segL" id="segL"></div><div id="ligs"></div></div>`;
-  $("pCorpo").innerHTML = `<div data-rail="info" data-rotulo="${t("panel.summary")}">${h}</div>`;
+  $("pCorpo").innerHTML = `<div data-rail="info" data-rotulo="${t("panel.summary")}">${cru(h)}</div>`;
   // o resumo é o primeiro bloco do corpo; as seções que estavam dentro dele sobem a irmãs pra rolagem achar cada uma
   const resumo = $("pCorpo").firstElementChild; for (const el of [...resumo.querySelectorAll(":scope > [data-rail], :scope > .ficha > [data-rail]")]) $("pCorpo").append(el);
   pintarChipsMarca($("pCorpo"));
@@ -1217,7 +1217,7 @@ function abrir(n) {
   if (tiposLig.length > 1) {
     const seg = $("segL"); let atual = "";
     const pintar = () => { seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.t === atual))); $("ligs").querySelectorAll(".lig").forEach((x) => (x.hidden = !!atual && x.dataset.t !== atual)); };
-    seg.innerHTML = [["", t("common.all"), ligs.length], ...tiposLig.map((tl) => [tl, rot("link", tl), grupos[tl].length])].map(([t, r, q]) => `<button data-t="${esc(t)}">${esc(r)}<b>${q}</b></button>`).join("");
+    seg.innerHTML = [["", t("common.all"), ligs.length], ...tiposLig.map((tl) => [tl, rot("link", tl), grupos[tl].length])].map(([t, r, q]) => `<button data-t="${esc(t)}">${esc(r)}<b>${esc(q)}</b></button>`).join("");
     seg.onclick = (e) => { const b = e.target.closest("button"); if (b) { atual = b.dataset.t; pintar(); } };
     queueMicrotask(pintar);
   }
@@ -1252,14 +1252,14 @@ function diretrizesHTML() {
   const paletas = visiveis.filter((n) => n.tipo === "elemento" && n.cores?.length);
   const refs = visiveis.filter((n) => n.tipo === "referencia" && n.img).sort((a, b) => grau(b.id) - grau(a.id));
   let h = "";
-  if (paletas.length) h += `<div class="sec" data-rail="ph:palette" data-rotulo="${t("visual.guides")}"><h3>${t("visual.guides")} <b>${paletas.length}</b></h3><div class="dvLista">${paletas.map((n) => {
+  if (paletas.length) h += `<div class="sec" data-rail="ph:palette" data-rotulo="${t("visual.guides")}"><h3>${t("visual.guides")} <b>${paletas.length}</b></h3><div class="dvLista">${cru(paletas.map((n) => {
     const base = ligadosA(n.id).filter((x) => x.tipo === "referencia").map((x) => x.titulo);
-    return `<button class="dv" data-ir="${esc(n.id)}"><span class="faixa">${n.cores.map((c) => `<i style="background:${corCss(c)}"></i>`).join("")}</span><span><b>${esc(n.titulo)}${n.diretriz ? `<span class="tag ${esc(n.diretriz)}">${esc(t("visual.tag." + n.diretriz))}</span>` : ""}</b><small>${esc(n.texto || "")}</small>${base.length ? `<small>${esc(t("visual.basedOn", { x: base.join(", ") }))}</small>` : ""}</span></button>`; }).join("")}</div></div>`;
-  if (refs.length) h += `<div class="sec" data-rail="ph:images" data-rotulo="${t("visual.refs")}"><h3>${t("visual.refs")} <b>${refs.length}</b></h3><div class="galeria">${refs.map((n) => {
+    return `<button class="dv" data-ir="${esc(n.id)}"><span class="faixa">${n.cores.map((c) => `<i style="background:${corCss(c)}"></i>`).join("")}</span><span><b>${esc(n.titulo)}${n.diretriz ? `<span class="tag ${esc(n.diretriz)}">${esc(t("visual.tag." + n.diretriz))}</span>` : ""}</b><small>${esc(n.texto || "")}</small>${base.length ? `<small>${esc(t("visual.basedOn", { x: base.join(", ") }))}</small>` : ""}</span></button>`; }).join(""))}</div></div>`;
+  if (refs.length) h += `<div class="sec" data-rail="ph:images" data-rotulo="${t("visual.refs")}"><h3>${t("visual.refs")} <b>${refs.length}</b></h3><div class="galeria">${cru(refs.map((n) => {
     // o que essa referência faz no grafo: "inspira Alta-costura", não "2 ligações"
-    const faz = mapa.arestas.filter((a) => a.de === n.id && a.para !== "raiz").map((a) => { const o = mapa.nos.find((x) => x.id === a.para); return o ? `${rot("link", a.tipo)} ${o.titulo}` : null; }).filter(Boolean);
-    const resto = grau(n.id) - faz.length, sub = faz[0] ? faz[0] + (faz.length > 1 ? ` +${faz.length - 1}` : "") : t(resto === 1 ? "visual.links1" : "visual.links", { n: resto });
-    return `<button class="refV" data-ir="${esc(n.id)}" title="${esc(faz.join(" · "))}"><img class="fade" src="${srcImg(n.img)}" alt="" loading="lazy" decoding="async" /><span><b>${esc(n.titulo)}</b><small>${esc(sub)}</small></span></button>`; }).join("")}</div></div>`;
+    const faz = mapa.arestas.filter((a) => a.de === n.id && a.para !== "raiz").map((a) => { const o = mapa.nos.find((x) => x.id === a.para); return o ? rot("link", a.tipo) + " " + o.titulo : null; }).filter(Boolean);
+    const resto = grau(n.id) - faz.length, sub = faz[0] ? faz[0] + (faz.length > 1 ? " +" + (faz.length - 1) : "") : t(resto === 1 ? "visual.links1" : "visual.links", { n: resto });
+    return `<button class="refV" data-ir="${esc(n.id)}" title="${esc(faz.join(" · "))}"><img class="fade" src="${srcImg(n.img)}" alt="" loading="lazy" decoding="async" /><span><b>${esc(n.titulo)}</b><small>${esc(sub)}</small></span></button>`; }).join(""))}</div></div>`;
   return h;
 }
 /** Trilho do painel: um ícone por seção, com contagem; clicar rola até ela, rolar acende o ícone dela. */
@@ -1268,7 +1268,7 @@ function trilhoPainel() {
   $("painel").classList.toggle("com-trilho", secs.length >= 3);
   corpo.scrollTop = 0;
   if (secs.length < 3) { nav.innerHTML = ""; corpo.onscroll = null; return; }
-  nav.innerHTML = `<span class="marcador"></span>` + secs.map((el, i) => `<button data-i="${i}" title="${esc(el.dataset.rotulo)}" aria-label="${esc(el.dataset.rotulo)}"><img data-icon="${el.dataset.rail}" alt="" />${el.dataset.n ? `<b>${el.dataset.n}</b>` : ""}</button>`).join("");
+  nav.innerHTML = `<span class="marcador"></span>` + secs.map((el, i) => `<button data-i="${esc(i)}" title="${esc(el.dataset.rotulo)}" aria-label="${esc(el.dataset.rotulo)}"><img data-icon="${esc(el.dataset.rail)}" alt="" />${el.dataset.n ? `<b>${esc(el.dataset.n)}</b>` : ""}</button>`).join("");
   iconesEm(nav);
   const bts = [...nav.querySelectorAll("button")], marc = nav.querySelector(".marcador");
   const acender = (i) => { bts.forEach((b, j) => b.setAttribute("aria-current", String(j === i))); marc.style.transform = `translateY(${bts[i].offsetTop - 6}px)`; };
@@ -1308,7 +1308,7 @@ function abrirRevisar() {
   if (!lista.length && !abertas.length) $("rv1").innerHTML = `<p class="vazio">${t("review.none")}</p>`;
   const bloco = (el, titulo, itens, sub) => {
     if (!itens.length) return; // título com "· 0" é ruído: some
-    el.insertAdjacentHTML("beforeend", `<h3 style="margin:4px 0;font-size:13px">${titulo} · ${itens.length}</h3>`);
+    el.insertAdjacentHTML("beforeend", `<h3 style="margin:4px 0;font-size:13px">${esc(titulo)} · ${itens.length}</h3>`);
     for (const n of itens) { const b = document.createElement("button"); b.className = "lig"; b.append(glifoHTML(n, 12)); b.insertAdjacentHTML("beforeend", `<span><em>${esc(sub(n))}</em>${esc(n.titulo)}</span>`); b.onclick = () => { $("dlg").close(); irPara(n.id); }; el.append(b); }
   };
   bloco($("rv1"), t("review.confirm"), lista, (n) => t("review.since", { d: fmtData(n.revisadaEm || n.quando) }));
@@ -1321,7 +1321,7 @@ function abaCapturar(aba) {
   const corpoIA = `<p class="dica">${t("capture.hint")}${EU.nuvem ? " " + t("capture.credits") : ""}</p>
     <input class="txt" id="cOrigem" placeholder="${t("capture.originPh")}" />
     <textarea id="cTexto" rows="8" placeholder="${t("capture.textPh")}"></textarea>
-    <div><button class="btn" id="cExtrair">${t("capture.extract")}</button></div><div id="cProps" style="display:grid;gap:8px">${pend.map(cardPend).join("")}</div>`;
+    <div><button class="btn" id="cExtrair">${t("capture.extract")}</button></div><div id="cProps" style="display:grid;gap:8px">${cru(pend.map(cardPend).join(""))}</div>`;
   const opcoes = mapa.nos.filter((n) => n.tipo !== "decisao" && n.tipo !== "pessoa").map((n) => `<option value="${esc(n.id)}">${esc(n.titulo)}</option>`).join("");
   const corpoMao = `<input class="txt" id="mTitulo" placeholder="${t("capture.titlePh")}" />
     <textarea id="mOque" rows="2" placeholder="${t("capture.whatPh")}"></textarea><textarea id="mPorque" rows="2" placeholder="${t("capture.whyPh")}"></textarea>
@@ -1331,7 +1331,7 @@ function abaCapturar(aba) {
       <select class="txt" id="mStatus"><option value="vigente">${t("capture.statusDecided")}</option><option value="aberta">${t("capture.statusOpen")}</option></select>
       <select class="txt" id="mAlcance"><option value="marca">${t("capture.scopeBrand")}</option><option value="projeto">${t("capture.scopeProject")}</option></select></div>
     <label class="rotulo" for="mAlvos">${t("capture.affects")}</label>
-    <select class="txt" id="mAlvos" multiple size="6">${opcoes}</select>
+    <select class="txt" id="mAlvos" multiple size="6">${cru(opcoes)}</select>
     <div><button class="btn" id="mSalvar">${t("capture.save")}</button></div>`;
   dialogo(t("capture.title"), aba === "ia" ? corpoIA : corpoMao, `<button class="aba" data-aba="ia" ${aba === "ia" ? "aria-current" : ""}>${t("capture.tabPaste")}</button><button class="aba" data-aba="mao" ${aba === "mao" ? "aria-current" : ""}>${t("capture.tabManual")}</button>`);
   $("dlg").querySelectorAll("[data-aba]").forEach((b) => (b.onclick = () => abaCapturar(b.dataset.aba)));
@@ -1367,7 +1367,7 @@ function ligarPend() {
   });
 }
 function dialogo(titulo, html, abas = "") {
-  $("dlg").innerHTML = `<div class="cab"><h2>${titulo}</h2>${abas}<button class="aba fechaDlg" id="dFechar" aria-label="${t("common.close")}"><img data-icon="x" alt="" /></button></div><div class="miolo">${html}</div>`;
+  $("dlg").innerHTML = `<div class="cab"><h2>${esc(titulo)}</h2>${cru(abas)}<button class="aba fechaDlg" id="dFechar" aria-label="${t("common.close")}"><img data-icon="x" alt="" /></button></div><div class="miolo">${cru(html)}</div>`;
   $("dFechar").onclick = () => $("dlg").close(); iconesEm($("dlg").querySelector(".cab"));
   if (!$("dlg").open) $("dlg").showModal();
 }
@@ -1478,7 +1478,7 @@ async function abrirConvites(link) {
 function irPrevia(v) { const u = new URLSearchParams(location.search); u.set("como", v); location.search = "?" + u; }
 if (EU.previa) {
   const f = document.createElement("div"); f.id = "faixaPrevia"; f.className = "dock"; f.setAttribute("role", "status");
-  f.innerHTML = `<img data-icon="eye" alt="" /><span>${t("preview.as", { x: esc(EU.nome && EU.nome !== EU.cargoNome ? `${EU.nome} · ${EU.cargoNome}` : EU.cargoNome) })}</span><button class="mini" id="saiPrevia">${t("preview.exit")}</button>`;
+  f.innerHTML = `<img data-icon="eye" alt="" /><span>${t("preview.as", { x: esc(EU.nome && EU.nome !== EU.cargoNome ? EU.nome + " · " + EU.cargoNome : EU.cargoNome) })}</span><button class="mini" id="saiPrevia">${t("preview.exit")}</button>`;
   document.body.append(f); iconesEm(f);
   $("saiPrevia").onclick = () => irPrevia("");
 }
@@ -1487,13 +1487,13 @@ if (EU.previa) {
 let catalogoIcones = null;
 async function escolherIcone(tp) {
   catalogoIcones ||= fetch("/ui/icones.json").then((r) => r.json()).then((j) => j.icones);
-  dialogo(t("icons.title", { x: esc(tp.nome) }), `<input class="txt" id="icBusca" placeholder="${t("icons.searchPh")}" autocomplete="off" /><div class="icGrade" id="icGrade" role="listbox" aria-label="${esc(tp.nome)}"></div>`);
+  dialogo(t("icons.title", { x: tp.nome }), `<input class="txt" id="icBusca" placeholder="${t("icons.searchPh")}" autocomplete="off" /><div class="icGrade" id="icGrade" role="listbox" aria-label="${esc(tp.nome)}"></div>`);
   const lista = await catalogoIcones, atual = ICONES_CAT[tp.id] || "";
   const pintar = () => {
     const q = $("icBusca").value.trim().toLowerCase();
     const achados = (q ? lista.filter(([n, tags]) => n.includes(q) || tags.includes(q)) : lista).slice(0, 72);
-    $("icGrade").innerHTML = `<button role="option" aria-selected="${!atual}" data-v="" title="${t("icons.auto")}"><span>${t("icons.auto")}</span></button>`
-      + achados.map(([n]) => `<button role="option" aria-selected="${n === atual}" data-v="${n}" title="${n}"><img data-icon="ph:${n}" alt="${n}" /></button>`).join("")
+    $("icGrade").innerHTML = `<button role="option" aria-selected="${esc(!atual)}" data-v="" title="${t("icons.auto")}"><span>${t("icons.auto")}</span></button>`
+      + achados.map(([n]) => `<button role="option" aria-selected="${esc(n === atual)}" data-v="${esc(n)}" title="${esc(n)}"><img data-icon="ph:${esc(n)}" alt="${esc(n)}" /></button>`).join("")
       + (achados.length ? "" : `<p class="dica">${t("icons.none")}</p>`);
     iconesEm($("icGrade"));
     $("icGrade").querySelectorAll("button").forEach((b) => (b.onclick = async () => {
@@ -1573,12 +1573,12 @@ G.onEngineStop(() => {
   // dono do workspace: baixar o zip e trocar o workspace por um zip (ida e volta local ↔ nuvem)
   const zipBtns = EU.convida && !EU.previa ? `<button id="btnZip" aria-label="${t("account.zip")}" title="${t("account.zip")}"><img data-icon="ph:download-simple" alt="" /></button><button id="btnImportar" aria-label="${t("account.import")}" title="${t("account.import")}"><img data-icon="ph:upload-simple" alt="" /></button><input type="file" id="arqImportar" accept=".zip,application/zip" hidden />` : "";
   if (!r.conta) {
-    el.innerHTML = `${zipBtns ? `<div class="dock conta">${zipBtns}</div>` : ""}<a class="btn sec" id="btnEntrar" href="/api/auth/visant/entrar" aria-label="${t("account.signIn")}"><img data-icon="ph:sign-in" alt="" /><span class="rot">${t("account.signIn")}</span></a>`;
+    el.innerHTML = `${zipBtns ? `<div class="dock conta">${cru(zipBtns)}</div>` : ""}<a class="btn sec" id="btnEntrar" href="/api/auth/visant/entrar" aria-label="${t("account.signIn")}"><img data-icon="ph:sign-in" alt="" /><span class="rot">${t("account.signIn")}</span></a>`;
   } else {
     const c = r.conta, nome = c.nome || c.usuario || "";
     const av = srcImg(c.foto) ? `<img class="av" src="${srcImg(c.foto)}" alt="" referrerpolicy="no-referrer" />` : `<span class="av ini" aria-hidden="true">${esc(nome.slice(0, 1).toUpperCase())}</span>`;
     const fora = EU.nuvem && EU.meu && EU.workspace !== EU.meu; // num workspace de convite
-    el.innerHTML = `<div class="dock conta" title="${esc(t("account.as", { x: nome }))}">${av}<span class="nm">${esc(nome)}</span>${zipBtns}${fora ? `<button id="btnMeu" aria-label="${t("account.mine")}" title="${t("account.mine")}"><img data-icon="ph:house" alt="" /></button>` : ""}<button id="btnSair" aria-label="${t("account.signOut")}" title="${t("account.signOut")}"><img data-icon="ph:sign-out" alt="" /></button></div>`;
+    el.innerHTML = `<div class="dock conta" title="${esc(t("account.as", { x: nome }))}">${cru(av)}<span class="nm">${esc(nome)}</span>${cru(zipBtns)}${fora ? `<button id="btnMeu" aria-label="${t("account.mine")}" title="${t("account.mine")}"><img data-icon="ph:house" alt="" /></button>` : ""}<button id="btnSair" aria-label="${t("account.signOut")}" title="${t("account.signOut")}"><img data-icon="ph:sign-out" alt="" /></button></div>`;
     if (fora) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
     $("btnSair").onclick = async () => { await fetch("/api/auth/visant/sair", { method: "POST" }).catch(() => {}); location.reload(); };
   }

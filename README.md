@@ -165,6 +165,7 @@ docker run -p 5208:5208 -v atlas-data:/data -e ATLAS_URL_PUBLICA=https://atlas.e
 | `npm run mcp` | starts the MCP server over stdio (agents usually start it themselves) |
 | `npm run mcp:entrar` | signs the MCP in with your Visant account to talk to a cloud Atlas (`ATLAS_URL`) |
 | `npm run exportar -- [file.zip]` | zips the local workspace in the format the cloud imports (no sessions, invites or temp files) |
+| `npm run vendor:libs` | copies force-graph, d3-force and sortablejs (pinned devDependencies) into `ui/vendor/`; the page loads no script from a CDN |
 | `npm test` | runs the tests |
 | `npm run check:secrets` | checks for private names and secrets before a push |
 

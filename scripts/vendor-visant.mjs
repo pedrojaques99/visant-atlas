@@ -14,6 +14,9 @@ mkdirSync(destino, { recursive: true });
 for (const p of PECAS) {
   const txt = local ? readFileSync(join(local, `${p}.js`), "utf8") : await (await fetch(`https://ui.visantlabs.com/e/${p}.js`)).text();
   if (!/customElements\.define\("visant-/.test(txt)) throw new Error(`${p}: não parece uma peça do registry`);
-  writeFileSync(join(destino, `visant-${p}.js`), txt);
+  // a página não carrega script de CDN (CSP): a lib que a peça importa do esm.sh vem de ui/vendor (npm run vendor:libs)
+  const local_ = txt.replace(/["']https:\/\/esm\.sh\/sortablejs@[\d.]+["']/g, '"/ui/vendor/sortable.esm.js"');
+  if (/https:\/\/esm\.sh\//.test(local_)) throw new Error(`${p}: importa do esm.sh algo que não está em ui/vendor`);
+  writeFileSync(join(destino, `visant-${p}.js`), local_);
   console.log(`vendor: visant-${p}.js (${txt.length} bytes)${local ? " de " + local : ""}`);
 }

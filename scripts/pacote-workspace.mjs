@@ -102,6 +102,8 @@ function entradas(buf) {
 }
 
 /** Confere os campos que viram src/href/style e o mapaInicial. Recusa dizendo arquivo e campo. */
+// Números da ficha comercial (deals, contratos, propostas) que a tela formata: chegam como número ou nada.
+const NUMEROS = new Set(["valor", "chance", "horas", "aberturas"]), FICHA = /(^|\.)(ficha|deals|propostas|jobs)(\[\d+\])*($|\.)/;
 function conferirCampos(rel, obj) {
   const anda = (v, cam) => {
     if (Array.isArray(v)) return v.forEach((x, i) => anda(x, `${cam}[${i}]`));
@@ -109,6 +111,7 @@ function conferirCampos(rel, obj) {
     for (const [k, x] of Object.entries(v)) {
       const c = cam ? `${cam}.${k}` : k;
       if (k === "cores" && Array.isArray(x)) { x.forEach((cor, i) => { if (!corValida(cor)) throw erro(`${rel}: ${c}[${i}] não é uma cor (#hex ou oklch).`); }); continue; }
+      if (NUMEROS.has(k) && x != null && FICHA.test(cam) && !Number.isFinite(x)) throw erro(`${rel}: ${c} tem que ser um número.`);
       if (CAMPOS[k] && x != null && x !== "" && !CAMPOS[k](x)) throw erro(`${rel}: ${c} tem um valor que não é permitido (${JSON.stringify(String(x).slice(0, 60))}).`);
       anda(x, c);
     }

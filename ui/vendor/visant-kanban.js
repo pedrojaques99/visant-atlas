@@ -35,7 +35,7 @@
  *
  * Tokens: --foreground, --border, --dur-base, --ease-out (e --kb-* por cima).
  */
-import Sortable from "https://esm.sh/sortablejs@1.15.7";
+import Sortable from "/ui/vendor/sortable.esm.js";
 
 const CSS = `
 :where(visant-kanban) { display: contents; }

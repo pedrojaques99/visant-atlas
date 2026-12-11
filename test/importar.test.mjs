@@ -22,7 +22,7 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), "atlas-importar-"));
   const longe = Date.now() + 86400000;
   writeFileSync(join(dir, "_sessoes.json"), JSON.stringify(Object.fromEntries(["a", "b", "c"].map((x) => [chaveSessao(`sid-${x}`), { perfil: { sub: `conta-${x}`, nome: x }, ate: longe }]))));
-  S = await subirServidor({ ATLAS_MODO: "nuvem", NUVEM_DIR: dir, ATLAS_URL_PUBLICA: ORIGEM, ATLAS_SEGREDO: SEGREDO, ATLAS_COTA_MB: "1" });
+  S = await subirServidor({ ATLAS_MODO: "nuvem", NUVEM_DIR: dir, ATLAS_URL_PUBLICA: ORIGEM, ATLAS_SEGREDO: SEGREDO, ATLAS_COTA_MB: "1", ATLAS_PRAZO_UPLOAD_MS: "2000" });
 });
 after(async () => { await S?.parar(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -151,6 +151,8 @@ test("fields that become src/href/style are checked on import: the whole zip is 
     [{ "dados/orla.json": comNo({ cores: ["#fff", "red;background:url(https://x)"] }) }, /cores\[1\]/],
     [{ "dados/_board.json": new TextEncoder().encode(JSON.stringify({ clientes: [{ id: "c", nome: "C", logo: "data:text/html,<script>" }], pessoas: [], tarefas: [], jobs: [] })) }, /_board\.json: clientes\[0\]\.logo/],
     [{ "atlas.config.json": new TextEncoder().encode(JSON.stringify({ org: { nome: "x" }, mapaInicial: "orla&no=d-x" })) }, /mapaInicial/],
+    [{ "dados/_board.json": new TextEncoder().encode(JSON.stringify({ clientes: [{ id: "c", nome: "C", ficha: { deals: [{ nome: "d", valor: "<img src=x onerror=alert(1)>" }] } }], pessoas: [], tarefas: [], jobs: [] })) }, /clientes\[0\]\.ficha\.deals\[0\]\.valor tem que ser um número/],
+    [{ "dados/_board.json": new TextEncoder().encode(JSON.stringify({ clientes: [{ id: "c", nome: "C", ficha: { propostas: [{ valor: 10, aberturas: "1<b>" }], jobs: [{ horas: "8" }] } }], pessoas: [], tarefas: [], jobs: [] })) }, /propostas\[0\]\.aberturas/],
   ];
   for (const [troca, re] of casos) {
     const r = await importa(zipSync({ ...base(), ...troca }), "sid-c");
@@ -167,7 +169,11 @@ test("the page ships no inline script and a CSP without unsafe-inline; a bad map
     assert.ok(script && !/unsafe-inline|unsafe-eval/.test(script), `${p}: ${csp}`);
     assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), `${p} has an inline script`);
     assert.ok(!/\son[a-z]+=/i.test(html), `${p} has an inline handler`);
+    assert.ok(!/https?:/.test(script), `${p}: script-src only from the Atlas itself (no CDN): ${script}`);
+    for (const d of ["frame-src 'none'", "object-src 'none'", "base-uri 'none'"]) assert.ok(csp.includes(d), `${p}: ${d}`);
+    for (const m of html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)) assert.ok(m[1].startsWith("/ui/"), m[1]);
   }
+  for (const f of ["force-graph.min.js", "d3-force.min.js", "sortable.esm.js"]) assert.equal((await pede(`/ui/vendor/${f}`)).status, 200, f);
   for (const f of ["app.mjs", "boot.js"]) assert.equal((await pede(`/ui/${f}`)).status, 200, f);
   const cfg = join(dir, id("conta-a"), "atlas.config.json"), c = JSON.parse(readFileSync(cfg, "utf8"));
   writeFileSync(cfg, JSON.stringify({ ...c, mapaInicial: 'orla"><script>' }));
@@ -218,16 +224,19 @@ test("the backup of the last import counts in the quota", async () => {
   } finally { rmSync(join(bak, "peso.bin")); }
 });
 
-test("one import at a time: a second one while the first is still uploading gets 429", async () => {
+test("a stalled upload holds nothing: other imports go through, and the stalled one is cut at the deadline", async () => {
   const zip = Buffer.from(zipSync(base()));
-  const u = new URL(S.base);
-  const primeira = new Promise((ok, erro) => {
-    const req = request({ host: u.hostname, port: u.port, path: "/api/workspace/importar", method: "POST", headers: { origin: ORIGEM, cookie: "__Host-atlas_visant=sid-c", "content-type": "application/zip", "content-length": zip.length } }, (res) => { let b = ""; res.on("data", (c) => (b += c)); res.on("end", () => ok(res.statusCode)); });
-    req.on("error", erro);
-    req.write(zip.subarray(0, 10)); // começa e segura o resto
-    setTimeout(async () => { try { segunda = (await importa(zip, "sid-c")).status; } finally { req.end(zip.subarray(10)); } }, 300);
+  const u = new URL(S.base), t0 = Date.now();
+  let derrubado;
+  const parado = new Promise((ok) => {
+    const req = request({ host: u.hostname, port: u.port, path: "/api/workspace/importar", method: "POST", headers: { origin: ORIGEM, cookie: "__Host-atlas_visant=sid-c", "content-type": "application/zip", "content-length": zip.length } }, (res) => { res.resume(); res.on("end", () => ok(res.statusCode)); });
+    req.on("error", () => { derrubado = Date.now() - t0; ok("derrubado"); });
+    req.write(zip.subarray(0, 10)); // começa e nunca termina
   });
-  let segunda;
-  assert.equal(await primeira, 200);
-  assert.equal(segunda, 429);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal((await importa(zip, "sid-b")).status, 200, "another account imports while C's upload is stalled");
+  assert.equal((await importa(zip, "sid-c")).status, 200, "C itself can import again: the stalled body holds no lock");
+  const fim = await parado;
+  assert.ok(fim === "derrubado" || fim === 408, String(fim));
+  assert.ok(Date.now() - t0 < 10_000, "cut at the deadline (2 s in this test), not left hanging");
 });
