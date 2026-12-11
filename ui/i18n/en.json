@@ -366,5 +366,8 @@
   "account.signOut": "Sign out of Visant",
   "account.as": "Signed in as {x}",
   "account.denied": "Visant sign-in cancelled.",
-  "account.error": "Couldn't sign in with Visant. Try again."
+  "account.error": "Couldn't sign in with Visant. Try again.",
+  "cloud.title": "Every decision behind your brands, in one map.",
+  "cloud.text": "Sign in with your Visant account. The first time, you get an example map to explore.",
+  "cloud.plans": "See plans"
 }

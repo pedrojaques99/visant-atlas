@@ -28,6 +28,8 @@
     const tema = TEMAS.includes(tq) ? tq : TEMAS.includes(tg) ? tg : "padrao";
     if (TEMAS.includes(tq)) try { localStorage.setItem("atlas.tema", tema); } catch {}
     if (tema !== "padrao") document.documentElement.dataset.tema = tema;
+    // nuvem sem sessão (o servidor marca <html data-fora>): só o idioma; o resto pede login
+    if (document.documentElement.hasAttribute("data-fora")) { const nada = Promise.reject(new Error("fora")); window.__boot = { fora: true, eu: nada, icones: nada, i18n: j(`/ui/i18n/${lang}.json`) }; for (const p of Object.values(window.__boot)) p.catch?.(() => {}); return; }
     const mapa = j(`/api/mapa/${s}`);
     window.__boot = { mapa, eu: j("/api/eu"), icones: j("/api/icones"), indice: j("/api/indice"), ag: s === "agencia" ? mapa : j("/api/mapa/agencia"), i18n: j(`/ui/i18n/${lang}.json`) };
     for (const p of Object.values(window.__boot)) p.catch(() => {}); // quem espera trata o erro
@@ -134,6 +136,16 @@
   .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: var(--r-in); background: var(--aberta); color: #000; font-size: 11px; font-weight: 700; padding: 0 5px; }
   .sync { font-size: 12px; color: var(--muted); padding: 0 12px; height: 40px; display: flex; align-items: center; gap: 6px; }
   /* Entrar com Visant (opcional): botão discreto ou quem está logado + sair */
+  /* nuvem sem sessão: só a porta de entrada, no centro */
+  :root[data-fora] body > :not(#entrar, .toast, script) { display: none !important; }
+  #entrar { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; }
+  #entrar .caixa { width: min(380px, 100%); display: grid; gap: 14px; justify-items: start; }
+  #entrar small { color: var(--muted); font-size: 12px; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
+  #entrar small::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--gosto); }
+  #entrar h1 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+  #entrar p { margin: 0; color: var(--muted); text-wrap: pretty; }
+  #entrar .btn { height: var(--h-dock); margin-top: 6px; background: var(--gosto); color: #0c0c0c; transition: transform var(--dur-press) var(--ease-out); }
+  #entrar .btn:active { transform: scale(.97); } #entrar .btn:focus-visible { outline: 0; box-shadow: var(--focus); }
   #conta { position: fixed; right: calc(var(--dir) + var(--g)); bottom: var(--g); z-index: 4; } #conta:empty { display: none; } /* canto de baixo à direita: o topo já está cheio */
   #conta .btn { height: var(--h-dock); }
   .conta { display: flex; align-items: center; gap: 8px; height: var(--h-dock); box-sizing: border-box; padding: 0 4px 0 8px; font-size: 13px; }
@@ -645,6 +657,15 @@ function iconesEm(raiz, cor = COR.text) {
   raiz.querySelectorAll("img[data-icon]").forEach((el) => { const im = icone(el.dataset.icon, el.dataset.cor || cor); const set = () => (el.src = im.src); im.src ? set() : im.addEventListener("load", set); });
 }
 iconesEm(document);
+// ---------- nuvem sem sessão: a tela de entrar no lugar do mapa (o módulo para aqui) ----------
+if (window.__boot.fora) {
+  const aviso = params.get("visant");
+  document.body.insertAdjacentHTML("afterbegin", `<main id="entrar"><div class="caixa"><small>Visant Atlas</small><h1>${t("cloud.title")}</h1><p>${t("cloud.text")}</p>
+    <a class="btn" href="/api/auth/visant/entrar"><img data-icon="ph:sign-in" data-cor="#0c0c0c" alt="" />${t("account.signIn")}</a></div></main>`);
+  iconesEm($("entrar"));
+  if (aviso) toast(t(aviso === "recusado" ? "account.denied" : "account.error"));
+  await new Promise(() => {});
+}
 // <img class="fade"> aparece em crossfade quando chega (ou falha: aí mostra o que o navegador mostrar)
 for (const ev of ["load", "error"]) document.addEventListener(ev, (e) => e.target.classList?.contains("fade") && e.target.classList.add("ok"), true);
 
@@ -1649,7 +1670,7 @@ async function pedirSugestao(eixo) {
   try {
     const r = await post(`/api/mapa/${slug}/sugerir`, eixo === "*" ? {} : { eixo });
     sugerindo = null; if (!r.novas.length) toast(t("dir.none")); atualizar(r.mapa);
-  } catch (e) { sugerindo = null; quadro(); toast(e.codigo === "semIA" ? t("dir.noAI", { marca: mapa.marca }) : e.message); }
+  } catch (e) { sugerindo = null; quadro(); e.codigo === "semIA" ? toast(t("dir.noAI", { marca: mapa.marca })) : erroIA(e); }
 }
 
 // ---------- ficha do cliente (vem do board no sync) ----------
@@ -1829,7 +1850,9 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("dlg"
 document.addEventListener("keydown", (e) => { if (e.key.toLowerCase() !== "f" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select") || $("dlg").open || !noGrafo()) return; if (focoNo) sairFoco(); else if (selecionado) focar(selecionado.id); });
 $("pFoco").onclick = () => (focoNo && focoNo === selecionado?.id ? sairFoco() : selecionado && focar(selecionado.id));
 
-const post = (url, body, method = "POST") => fetch(url, { method, body: JSON.stringify(body) }).then(async (r) => { const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.erro), { codigo: j.codigo }); return j; });
+const post = (url, body, method = "POST") => fetch(url, { method, body: JSON.stringify(body) }).then(async (r) => { const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.erro), { codigo: j.codigo, planos: j.planos }); return j; });
+/** Erro da IA pro toast: sem créditos ganha o botão de planos. */
+const erroIA = (e) => (e.codigo === "semCreditos" && e.planos ? toast(e.message, { rotulo: t("cloud.plans"), fazer: () => window.open(e.planos, "_blank", "noopener") }) : toast(e.message));
 async function patch(id, mud, msg) {
   const r = await post(`/api/mapa/${slug}/no/${id}`, mud, "PATCH"); atualizar(r.mapa); irPara(id);
   toast(r.erroComentario ? t("toast.commentFailed", { msg }) : r.comentadas?.length ? t("toast.commentedOn", { msg, ids: r.comentadas.join(", ") }) : msg);
@@ -1880,7 +1903,7 @@ function abaCapturar(aba) {
       const texto = $("cTexto").value; if (!texto.trim()) return $("cTexto").focus();
       $("cExtrair").disabled = true; $("cExtrair").textContent = t("capture.reading");
       try { const r = await post(`/api/mapa/${slug}/extrair`, { texto, origem: $("cOrigem").value.trim() }); atualizar(r.mapa); abaCapturar("ia"); }
-      catch (e) { toast(e.message); $("cExtrair").disabled = false; $("cExtrair").textContent = t("capture.extract"); }
+      catch (e) { erroIA(e); $("cExtrair").disabled = false; $("cExtrair").textContent = t("capture.extract"); }
     };
   } else {
     $("mSalvar").onclick = async () => {

@@ -366,5 +366,8 @@
   "account.signOut": "Sair",
   "account.as": "Conectado como {x}",
   "account.denied": "Login com Visant cancelado.",
-  "account.error": "Não deu pra entrar com Visant. Tente de novo."
+  "account.error": "Não deu pra entrar com Visant. Tente de novo.",
+  "cloud.title": "Toda decisão das suas marcas, num mapa só.",
+  "cloud.text": "Entre com a sua conta da Visant. Na primeira vez, você ganha um mapa de exemplo pra explorar.",
+  "cloud.plans": "Ver planos"
 }
