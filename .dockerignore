@@ -1,0 +1,13 @@
+# nada de dado nem segredo na imagem
+workspace/
+nuvem/
+.env
+.env.*
+node_modules/
+.git/
+.github/
+test/
+antes/
+depois/
+*.local.*
+PLAN-*.md
