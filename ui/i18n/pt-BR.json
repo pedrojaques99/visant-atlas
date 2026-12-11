@@ -316,5 +316,20 @@
   "board.refuse": "“{col}” não recebe este card",
   "board.refuseStopped": "Parado só sai: o board não tem como pausar uma tarefa daqui",
   "board.refuseRole": "Seu cargo só vê: mover este card não é com você",
-  "review.none": "Nada pra revisar: tudo confirmado e nada em aberto."
+  "review.none": "Nada pra revisar: tudo confirmado e nada em aberto.",
+  "view.tempo": "Linha do tempo",
+  "focus.toggle": "Focar na vizinhança (F)",
+  "focus.label": "Foco",
+  "focus.depth": "Distância",
+  "focus.step1": "1 passo",
+  "focus.step2": "2 passos",
+  "focus.exit": "Sair",
+  "time.filters": "Filtrar decisões",
+  "time.todas": "Todas",
+  "time.vigentes": "Vigentes",
+  "time.abertas": "Em aberto",
+  "time.mudancas": "Mudanças",
+  "time.empty": "Nenhuma decisão com data aqui.",
+  "time.became": "virou",
+  "time.replaces": "substitui"
 }

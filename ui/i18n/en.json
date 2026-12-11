@@ -316,5 +316,20 @@
   "board.refuse": "“{col}” doesn't take this card",
   "board.refuseStopped": "Stopped only lets go: the board can't pause a task from here",
   "board.refuseRole": "Your role can only look: moving this card isn't yours",
-  "review.none": "Nothing to review: all confirmed, nothing open."
+  "review.none": "Nothing to review: all confirmed, nothing open.",
+  "view.tempo": "Timeline",
+  "focus.toggle": "Focus on neighborhood (F)",
+  "focus.label": "Focus",
+  "focus.depth": "Distance",
+  "focus.step1": "1 step",
+  "focus.step2": "2 steps",
+  "focus.exit": "Exit",
+  "time.filters": "Filter decisions",
+  "time.todas": "All",
+  "time.vigentes": "Current",
+  "time.abertas": "Open",
+  "time.mudancas": "Changes",
+  "time.empty": "No dated decisions here.",
+  "time.became": "became",
+  "time.replaces": "replaces"
 }

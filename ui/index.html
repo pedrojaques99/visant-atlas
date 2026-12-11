@@ -344,10 +344,43 @@
   .grupo h3 b { color: var(--muted); font-weight: 500; font-size: 13px; }
   .grupo h3 a { margin-left: auto; }
   .linhaD { display: grid; grid-template-columns: 28px 1fr auto auto 150px 28px; gap: 12px; align-items: center; width: 100%; background: var(--panel); border: 0; border-radius: 10px; padding: 10px 12px; text-align: left; margin-bottom: 8px; }
-  .linhaD:hover { background: var(--panel2); }
-  .linhaD > canvas { width: 26px; height: 26px; }
-  .linhaD .tt { font-weight: 600; font-size: 13px; line-height: 1.3; }
-  .linhaD .sub { font-size: 12px; color: var(--muted); }
+  :is(.linhaD, .linhaT):hover { background: var(--panel2); }
+  :is(.linhaD, .linhaT) > canvas { width: 26px; height: 26px; }
+  :is(.linhaD, .linhaT) .tt { font-weight: 600; font-size: 13px; line-height: 1.3; }
+  :is(.linhaD, .linhaT) .sub { font-size: 12px; color: var(--muted); }
+  /* linha do tempo: um dia por marco na espinha; a decisão trocada fica riscada e aponta pra que a substituiu */
+  .tempo .dia { position: relative; padding-left: 26px; padding-bottom: 14px; }
+  .tempo .dia::before { content: ""; position: absolute; left: 6px; top: 20px; bottom: 0; width: 1px; background: var(--line); }
+  .tempo .dia:last-child::before { display: none; }
+  .tempo .dia > h3 { position: relative; display: flex; align-items: baseline; gap: 8px; font-size: 14px; margin: 0 0 8px; }
+  .tempo .dia > h3::before { content: ""; position: absolute; left: -24px; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--panel3); box-shadow: 0 0 0 3px var(--bg), inset 0 0 0 1px var(--muted); }
+  .tempo .dia > h3 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .linhaT { display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; align-items: start; width: 100%; background: var(--panel); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; text-align: left; }
+  .linhaT .sub { margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .linhaT.velha > :not(.trocas) { opacity: .55; }
+  .linhaT.velha .tt { text-decoration: line-through; text-decoration-color: var(--dim); }
+  .linhaT .trocas { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: -4px; }
+  .troca { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 12px; color: var(--text); background: var(--panel2); border: 0; border-radius: 999px; padding: 3px 10px 3px 7px; transition: background-color var(--dur-fast) var(--ease-out); }
+  .troca:hover { background: var(--panel3); }
+  .troca img { width: 13px; height: 13px; flex: none; }
+  .troca span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .troca em { font-style: normal; color: var(--muted); }
+  .linhaT.pisca { animation: tPisca 900ms var(--ease-out) 1; }
+  @keyframes tPisca { from { box-shadow: 0 0 0 2px var(--brand); } to { box-shadow: 0 0 0 2px transparent; } }
+  /* foco: botão no painel e a faixa que diz em quem o mapa está focado */
+  #pFoco { margin-left: auto; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: var(--r-control); background: none; color: var(--muted); transition: background-color var(--dur-fast) var(--ease-out); }
+  #pFoco + .fechar { margin-left: 0; }
+  #pFoco[hidden] { display: none; } #pFoco[hidden] + .fechar { margin-left: auto; }
+  #pFoco:hover { background: var(--panel2); }
+  #pFoco[aria-pressed="true"] { background: var(--panel3); }
+  #pFoco img { width: 16px; height: 16px; }
+  #focoBarra { position: fixed; z-index: 6; top: var(--topo); left: calc(var(--esq) + (100vw - var(--esq) - var(--dir)) / 2); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; font-size: 13px; max-width: calc(100vw - var(--esq) - var(--dir) - 2 * var(--g)); animation: fbEntra var(--dur-base) var(--ease-out); }
+  #focoBarra[hidden] { display: none; }
+  #focoBarra > img { width: 15px; height: 15px; flex: none; }
+  #focoBarra .rot { color: var(--muted); }
+  #focoBarra .tt { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+  #focoBarra visant-segmented button { font-size: 12px; padding: 4px 10px; white-space: nowrap; }
+  @keyframes fbEntra { from { opacity: 0; translate: 0 -4px; } }
   .linhaD .chip { margin: 0; white-space: nowrap; }
   .chip i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
   .av { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; }
@@ -401,7 +434,7 @@
   /* toque: o botão cede um pouco no clique */
   :where(button, .mini, .sel li) { transition: transform var(--dur-press) var(--ease-out); }
   :where(button, .mini):active:not(:disabled) { transform: scale(.97); }
-  :where(.card, .linhaD, .marcaItem, .lig, .sel li):active { transform: scale(.99); }
+  :where(.card, .linhaD, .linhaT, .marcaItem, .lig, .sel li):active { transform: scale(.99); }
   /* contador que mudou rola curto, uma vez */
   .rola { display: inline-block; animation: rola var(--dur-fast) var(--ease-out); }
   .n.rola { display: inline-grid; }
@@ -411,7 +444,7 @@
     header > *, .legenda, .rapido { translate: none !important; transition: opacity var(--dur-base) linear !important; }
     img.fade, .surge { transition: opacity var(--dur-base) linear !important; animation-duration: var(--dur-base) !important; }
     .esq i::after, .rola { animation: none !important; }
-    :where(button, .mini, .card, .linhaD, .marcaItem, .lig, .sel li):active { transform: none !important; }
+    :where(button, .mini, .card, .linhaD, .linhaT, .marcaItem, .lig, .sel li):active { transform: none !important; }
   }
 
   @media (max-width: 820px) {
@@ -425,7 +458,8 @@
     .sync { display: none; }
     .rapido { left: 8px; right: 8px; transform: none; max-width: calc(100vw - 16px); bottom: 64px; }
     .tg span, .tg kbd { display: none; }
-    .linhaD { grid-template-columns: 26px 1fr auto; } .linhaD .av, .linhaD a, .linhaD .chip.est { display: none; }
+    .linhaD { grid-template-columns: 26px 1fr auto; } .linhaT { grid-template-columns: 26px 1fr; } .linhaT > .av { display: none; }
+    #focoBarra .rot { display: none; } #focoBarra .tt { max-width: 120px; } .linhaD .av, .linhaD a, .linhaD .chip.est { display: none; }
     .legenda:not(.aberta-mobile) .grupos { display: none; }
     aside { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 62vh; transform: translateY(calc(100% + 20px)); }
     #quadro { padding: 160px 10px 70px; }
@@ -445,7 +479,7 @@
 <section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button></visant-segmented><visant-segmented class="abas idioma" id="idioma" data-i18n-aria="lang.aria"><button data-l="en" value="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" value="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
 <div class="dock rapido" id="rapido" role="toolbar" data-i18n-aria="quick.aria"></div>
 <div class="dock previa" id="previa"></div>
-<aside class="dock" id="painel"><div class="topo"><canvas id="pGlifo" width="44" height="44"></canvas><span class="tipo" id="pTipo"></span><button class="fechar" id="pFechar" data-i18n-aria="common.close">×</button></div><nav class="trilho" id="pTrilho" data-i18n-aria="panel.sections"></nav><div class="corpo" id="pCorpo"></div></aside>
+<aside class="dock" id="painel"><div class="topo"><canvas id="pGlifo" width="44" height="44"></canvas><span class="tipo" id="pTipo"></span><button id="pFoco" aria-pressed="false" data-i18n-aria="focus.toggle" data-i18n-title="focus.toggle"><img data-icon="ph:crosshair-simple" alt="" /></button><button class="fechar" id="pFechar" data-i18n-aria="common.close">×</button></div><nav class="trilho" id="pTrilho" data-i18n-aria="panel.sections"></nav><div class="corpo" id="pCorpo"></div></aside>
 <dialog id="dlg"></dialog>
 <div class="toast" id="toast"></div>
 
@@ -646,6 +680,7 @@ const visMemo = new Map();
 function visivel(n) { let v = visMemo.get(n.id); if (v === undefined) visMemo.set(n.id, (v = visivelCru(n))); return v; }
 function visivelCru(n) {
   if (!daMarca(n)) return false;
+  if (focoViz && noGrafo() && !focoViz.has(n.id)) return false;
   const t = tipoDe(n);
   if (t && !tipoLigado[t.id] && !n.raiz) return false;
   if (filtroEstado && !n.raiz && !n.raizMarca && n.tipo !== "projeto") { const e = ESTADOS.find((e) => e.id === filtroEstado); if (!e.teste(n)) return false; }
@@ -802,7 +837,7 @@ const G = new ForceGraph($("grafo")).minZoom(0.06).maxZoom(12)
   .nodeLabel(() => "")
   .onNodeHover((n) => { hover = n && emEscopo(n) ? n : null; $("grafo").style.cursor = hover ? "pointer" : ""; previa(hover); acordar(); })
   .onNodeClick((n) => emEscopo(n) && irPara(n.id))
-  .onBackgroundClick(() => fechar())
+  .onBackgroundClick(() => { sairFoco(); fechar(); })
   .onNodeDragEnd((n) => soltar(n))
   .onNodeRightClick((n) => liberar(n))
   // a física começa já arrumada (aquecimento fora da tela) e assenta o resto visível; total de ticks igual ao de antes (220)
@@ -850,18 +885,21 @@ function forcas() {
 }
 
 const rotulosNoQuadro = [], reservados = new Map(); // [x, y, w, h] dos rótulos já desenhados no quadro atual, em coordenadas do grafo
-const rotuloGarantido = (n, f) => n.raiz || n.raizMarca || selecionado?.id === n.id || (f.size && f.has(n.id));
+const rotuloGarantido = (n, f) => n.raiz || n.raizMarca || selecionado?.id === n.id || (f.size && (focoMemo?.s1 ?? f).has(n.id));
 const rotuloRet = (ctx, n, t, k, h, fs) => { const lw = ctx.measureText(t).width, pad = 2 / k; return [n.x - lw / 2 - pad, n.y + h / 2 + 3 / k - pad, lw + 2 * pad, fs + 2 * pad]; };
 
 // foco() era recalculado por nó e por aresta a cada frame (O(nós × arestas)); agora só quando alvo, busca ou mapa mudam
 let focoMemo = null;
 function foco() {
   const alvo = selecionado || hover;
-  if (focoMemo && focoMemo.alvo === alvo && focoMemo.busca === busca && focoMemo.mapa === mapa) return focoMemo.s;
+  const viz = noGrafo() ? focoViz : null; // em foco, a vizinhança inteira fica acesa, não só os vizinhos diretos
+  if (focoMemo && focoMemo.alvo === alvo && focoMemo.busca === busca && focoMemo.mapa === mapa && focoMemo.viz === viz) return focoMemo.s;
   const s = new Set();
   if (busca) mapa.nos.forEach((n) => `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca) && s.add(n.id));
   if (alvo) { s.add(alvo.id); mapa.arestas.forEach((a) => { if (a.de === alvo.id) s.add(a.para); if (a.para === alvo.id) s.add(a.de); }); }
-  focoMemo = { alvo, busca, mapa, s };
+  const s1 = new Set(s); // o foco direto (alvo + vizinhos + busca): só ele tem rótulo garantido
+  if (viz && (!alvo || viz.has(alvo.id))) viz.forEach((id) => s.add(id));
+  focoMemo = { alvo, busca, mapa, s, s1, viz };
   return s;
 }
 
@@ -1061,7 +1099,7 @@ function alternarTipo(id, solo) {
 function mostrarTudo() { TIPOS.forEach((t) => (tipoLigado[t.id] = true)); filtroEstado = null; aplicarTipos(); }
 function aplicarTipos() { legenda(); topo(); reaplicar(); quadro(); }
 function rapido() {
-  const el = $("rapido"); el.hidden = visao === "demandas" || visao === "quadro"; // o quadro não usa as camadas de tipo: o dock lá só cobriria os cards
+  const el = $("rapido"); el.hidden = !noGrafo(); // o quadro não usa as camadas de tipo: o dock lá só cobriria os cards
   if (el.hidden) return;
   el.innerHTML = "";
   const presentes = tiposPresentes();
@@ -1082,16 +1120,16 @@ function rapido() {
   queueMicrotask(() => relayout()); // o conteúdo mudou: mede de novo se precisa compactar
 }
 document.addEventListener("keydown", (e) => {
-  if (e.target.closest("input, textarea, select") || $("dlg").open || e.ctrlKey || e.metaKey || e.altKey || visao === "demandas" || visao === "quadro") return;
+  if (e.target.closest("input, textarea, select") || $("dlg").open || e.ctrlKey || e.metaKey || e.altKey || !noGrafo()) return;
   if (e.key === "0") return mostrarTudo();
   const i = Number(e.key) - 1, t = tiposPresentes()[i];
   if (i >= 0 && i < 9 && t) alternarTipo(t.id, e.shiftKey);
 });
-document.addEventListener("keydown", (e) => { if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && !e.target.closest("input, textarea, select") && !$("dlg").open && visao !== "demandas" && visao !== "quadro") { const t = tiposPresentes()[Number(e.code.slice(5)) - 1]; if (t) alternarTipo(t.id, true); } });
+document.addEventListener("keydown", (e) => { if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && !e.target.closest("input, textarea, select") && !$("dlg").open && noGrafo()) { const t = tiposPresentes()[Number(e.code.slice(5)) - 1]; if (t) alternarTipo(t.id, true); } });
 function setMarca(s) {
   filtroMarca = s || null; pessoasMarca = s ? pessoasDe(s) : new Set();
   urlSet(); fechar(); reaplicar(); legenda(); topo(); quadro();
-  if (visao !== "quadro" && visao !== "demandas") setTimeout(() => enquadrar(700, 110, (n) => visivel(n) && emEscopo(n)), 80);
+  if (noGrafo()) setTimeout(() => enquadrar(700, 110, (n) => visivel(n) && emEscopo(n)), 80);
 }
 const rotLeg = () => { const r = $("legenda").classList.contains("fechada") ? t("side.show") : t("side.hide"); $("legToggle").setAttribute("aria-label", r); $("legToggle").title = r; };
 // layout relacional: cada dock se posiciona pelo vizinho medido, não por coordenada fixa
@@ -1121,7 +1159,7 @@ if (matchMedia("(max-width: 820px)").matches) $("legenda").classList.add("fechad
 rotLeg();
 
 // ---------- topo ----------
-const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["quadro", "kanban"], ["demandas", "list-checks"]].map(([id, ic]) => [id, ic, t(`view.${id}`)]);
+const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["tempo", "ph:clock-counter-clockwise"], ["quadro", "kanban"], ["demandas", "list-checks"]].map(([id, ic]) => [id, ic, t(`view.${id}`)]);
 function topo() {
   const atr = mapa.nos.filter((n) => n.tipo === "tarefa" && n.atrasada && emEscopo(n) && daMarca(n)).length;
   $("visoes").innerHTML = VISOES.map(([id, ic, nome]) => `<button data-v="${id}" value="${id}" aria-pressed="${visao === id}" title="${nome}"><img data-icon="${ic}" alt="" /><span>${nome}</span>${id === "demandas" && atr ? num("atr", atr, "span", "n atraso") : ""}</button>`).join("");
@@ -1160,7 +1198,7 @@ function topo() {
   }
 }
 function urlSet() { const u = new URLSearchParams({ mapa: slug }); if (visao !== "constelacao") u.set("visao", visao); if (lente) u.set("lente", lente); if (filtroMarca) u.set("marca", filtroMarca); history.replaceState(null, "", "?" + u); }
-function trocarVisao(v) { visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", v === "quadro" || v === "demandas"); $("quadro").classList.toggle("lista", v === "demandas"); if (v !== "quadro" && v !== "demandas") { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } quadro(); }
+function trocarVisao(v) { visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", !noGrafo(v)); $("quadro").classList.toggle("lista", v === "demandas" || v === "tempo"); barraFoco(); if (noGrafo(v)) { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } quadro(); }
 $("busca").oninput = (e) => { busca = e.target.value.trim().toLowerCase(); const f = foco(); if (busca && f.size && visao !== "quadro") enquadrar(600, 120, (n) => f.has(n.id)); quadro(); };
 
 // ---------- quadro: organizar e operar ----------
@@ -1168,6 +1206,7 @@ $("busca").oninput = (e) => { busca = e.target.value.trim().toLowerCase(); const
 const quemNome = (q) => String(q).replace(/[a-z0-9-]+/g, (w) => (AG || mapa)?.nos.find((x) => x.raizMarca && x.marca === w)?.titulo || w);
 function quadro() {
   if (visao === "demandas") return demandasLista();
+  if (visao === "tempo") return tempoLista();
   if (visao !== "quadro") return;
   const vale = (n) => emEscopo(n) && daMarca(n) && (!busca /* camadas do grafo não valem aqui: na agência as decisões vêm desligadas e a coluna "esperando" ficava sempre vazia */ || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca));
   const T = (estado) => ({ tipo: "tarefa", id: "T", estado, titulo: "x" });
@@ -1347,6 +1386,109 @@ function demandasCorpo(box, base) {
   }
 }
 
+// ---------- foco: só a vizinhança de um nó ----------
+// Marca, agência e projeto ligam quase tudo: entram na vizinhança, mas não espalham o foco (senão 2 passos = o mapa inteiro).
+const noGrafo = (v = visao) => v === "constelacao" || v === "camadas";
+let focoNo = null, focoPassos = 1, focoViz = null;
+const ehHub = (n) => !!n && (n.raiz || n.raizMarca || n.tipo === "projeto");
+function vizinhanca(id, passos) {
+  const por = new Map(mapa.nos.map((n) => [n.id, n])), viz = new Set([id]);
+  let borda = [id];
+  for (let i = 0; i < passos; i++) {
+    const prox = [];
+    for (const b of borda) {
+      if (b !== id && ehHub(por.get(b))) continue;
+      for (const a of mapa.arestas) { const o = a.de === b ? a.para : a.para === b ? a.de : null; if (o && !viz.has(o) && por.has(o)) { viz.add(o); prox.push(o); } }
+    }
+    borda = prox;
+  }
+  return viz;
+}
+function focar(id, passos = focoPassos) {
+  focoNo = id; focoPassos = passos; focoViz = vizinhanca(id, passos);
+  reaplicar(); barraFoco(); $("pFoco").setAttribute("aria-pressed", String(selecionado?.id === id));
+  setTimeout(() => enquadrar(600, 120, (n) => focoViz?.has(n.id)), 60);
+}
+function sairFoco() {
+  if (!focoNo) return;
+  focoNo = null; focoViz = null; reaplicar(); barraFoco(); $("pFoco").setAttribute("aria-pressed", "false");
+  if (noGrafo()) setTimeout(() => enquadrar(600, 110, (n) => emEscopo(n) && visivel(n)), 60);
+}
+function barraFoco() {
+  let b = $("focoBarra");
+  if (!focoNo || !noGrafo()) { if (b) b.hidden = true; return; }
+  if (!b) {
+    b = document.createElement("div"); b.id = "focoBarra"; b.className = "dock"; b.setAttribute("role", "status");
+    b.innerHTML = `<img data-icon="ph:crosshair-simple" alt="" /><span class="rot">${t("focus.label")}</span><span class="tt"></span>
+      <visant-segmented aria-label="${t("focus.depth")}"><button value="1">${t("focus.step1")}</button><button value="2">${t("focus.step2")}</button></visant-segmented>
+      <button class="mini" id="saiFoco" title="Esc">${t("focus.exit")}</button>`;
+    document.body.append(b); iconesEm(b);
+    b.querySelectorAll("visant-segmented button").forEach((x) => (x.onclick = () => focoNo && focar(focoNo, Number(x.value))));
+    $("saiFoco").onclick = sairFoco;
+  }
+  b.hidden = false;
+  b.querySelector(".tt").textContent = mapa.nos.find((x) => x.id === focoNo)?.titulo || "";
+  b.querySelectorAll("visant-segmented button").forEach((x) => x.setAttribute("aria-pressed", String(Number(x.value) === focoPassos)));
+}
+
+// ---------- linha do tempo: as decisões em ordem, com o que mudou ----------
+let filtroTempo = "todas";
+const dataLonga = (d) => new Date(d + "T12:00").toLocaleDateString(LANG, { day: "numeric", month: "long", year: "numeric" });
+function haQuanto(d) {
+  const dias = Math.round((Date.now() - new Date(d + "T12:00")) / 864e5), rt = new Intl.RelativeTimeFormat(LANG, { numeric: "auto" });
+  return Math.abs(dias) < 45 ? rt.format(-dias, "day") : Math.abs(dias) < 540 ? rt.format(-Math.round(dias / 30), "month") : rt.format(-Math.round(dias / 365), "year");
+}
+function tempoLista() {
+  const virou = new Map(), substitui = new Map();
+  for (const a of mapa.arestas) if (a.tipo === "substitui") { virou.set(a.para, a.de); substitui.set(a.de, a.para); }
+  const base = mapa.nos.filter((n) => n.tipo === "decisao" && n.quando && emEscopo(n) && daMarca(n) && (!busca || `${n.titulo} ${n.oque || ""} ${n.porque || ""}`.toLowerCase().includes(busca)));
+  const testes = { todas: () => true, vigentes: (n) => n.status === "vigente", abertas: (n) => n.status === "aberta", mudancas: (n) => virou.has(n.id) || substitui.has(n.id) };
+  const box = document.createElement("div"); box.className = "dem tempo";
+  const fil = document.createElement("visant-segmented"); fil.className = "filtros"; fil.setAttribute("aria-label", t("time.filters"));
+  const corpo = document.createElement("div");
+  const ctx = { base, testes, virou, substitui };
+  for (const id of Object.keys(testes)) {
+    const b = document.createElement("button"); b.value = id; b.setAttribute("aria-pressed", filtroTempo === id); b.innerHTML = `${t(`time.${id}`)} ${num(`tempo:${id}`, base.filter(testes[id]).length)}`;
+    b.onclick = () => { if (filtroTempo === id) return; filtroTempo = id; for (const x of fil.querySelectorAll("button")) x.setAttribute("aria-pressed", x.value === id); tempoCorpo(corpo, ctx); iconesEm(corpo); surgir(corpo); };
+    fil.append(b);
+  }
+  box.append(fil, corpo); tempoCorpo(corpo, ctx);
+  box.__irPara = (id) => { // a troca aponta pra uma decisão que o filtro pode estar escondendo: volta pra "todas" antes
+    if (!corpo.querySelector(`[data-id="${CSS.escape(id)}"]`)) fil.querySelector('button[value="todas"]').click();
+    const el = corpo.querySelector(`[data-id="${CSS.escape(id)}"]`); if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    el.classList.remove("pisca"); void el.offsetWidth; el.classList.add("pisca"); el.focus({ preventScroll: true });
+  };
+  $("quadro").innerHTML = ""; $("quadro").append(box); iconesEm($("quadro")); surgir($("quadro"));
+}
+function tempoCorpo(box, { base, testes, virou, substitui }) {
+  box.innerHTML = "";
+  const itens = base.filter(testes[filtroTempo]).sort((a, b) => b.quando.localeCompare(a.quando) || a.titulo.localeCompare(b.titulo));
+  if (!itens.length) return box.insertAdjacentHTML("beforeend", `<p class="vazio">${t("time.empty")}</p>`);
+  const por = new Map(mapa.nos.map((n) => [n.id, n])), dias = new Map();
+  for (const n of itens) (dias.get(n.quando) || dias.set(n.quando, []).get(n.quando)).push(n);
+  const troca = (alvo, ic, rotulo) => `<button class="troca" data-ir="${esc(alvo.id)}"><img data-icon="${ic}" alt="" /><span><em>${rotulo}</em> ${esc(alvo.titulo)}</span></button>`;
+  for (const [d, lista] of dias) {
+    const sec = document.createElement("section"); sec.className = "dia";
+    sec.innerHTML = `<h3>${dataLonga(d)} <small>${haQuanto(d)} · ${lista.length}</small></h3>`;
+    for (const n of lista) {
+      const r = document.createElement("div"); r.className = "linhaT" + (virou.has(n.id) ? " velha" : ""); r.setAttribute("role", "button"); r.tabIndex = 0; r.dataset.id = n.id;
+      r.append(glifoHTML(n, 13));
+      const nova = por.get(virou.get(n.id)), velha = por.get(substitui.get(n.id));
+      const marca = mapa.agencia && (AG || mapa).nos.find((x) => x.raizMarca && x.marca === n.marca);
+      r.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div>${n.oque ? `<div class="sub">${esc(n.oque)}</div>` : ""}</div><span class="av"></span>
+        ${nova || velha ? `<div class="trocas">${nova ? troca(nova, "ph:arrow-bend-down-right", t("time.became")) : ""}${velha ? troca(velha, "ph:arrow-bend-up-left", t("time.replaces")) : ""}</div>` : ""}`);
+      const av = r.querySelector(".av");
+      if (marca) { av.append(glifoHTML(marca, 11)); av.title = marca.titulo; } // na agência o nome se repetia em toda linha: fica o selo, o nome no title
+      else if (n.quem) av.textContent = quemNome(n.quem);
+      r.querySelectorAll(".troca").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); $("quadro").querySelector(".tempo").__irPara(b.dataset.ir); }));
+      r.onclick = () => abrir(n); r.onkeydown = (e) => e.key === "Enter" && e.target === r && abrir(n);
+      sec.append(r);
+    }
+    box.append(sec);
+  }
+}
+
 // ---------- ficha do cliente (vem do board no sync) ----------
 const dinheiro = (v) => (v == null ? "" : v.toLocaleString(LANG, { style: "currency", currency: "BRL", maximumFractionDigits: 0 }));
 const ICONE_LINK = { board: "board", linear: "linear", figma: "figma", drive: "drive", proposta: "file-text" };
@@ -1401,6 +1543,7 @@ function clientesCom(tipo, valor) {
 const campo = (t, v) => (v ? `<dl class="campo">${t ? `<dt>${t}</dt>` : ""}<dd>${esc(v)}</dd></dl>` : "");
 function abrir(n) {
   selecionado = G.graphData().nodes.find((x) => x.id === n.id) || n;
+  $("pFoco").hidden = !noGrafo(); $("pFoco").setAttribute("aria-pressed", String(focoNo === n.id));
   const no = mapa.nos.find((x) => x.id === n.id);
   glifoEm($("pGlifo"), no);
   $("pTipo").textContent = rotuloTipo(no) + (no.marcaNome && mapa.agencia && !no.raizMarca ? ` · ${no.marcaNome}` : "");
@@ -1516,9 +1659,12 @@ function trilhoPainel() {
   acender(0);
 }
 function fechar() { selecionado = null; $("painel").classList.remove("aberto"); document.body.classList.remove("com-painel"); }
-function irPara(id) { const n = G.graphData().nodes.find((x) => x.id === id); if (!n) return; abrir(n); if (visao !== "quadro") { const z = Math.max(G.zoom(), 1.6); if (z !== G.zoom()) G.zoom(z, 600); G.centerAt(n.x + 200 / z, n.y, 600); } }
+function irPara(id) { const n = G.graphData().nodes.find((x) => x.id === id); if (!n) return; abrir(n); if (focoNo && noGrafo()) return focar(n.id); if (noGrafo()) { const z = Math.max(G.zoom(), 1.6); if (z !== G.zoom()) G.zoom(z, 600); G.centerAt(n.x + 200 / z, n.y, 600); } }
 $("pFechar").onclick = fechar;
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("dlg").open) fechar(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("dlg").open) { if (focoNo && noGrafo()) return sairFoco(); fechar(); } });
+// F: foca (ou desfoca) o nó aberto no painel
+document.addEventListener("keydown", (e) => { if (e.key.toLowerCase() !== "f" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, select") || $("dlg").open || !noGrafo()) return; if (focoNo) sairFoco(); else if (selecionado) focar(selecionado.id); });
+$("pFoco").onclick = () => (focoNo && focoNo === selecionado?.id ? sairFoco() : selecionado && focar(selecionado.id));
 
 const post = (url, body, method = "POST") => fetch(url, { method, body: JSON.stringify(body) }).then(async (r) => { const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.erro), { codigo: j.codigo }); return j; });
 async function patch(id, mud, msg) {
@@ -1529,7 +1675,7 @@ function atualizar(novo) {
   if (novo.agencia) AG = novo;
   else if (!novo.nos.some((n) => n.board)) { const ids = new Set(novo.nos.map((n) => n.id)); novo.nos.push(...mapa.nos.filter((n) => n.board && !ids.has(n.id))); novo.arestas.push(...mapa.arestas.filter((a) => a.board)); } // demandas do board não são gravadas no mapa
   for (const n of novo.nos) if ((n.raiz || n.raizMarca) && !n.ficha) n.ficha = mapa.nos.find((x) => x.id === n.id)?.ficha;
-  mapa = novo; ESC = escopo(); visMemo.clear(); G.graphData(dadosGrafo()); legenda(); topo(); quadro(); acordar(); }
+  mapa = novo; ESC = escopo(); if (focoNo) focoViz = vizinhanca(focoNo, focoPassos); visMemo.clear(); G.graphData(dadosGrafo()); legenda(); topo(); quadro(); acordar(); }
 
 // ---------- revisar ----------
 function abrirRevisar() {
@@ -1749,7 +1895,7 @@ topo(); legenda();
 G.graphData(dadosGrafo());
 glifoEm($("marcaGlifo"), mapa.nos.find((n) => n.raiz));
 forcas();
-if (visao === "quadro" || visao === "demandas") trocarVisao(visao);
+if (!noGrafo()) trocarVisao(visao);
 document.body.classList.add("pronto"); // docks entram no lugar
 // o grafo aparece no 1º tick depois do aquecimento, já enquadrado: nada de nascer longe e pular pro enquadramento
 const revelar = (forcar) => {
@@ -1766,7 +1912,7 @@ G.onEngineTick(revelar); setTimeout(() => revelar(true), 1500);
 let mexeu = false;
 for (const ev of ["pointerdown", "wheel"]) $("grafo").addEventListener(ev, () => (mexeu = true), { passive: true, once: true });
 G.onEngineStop(() => {
-  if (mexeu || selecionado || visao === "quadro" || visao === "demandas" || params.get("no")) return;
+  if (mexeu || selecionado || focoNo || !noGrafo() || params.get("no")) return;
   const f = (n) => emEscopo(n) && visivel(n), bb = caixaUtil(f); if (!bb) return;
   const a = G.graph2ScreenCoords(bb.x[0], bb.y[0]), b = G.graph2ScreenCoords(bb.x[1], bb.y[1]);
   const saiu = a.x < 8 || a.y < 8 || b.x > innerWidth - 8 || b.y > innerHeight - 8;
