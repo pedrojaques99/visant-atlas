@@ -32,22 +32,22 @@
 const ATRASO_ESTICA = 70; // ms: no stretch, a borda de trás espera a da frente
 const CSS = `
 :where(visant-segmented) { --_r: var(--seg-radius, 12px); --_dur: var(--dur-base, 200ms); --_fast: var(--dur-fast, 160ms);
-  --_ease: var(--ease-out, cubic-bezier(.23,1,.32,1)); --_line: var(--seg-line, var(--border, #ffffff1a));
-  --_thumb: var(--seg-thumb, var(--background, #0a0a0a));
+  --_ease: var(--ease-out, cubic-bezier(.23,1,.32,1)); --_line: var(--seg-line, var(--border, color-mix(in srgb, CanvasText 10%, transparent)));
+  --_thumb: var(--seg-thumb, var(--background, Canvas));
   position: relative; isolation: isolate; display: inline-flex; align-items: center; padding: 4px; border-radius: var(--_r);
-  background: var(--seg-track, color-mix(in srgb, var(--muted, #262626) 50%, transparent)); }
+  background: var(--seg-track, color-mix(in srgb, var(--muted, color-mix(in srgb, CanvasText 15%, Canvas)) 50%, transparent)); }
 :where(visant-segmented) > :where(button) { all: unset; box-sizing: border-box; position: relative; flex: 1; display: inline-flex;
   align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; border-radius: calc(var(--_r) - 4px); cursor: pointer;
   font: inherit; font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap;
-  color: var(--muted-foreground, #a3a3a3); transition: color var(--_fast) var(--_ease), transform var(--_fast) var(--_ease); }
+  color: var(--muted-foreground, color-mix(in srgb, CanvasText 65%, Canvas)); transition: color var(--_fast) var(--_ease), transform var(--_fast) var(--_ease); }
 :where(visant-segmented[size="sm"]) > :where(button) { font-size: 11px; padding: 4px 8px; }
-:where(visant-segmented) > :where(button:hover, button[aria-pressed="true"]) { color: var(--foreground, #fafafa); }
+:where(visant-segmented) > :where(button:hover, button[aria-pressed="true"]) { color: var(--foreground, CanvasText); }
 :where(visant-segmented) > :where(button:active) { transform: scale(.97); }
-:where(visant-segmented) > :where(button:focus-visible) { outline: 2px solid var(--ring, color-mix(in srgb, var(--foreground, #fff) 45%, transparent)); outline-offset: 0; }
+:where(visant-segmented) > :where(button:focus-visible) { outline: 2px solid var(--ring, color-mix(in srgb, var(--foreground, CanvasText) 45%, transparent)); outline-offset: 0; }
 :where(visant-segmented) > :where(button.vs-fio)::before { content: ""; position: absolute; top: 6px; bottom: 6px; left: 0; width: 1px; background: var(--_line); }
 :where(visant-segmented) > :where(.vs-polegar) { position: absolute; z-index: -1; top: var(--seg-inset, 4px); bottom: var(--seg-inset, 4px); left: 0; pointer-events: none;
   width: var(--vs-w, 0); transform: translateX(var(--vs-x, 0)); border-radius: var(--seg-thumb-radius, calc(var(--_r) - 4px)); background: var(--_thumb);
-  box-shadow: var(--seg-thumb-shadow, 0 1px 2px #0000001f, 0 0 0 1px var(--_line)); }
+  box-shadow: var(--seg-thumb-shadow, 0 1px 2px color-mix(in srgb, black 12%, transparent), 0 0 0 1px var(--_line)); }
 :where(visant-segmented.vs-viva) > :where(.vs-polegar) { transition: transform var(--_dur) var(--_ease), width var(--_dur) var(--_ease); }
 :where(visant-segmented.vs-viva[animation="spring"]) > :where(.vs-polegar) { transition-duration: 280ms; transition-timing-function: cubic-bezier(.34,1.36,.64,1); } /* EXCEÇÃO a motion/hardcoded-curve: espelho do EASE_MOLA_CSS de lib/motion */
 :where(visant-segmented[animation="stretch"]) > :where(.vs-polegar) { width: auto; transform: none; left: var(--vs-l, 0); right: var(--vs-r, 0); }

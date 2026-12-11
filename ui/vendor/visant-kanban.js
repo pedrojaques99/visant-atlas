@@ -44,20 +44,20 @@ const CSS = `
 /* pegar: afunda um tico antes de levantar (o press da casa) */
 :where(visant-kanban) :where(.vk-pego) { scale: .98; transition: scale var(--dur-press, 120ms) var(--ease-out, ease); }
 /* o buraco onde o card vai cair: um rebaixo, não um fantasma meio-transparente */
-:where(visant-kanban) :where(.vk-buraco) { background: var(--kb-slot, color-mix(in srgb, var(--foreground, #fff) 5%, transparent)) !important;
-  box-shadow: inset 0 0 0 1px var(--kb-slot-line, color-mix(in srgb, var(--foreground, #fff) 14%, transparent)) !important; }
+:where(visant-kanban) :where(.vk-buraco) { background: var(--kb-slot, color-mix(in srgb, var(--foreground, CanvasText) 5%, transparent)) !important;
+  box-shadow: inset 0 0 0 1px var(--kb-slot-line, color-mix(in srgb, var(--foreground, CanvasText) 14%, transparent)) !important; }
 :where(visant-kanban) :where(.vk-buraco) > * { visibility: hidden; }
 /* o card na mão: levanta, inclina um tico (rotate/scale são propriedades soltas: o Sortable usa transform pra posicionar) */
 :where(.vk-arrasto) { rotate: 1.5deg; scale: 1.02; opacity: 1 !important; cursor: grabbing;
-  box-shadow: 0 18px 40px -12px #000000a6, 0 0 0 1px var(--kb-line, color-mix(in srgb, var(--foreground, #fff) 12%, transparent)) !important; }
+  box-shadow: 0 18px 40px -12px color-mix(in srgb, black 65%, transparent), 0 0 0 1px var(--kb-line, color-mix(in srgb, var(--foreground, CanvasText) 12%, transparent)) !important; }
 /* durante o gesto, coluna que não aceita recua; a que aceita ganha um fundo de chegada */
 :where(visant-kanban.vk-arrastando) :where([data-col].vk-recusa) { opacity: .42; transition: opacity var(--dur-base, 200ms) var(--ease-out, ease); }
 :where(visant-kanban.vk-arrastando) :where([data-col].vk-aceita) :where([data-list]) { border-radius: 12px;
-  background: color-mix(in srgb, var(--foreground, #fff) 3%, transparent); transition: background var(--dur-base, 200ms) var(--ease-out, ease); }
+  background: color-mix(in srgb, var(--foreground, CanvasText) 3%, transparent); transition: background var(--dur-base, 200ms) var(--ease-out, ease); }
 /* pousou: um anel que acende e some, sem mexer no layout. EXCEÇÃO a motion/slow-ui-duration: 600ms é um aviso que se apaga sozinho, não bloqueia nem responde a gesto */
-@keyframes vk-pouso { from { box-shadow: 0 0 0 2px var(--kb-land, color-mix(in srgb, var(--foreground, #fff) 55%, transparent)); } to { box-shadow: 0 0 0 2px transparent; } }
+@keyframes vk-pouso { from { box-shadow: 0 0 0 2px var(--kb-land, color-mix(in srgb, var(--foreground, CanvasText) 55%, transparent)); } to { box-shadow: 0 0 0 2px transparent; } }
 :where(visant-kanban) :where(.vk-pousou) { animation: vk-pouso 600ms var(--ease-out, ease) 1; }
-:where(visant-kanban) :where(.vk-voltou) { animation: vk-pouso 600ms var(--ease-out, ease) 1; --kb-land: color-mix(in srgb, #ff5c5c 70%, transparent); }
+:where(visant-kanban) :where(.vk-voltou) { animation: vk-pouso 600ms var(--ease-out, ease) 1; --kb-land: color-mix(in srgb, var(--destructive, tomato) 70%, transparent); }
 :where(.vk-fala) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { :where(.vk-arrasto) { rotate: none; scale: none; } :where(visant-kanban) :where(.vk-pousou, .vk-voltou) { animation-duration: 1ms; } }
 `;
