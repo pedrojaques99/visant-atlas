@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "atlas": {
+      "command": "node",
+      "args": ["scripts/atlas-mcp.mjs"]
+    }
+  }
+}

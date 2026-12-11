@@ -16,7 +16,7 @@ const ask = async (q, padrao = "") => {
   return r.trim() || padrao;
 };
 
-if (!existsSync(CONFIG_ARQ)) { console.log("No workspace yet. Run: npm run init"); process.exit(1); }
+if (!existsSync(CONFIG_ARQ)) { console.log("No workspace yet. Run: npm start (or npm run setup)"); process.exit(1); }
 const lista = receitas();
 console.log("\nRecipes:");
 lista.forEach((r, i) => console.log(`  ${i + 1}. ${r.nome}${r.testado ? "" : "  (not tested yet)"}`));

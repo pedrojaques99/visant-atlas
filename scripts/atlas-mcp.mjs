@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// MCP do Atlas: deixa um agente (Claude, Vicent) ler o grafo de uma marca e operar nele.
+// MCP do Atlas: deixa um agente (Claude ou outro) ler o grafo de uma marca e operar nele.
 // É uma camada fina sobre a API HTTP do próprio Atlas: as permissões, a poda por cargo e a escrita
 // atômica continuam no servidor, num lugar só. Nada aqui lê o workspace direto.
 //
@@ -47,7 +47,7 @@ function resumo(mapa) {
 }
 
 const server = new McpServer({ name: "visant-atlas", version: "0.1.0" });
-const marca = z.string().describe('Slug da marca, como em atlas_marcas (ex.: "roane")');
+const marca = z.string().describe('Slug da marca, como em atlas_marcas (ex.: "orla")');
 
 server.registerTool("atlas_marcas", {
   description: "Lista as marcas que este acesso vê no Visant Atlas, com o slug pra usar nas outras ferramentas.",
@@ -116,7 +116,7 @@ server.registerTool("atlas_responder", {
 
 server.registerTool("atlas_mover_tarefa", {
   description: "Muda o status de uma tarefa no board (Linear). review = em aprovação, doing = em progresso, scheduled = agendado, done = concluído.",
-  inputSchema: z.object({ id: z.string().describe("Identificador da tarefa (ex.: VSN-844)"), para: z.enum(["review", "doing", "scheduled", "done"]) }),
+  inputSchema: z.object({ id: z.string().describe("Identificador da tarefa (ex.: ABC-123)"), para: z.enum(["review", "doing", "scheduled", "done"]) }),
 }, seguro(async ({ id, para }) => texto(await api(`/api/board/tarefa/${encodeURIComponent(id)}/estado`, "POST", { para }))));
 
 await server.connect(new StdioServerTransport());

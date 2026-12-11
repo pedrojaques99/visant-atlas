@@ -12,13 +12,24 @@ Gosto é histórico de decisões. O Atlas guarda esse histórico num lugar onde 
 git clone https://github.com/pedrojaques99/visant-atlas
 cd visant-atlas
 npm install
-npm run init -- "Seu estúdio"
-npm run dev
+npm start
 ```
 
-Abra http://localhost:5208. Ele já vem com duas marcas de exemplo, que são fictícias: dá pra mexer à vontade e depois trocar pelas suas.
+O `npm start` cria o que falta (seu `workspace/` a partir do exemplo e um `.env` a partir do `.env.example`), sobe o Atlas e abre http://localhost:5208 no navegador. Ele já vem com duas marcas de exemplo, que são fictícias: dá pra mexer à vontade e depois trocar pelas suas. Pra dar o nome do seu estúdio, edite `org.nome` em `workspace/atlas.config.json`, ou rode `npm run setup -- "Seu estúdio"` antes do primeiro start.
 
-Precisa de Node 20 ou mais novo. Os scripts em Python (miniaturas, logos, fotos) são opcionais e usam Pillow.
+Precisa de Node 20 ou mais novo, no macOS, Linux ou Windows. Mais nada é obrigatório: IA, conectores e os scripts em Python (miniaturas, logos e fotos, que usam Pillow) são opcionais.
+
+Algo estranho? Rode `npm run doctor`. Ele confere o Node, as dependências, o workspace, as chaves que seus conectores esperam e a porta, e diz o que fazer em cada item que falta.
+
+### Quando algo dá errado
+
+| Sintoma | O que fazer |
+|---|---|
+| `Port 5208 is already in use` | o Atlas talvez já esteja rodando: abra o endereço. Se não, use outra porta: `PORT=5209 npm start` (PowerShell: `$env:PORT=5209; npm start`) |
+| `Dependencies are missing` | `npm install` |
+| O mapa aparece vazio | o workspace não tem nenhum mapa de marca: apague `workspace/` e rode `npm start` de novo pra voltar ao exemplo |
+| Um conector não traz nada | `npm run doctor` mostra a variável que ele espera; coloque no `.env` |
+| O `git clone` pede senha | por enquanto o repositório é privado: peça ao dono pra te adicionar no GitHub |
 
 ## Seus dados continuam seus
 
@@ -80,7 +91,9 @@ Cada categoria do mapa tem um ícone. Quem tem um cargo que pode trocar ícones 
 
 ## Agentes (MCP)
 
-O Atlas também é um servidor MCP: um agente lê a marca antes de trabalhar nela e registra o que foi decidido. Ele conversa com o Atlas rodando pela própria API, então cargos e permissões são os mesmos da página. Para registrar no Claude Code:
+O Atlas também é um servidor MCP: um agente lê a marca antes de trabalhar nela e registra o que foi decidido. Ele conversa com o Atlas rodando pela própria API, então cargos e permissões são os mesmos da página, e o Atlas precisa estar rodando (`npm start`).
+
+O repositório já traz um `.mcp.json`: na primeira vez que você abre esta pasta no Claude Code, ele oferece o servidor `atlas`. É só aprovar. Pra usar a partir de qualquer outra pasta, registre uma vez:
 
 ```
 claude mcp add atlas -- node /caminho/do/visant-atlas/scripts/atlas-mcp.mjs
@@ -100,8 +113,10 @@ claude mcp add atlas -- node /caminho/do/visant-atlas/scripts/atlas-mcp.mjs
 
 | Comando | O que faz |
 |---|---|
-| `npm run dev` | sobe o Atlas na porta 5208 (`PORT` muda) |
-| `npm run init` | cria o workspace a partir do exemplo |
+| `npm start` | prepara o que falta, sobe o Atlas e abre o navegador (`--no-open` não abre) |
+| `npm run setup -- "Estúdio"` | só o preparo: workspace do exemplo e `.env`; nunca sobrescreve |
+| `npm run doctor` | confere tudo o que o Atlas precisa e diz como resolver o que falta |
+| `npm run dev` | só o servidor, na porta 5208 (`PORT` muda) |
 | `npm run connect` / `sync` | conecta uma ferramenta e puxa as tarefas |
 | `npm run invite -- <pessoa>` | imprime o link pessoal uma vez; `--revogar` revoga |
 | `npm run mcp` | sobe o servidor MCP por stdio (normalmente o agente sobe sozinho) |

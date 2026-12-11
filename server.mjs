@@ -218,7 +218,7 @@ createServer(async (req, res) => {
       const marca = b.clientes.find((c) => c.id === t.cliente)?.mapa || t.cliente;
       if (marca && !veMarca(q, marca, b)) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
       try {
-        // o set_status só aceita o UUID; tarefa de sync antigo só tem o identificador (VSN-123): resolve e guarda
+        // o set_status só aceita o UUID; tarefa de sync antigo só tem o identificador (ABC-123): resolve e guarda
         if (!t.uid) t.uid = (await chamar("tasks_get", { issue: t.id }))?.id;
         if (!t.uid) throw new Error(`o board não achou ${t.id}`);
         await chamar("tasks_set_status", { issue_ids: [t.uid], status: para });
@@ -343,4 +343,8 @@ createServer(async (req, res) => {
   } catch (e) {
     console.error(e); if (!res.headersSent) json(res, 500, { erro: String(e.message || e) }); else res.end();
   }
-}).listen(PORTA, () => console.log(`Visant Atlas em http://localhost:${PORTA} · workspace ${ATLAS}`));
+}).on("error", (e) => {
+  if (e.code !== "EADDRINUSE") throw e;
+  console.error(`Port ${PORTA} is already in use (maybe Atlas is already running). Another port: PORT=5209 npm run dev`);
+  process.exit(1);
+}).listen(PORTA, () => console.log(`Visant Atlas at http://localhost:${PORTA} · workspace ${ATLAS}`));
