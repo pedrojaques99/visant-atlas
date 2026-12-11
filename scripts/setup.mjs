@@ -7,7 +7,7 @@ import { RAIZ, ATLAS, CONFIG_ARQ } from "./lugar.mjs";
 export function preparar({ nome, quieto = false } = {}) {
   const feito = [];
   const [maior] = process.versions.node.split(".").map(Number);
-  if (maior < 20) throw new Error(`Atlas needs Node 20 or later (you have ${process.versions.node}). Get it at https://nodejs.org`);
+  if (maior < 22) throw new Error(`Atlas needs Node 22 or later (you have ${process.versions.node}). Get it at https://nodejs.org`);
   if (!existsSync(join(RAIZ, "node_modules", "@modelcontextprotocol"))) throw new Error("Dependencies are missing. Run: npm install");
   if (!existsSync(CONFIG_ARQ)) {
     cpSync(join(RAIZ, "exemplo"), ATLAS, { recursive: true });

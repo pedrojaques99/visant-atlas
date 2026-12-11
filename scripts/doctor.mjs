@@ -15,7 +15,7 @@ const tem = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: "utf8", 
 console.log("\nVisant Atlas doctor\n");
 
 const [maior] = process.versions.node.split(".").map(Number);
-maior >= 20 ? ok(`Node ${process.versions.node}`) : erro(`Node 20 or later (you have ${process.versions.node})`, "https://nodejs.org");
+maior >= 22 ? ok(`Node ${process.versions.node}`) : erro(`Node 22 or later (you have ${process.versions.node})`, "https://nodejs.org");
 existsSync(join(RAIZ, "node_modules", "@modelcontextprotocol")) ? ok("dependencies installed") : erro("dependencies", "npm install");
 
 if (!existsSync(CONFIG_ARQ)) erro(`workspace at ${ATLAS}`, "npm start (or npm run setup) creates it from the example");

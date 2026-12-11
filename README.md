@@ -17,7 +17,7 @@ npm start
 
 `npm start` creates what is missing (your `workspace/` from the example, and a `.env` from `.env.example`), starts Atlas and opens http://localhost:5208 in your browser. You get two example brands. They are fictional, so you can safely click around, then replace them with your own. To name your studio, edit `org.nome` in `workspace/atlas.config.json`, or run `npm run setup -- "Your studio"` before the first start.
 
-Requires Node 20 or later, on macOS, Linux or Windows. Nothing else is needed: AI, connectors and the Python scripts (thumbnails, logos, avatars, which need Pillow) are all optional.
+Requires Node 22 or later, on macOS, Linux or Windows. Nothing else is needed: AI, connectors and the Python scripts (thumbnails, logos, avatars, which need Pillow) are all optional.
 
 Something off? Run `npm run doctor`. It checks Node, the dependencies, the workspace, the keys your connectors expect and the port, and says what to do for each item that is missing.
 

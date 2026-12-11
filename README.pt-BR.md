@@ -17,7 +17,7 @@ npm start
 
 O `npm start` cria o que falta (seu `workspace/` a partir do exemplo e um `.env` a partir do `.env.example`), sobe o Atlas e abre http://localhost:5208 no navegador. Ele já vem com duas marcas de exemplo, que são fictícias: dá pra mexer à vontade e depois trocar pelas suas. Pra dar o nome do seu estúdio, edite `org.nome` em `workspace/atlas.config.json`, ou rode `npm run setup -- "Seu estúdio"` antes do primeiro start.
 
-Precisa de Node 20 ou mais novo, no macOS, Linux ou Windows. Mais nada é obrigatório: IA, conectores e os scripts em Python (miniaturas, logos e fotos, que usam Pillow) são opcionais.
+Precisa de Node 22 ou mais novo, no macOS, Linux ou Windows. Mais nada é obrigatório: IA, conectores e os scripts em Python (miniaturas, logos e fotos, que usam Pillow) são opcionais.
 
 Algo estranho? Rode `npm run doctor`. Ele confere o Node, as dependências, o workspace, as chaves que seus conectores esperam e a porta, e diz o que fazer em cada item que falta.
 
