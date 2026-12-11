@@ -828,6 +828,8 @@ function forcas() {
   G.onRenderFramePre((ctx, k) => {
     // os garantidos (marca, selecionado, foco) reservam o lugar antes de qualquer outro rótulo do quadro
     rotulosNoQuadro.length = 0; reservados.clear();
+    // os ícones dos nós também ocupam lugar: rótulo comum não passa por baixo de outro nó
+    for (const n of G.graphData().nodes) if (n.x != null && visivel(n)) { const { w, h } = caixa(n); rotulosNoQuadro.push([n.x - w / 2, n.y - h / 2, w, h]); }
     const f = foco();
     for (const n of G.graphData().nodes) if (rotuloGarantido(n, f) && n.x != null) {
       const fs = (n.raiz || n.raizMarca ? 12.5 : 10.5) / k, t = n.titulo.length > 30 ? n.titulo.slice(0, 29) + "…" : n.titulo;
