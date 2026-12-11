@@ -31,7 +31,7 @@ O que já existe:
 
 O que falta:
 
-- **Deploy:** construir e rodar a imagem (não foi testada, sem Docker na máquina de desenvolvimento), app no Coolify, domínio `atlas.visantlabs.com`, `ATLAS_SEGREDO` forte, callback cadastrado na plataforma.
+- **Deploy:** a imagem é montada pelo GitHub (`.github/workflows/imagem.yml`): no PR ela sobe e responde o `/api/saude`; na main vai pra `ghcr.io/<dono>/visant-atlas`. No Coolify o app usa a imagem pronta (nada de build na VPS, que tem 2 núcleos e disco apertado), com teto de 256 MB de memória e 0,5 CPU, volume em `/data`, domínio `atlas.visantlabs.com`, `ATLAS_SEGREDO` forte e o callback cadastrado na plataforma.
 - **Backup** diário do volume.
 - **Importar** um workspace (zip) pra nuvem: fase 5.
 - Taxa por conta fica na memória: zera ao reiniciar e não vale entre várias instâncias.
