@@ -837,7 +837,11 @@ function forcas() {
     if (!camadas) return;
     for (const [nome, r] of [[t("layers.elements"), 170], [t("layers.decisions"), 270], [t("layers.pieces"), 370]]) {
       ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.strokeStyle = "rgba(255,255,255,.05)"; ctx.lineWidth = 1 / k; ctx.stroke();
-      ctx.font = `${11 / k}px system-ui`; ctx.fillStyle = COR.dim; ctx.textAlign = "center"; ctx.fillText(nome, 0, -r - 6 / k);
+      ctx.font = `${11 / k}px system-ui`; ctx.fillStyle = COR.dim; ctx.textAlign = "center";
+      // o nome do anel vai em cima; se um rótulo garantido (marca, selecionado) já está ali, desce pro pé do anel
+      const lw = ctx.measureText(nome).width, h = 13 / k, bate = (y) => rotulosNoQuadro.some(([x0, y0, w0, h0]) => x0 < lw / 2 && x0 + w0 > -lw / 2 && y0 < y + h * 0.3 && y0 + h0 > y - h);
+      const y = bate(-r - 6 / k) ? r + 14 / k : -r - 6 / k;
+      ctx.fillText(nome, 0, y); rotulosNoQuadro.push([-lw / 2, y - h, lw, h * 1.3]);
     }
   });
   G.d3ReheatSimulation();
@@ -1055,7 +1059,7 @@ function alternarTipo(id, solo) {
 function mostrarTudo() { TIPOS.forEach((t) => (tipoLigado[t.id] = true)); filtroEstado = null; aplicarTipos(); }
 function aplicarTipos() { legenda(); topo(); reaplicar(); quadro(); }
 function rapido() {
-  const el = $("rapido"); el.hidden = visao === "demandas";
+  const el = $("rapido"); el.hidden = visao === "demandas" || visao === "quadro"; // o quadro não usa as camadas de tipo: o dock lá só cobriria os cards
   if (el.hidden) return;
   el.innerHTML = "";
   const presentes = tiposPresentes();
@@ -1076,12 +1080,12 @@ function rapido() {
   queueMicrotask(() => relayout()); // o conteúdo mudou: mede de novo se precisa compactar
 }
 document.addEventListener("keydown", (e) => {
-  if (e.target.closest("input, textarea, select") || $("dlg").open || e.ctrlKey || e.metaKey || e.altKey || visao === "demandas") return;
+  if (e.target.closest("input, textarea, select") || $("dlg").open || e.ctrlKey || e.metaKey || e.altKey || visao === "demandas" || visao === "quadro") return;
   if (e.key === "0") return mostrarTudo();
   const i = Number(e.key) - 1, t = tiposPresentes()[i];
   if (i >= 0 && i < 9 && t) alternarTipo(t.id, e.shiftKey);
 });
-document.addEventListener("keydown", (e) => { if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && !e.target.closest("input, textarea, select") && !$("dlg").open && visao !== "demandas") { const t = tiposPresentes()[Number(e.code.slice(5)) - 1]; if (t) alternarTipo(t.id, true); } });
+document.addEventListener("keydown", (e) => { if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && !e.target.closest("input, textarea, select") && !$("dlg").open && visao !== "demandas" && visao !== "quadro") { const t = tiposPresentes()[Number(e.code.slice(5)) - 1]; if (t) alternarTipo(t.id, true); } });
 function setMarca(s) {
   filtroMarca = s || null; pessoasMarca = s ? pessoasDe(s) : new Set();
   urlSet(); fechar(); reaplicar(); legenda(); topo(); quadro();
@@ -1158,11 +1162,13 @@ function trocarVisao(v) { visao = v; urlSet(); topo(); $("quadro").classList.tog
 $("busca").oninput = (e) => { busca = e.target.value.trim().toLowerCase(); const f = foco(); if (busca && f.size && visao !== "quadro") enquadrar(600, 120, (n) => f.has(n.id)); quadro(); };
 
 // ---------- quadro: organizar e operar ----------
+// "quem decide" é texto livre ("visant", "pendente: cliente"): um slug de marca vira o nome dela
+const quemNome = (q) => String(q).replace(/[a-z0-9-]+/g, (w) => (AG || mapa)?.nos.find((x) => x.raizMarca && x.marca === w)?.titulo || w);
 function quadro() {
   if (visao === "demandas") return demandasLista();
   if (visao !== "quadro") return;
   const vale = (n) => emEscopo(n) && daMarca(n) && (!busca /* camadas do grafo não valem aqui: na agência as decisões vêm desligadas e a coluna "esperando" ficava sempre vazia */ || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca));
-  const T = (estado) => ({ tipo: "tarefa", id: "VSN", estado, titulo: "x" });
+  const T = (estado) => ({ tipo: "tarefa", id: "T", estado, titulo: "x" });
   // [chave, nome, exemplo do glifo, quem entra, tipos que a coluna recebe ao soltar]
   const tarefa = pode("moverTarefa") ? "tarefa" : "", decide = pode("capturar") ? "aberta decisao" : "";
   const cols = mapa.agencia ? [
@@ -1197,7 +1203,7 @@ function quadro() {
       if (n.tipo === "licao") for (const s of n.marcas || []) { const m = chipMarca(s); if (m) chips.push(m.html); }
       if (n.tipo === "tarefa") { chips.push(`<span class="chip ${n.atrasada ? "atrasada" : ""}">${n.atrasada ? t("task.lateDate", { d: fmtData(n.prazo) }) : fmtData(n.prazo)}</span>`); const p = mapa.nos.find((x) => x.id === `p:${n.resp}`); if (p) chips.push(`<span class="chip forte" data-marca="${esc(p.id)}">${esc(p.titulo)}</span>`); }
       if (precisaRevisar(n)) chips.push(`<span class="chip revisar">${t("chip.review")}</span>`);
-      if (n.tipo === "decisao" && n.quem) chips.push(`<span class="chip">${esc(n.quem)}</span>`);
+      if (n.tipo === "decisao" && n.quem) chips.push(`<span class="chip">${esc(quemNome(n.quem))}</span>`);
       c.innerHTML = `${n.img ? `<img class="th fade" src="${n.img}" alt="" loading="lazy" decoding="async" />` : ""}<div class="cb"><div><div class="tt">${esc(n.titulo)}</div>${n.oque || n.texto ? `<div class="ln">${esc(n.oque || n.texto)}</div>` : ""}${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}</div></div>`;
       if (!n.img) c.querySelector(".cb").prepend(glifoHTML(n, 13));
       pintarChipsMarca(c);
@@ -1534,7 +1540,7 @@ function abrirRevisar() {
     for (const n of itens) { const b = document.createElement("button"); b.className = "lig"; b.append(glifoHTML(n, 12)); b.insertAdjacentHTML("beforeend", `<span><em>${esc(sub(n))}</em>${esc(n.titulo)}</span>`); b.onclick = () => { $("dlg").close(); irPara(n.id); }; el.append(b); }
   };
   bloco($("rv1"), t("review.confirm"), lista, (n) => t("review.since", { d: fmtData(n.revisadaEm || n.quando) }));
-  bloco($("rv2"), t("review.waiting"), abertas, (n) => n.quem || "");
+  bloco($("rv2"), t("review.waiting"), abertas, (n) => quemNome(n.quem || ""));
 }
 
 // ---------- capturar ----------
