@@ -72,6 +72,9 @@ test("local owner needs a local Host (DNS rebinding) and, to write, a local Orig
   const antes = orla();
   const r = await fetch(`${BASE}/api/mapa/orla/decisao`, { method: "POST", headers: { origin: "https://evil.example" }, body: JSON.stringify({ titulo: "cross-site", oque: "x" }) });
   assert.equal(r.status, 403); assert.equal(orla(), antes);
+  // Origin sem porta é a porta 80: não é o Atlas desta porta
+  const semPorta = await fetch(`${BASE}/api/mapa/orla/decisao`, { method: "POST", headers: { origin: "http://localhost" }, body: JSON.stringify({ titulo: "sem-porta", oque: "x" }) });
+  assert.equal(semPorta.status, 403); assert.equal(orla(), antes);
   const ok = await fetch(`${BASE}/api/icones`, { method: "PUT", headers: { origin: `http://localhost:${S.porta}` }, body: JSON.stringify({ tipo: "gosto", icone: "" }) });
   assert.equal(ok.status, 200);
 });

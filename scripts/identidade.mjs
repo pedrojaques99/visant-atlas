@@ -18,8 +18,11 @@ export const lerAcessos = () => {
 export const gravarAcessos = (a) => { const f = join(ws().dados, "_acessos.json"); writeFileSync(f + ".tmp", JSON.stringify(a, null, 2)); renameSync(f + ".tmp", f); };
 
 const HOST_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:(\d+))?$/i;
-/** Host é a própria máquina na porta em que o Atlas escuta: barra DNS rebinding (um domínio de fora apontado pro 127.0.0.1). */
-const hostLocal = (req, host = req.headers.host) => { const m = HOST_LOCAL.exec(String(host || "")); return !!m && (!m[3] || Number(m[3]) === req.socket.localPort); };
+/**
+ * Host é a própria máquina na porta em que o Atlas escuta: barra DNS rebinding (um domínio de fora apontado pro 127.0.0.1).
+ * Sem porta vale a padrão do http (80), como o navegador entende: "http://localhost" não é o Atlas na 5208.
+ */
+const hostLocal = (req, host = req.headers.host) => { const m = HOST_LOCAL.exec(String(host || "")); return !!m && Number(m[3] || 80) === req.socket.localPort; };
 /** Origin de um pedido local que escreve: só a própria página (http://localhost:<porta>…). */
 export const origemLocal = (req) => { try { const o = new URL(req.headers.origin); return o.protocol === "http:" && hostLocal(req, o.host); } catch { return false; } };
 /** Pedido feito na própria máquina, sem proxy no meio (um proxy reverso manda X-Forwarded-For), com Host da própria máquina. */

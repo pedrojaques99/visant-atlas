@@ -5,7 +5,8 @@
 // - Nuvem (nuvem: true): é a porta de entrada. Escopo "identity generate" (a IA gasta créditos da conta), volta em
 //   ATLAS_URL_PUBLICA, cookies Secure em https. Os tokens ficam na sessão cifrados (AES-256-GCM, chave de ATLAS_SEGREDO);
 //   o refresh token gira a cada uso e o novo é gravado na hora.
-// - code_verifier fica só na memória do servidor; o navegador recebe só o state (cookie HttpOnly). Token nunca vai pro log.
+// - Início sem estado no servidor: {state, verifier, volta, exp} vão num cookie HttpOnly cifrado (AES-256-GCM), que o
+//   callback confere (state igual, no prazo) e apaga; um state já usado é recusado. Token nunca vai pro log.
 import { randomBytes, createHash, createCipheriv, createDecipheriv, scryptSync } from "node:crypto";
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -15,7 +16,7 @@ export const VOLTA = "/api/auth/callback/visant";
 const COOKIE_ESTADO = "atlas_visant_estado", COOKIE_SESSAO = "atlas_visant";
 const VIDA_ESTADO = 10 * 60 * 1000;
 const VIDA_SESSAO = 30 * 24 * 3600 * 1000;
-const MAX_PENDENTES = 2000, ENTRAR_POR_MIN = 20; // /entrar não pede sessão: limite por IP e teto de states guardados
+const ENTRAR_POR_MIN = 20, MAX_USADOS = 5000; // /entrar não pede sessão: limite leve por IP (nunca global)
 // cookies do Atlas que sair também apaga na nuvem (convite, workspace de convite, prévia)
 const DO_ATLAS = ["atlas_t", "atlas_w", "atlas_como", "atlas_convite"];
 
@@ -41,11 +42,16 @@ export function cofre(segredo) {
  * nuvem/urlPublica/segredo: modo nuvem (padrão: do ambiente). fetch e agora: injetáveis nos testes.
  */
 export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://api.visantlabs.com", fetch = globalThis.fetch, agora = Date.now,
-  nuvem = process.env.ATLAS_MODO === "nuvem", urlPublica = process.env.ATLAS_URL_PUBLICA, segredo = process.env.ATLAS_SEGREDO } = {}) {
-  const pendentes = new Map(); // state → { verifier, volta, ate }
+  nuvem = process.env.ATLAS_MODO === "nuvem", urlPublica = process.env.ATLAS_URL_PUBLICA, segredo = process.env.ATLAS_SEGREDO,
+  proxies = Number(process.env.ATLAS_PROXY_CONFIAVEL) || 0 } = {}) {
   const porIp = new Map(); // ip → { ate, n }
-  // atrás do proxy o socket é o proxy: vale o último X-Forwarded-For (o que o nosso proxy escreveu)
-  const ipDe = (req) => (nuvem && String(req.headers["x-forwarded-for"] || "").split(",").pop().trim()) || req.socket?.remoteAddress || "?";
+  const usados = new Map(); // state já trocado → até quando lembrar (o cookie vale VIDA_ESTADO)
+  // IP de quem pede: com N proxies confiáveis na frente (Coolify/Traefik = 1), o N-ésimo X-Forwarded-For da direita
+  // (o que o nosso proxy escreveu); sem proxy confiável, o socket. O que o cliente põe à esquerda não conta.
+  const ipDe = (req) => {
+    const xff = String(req.headers["x-forwarded-for"] || "").split(",").map((x) => x.trim()).filter(Boolean);
+    return (proxies > 0 && xff.length >= proxies ? xff[xff.length - proxies] : req.socket?.remoteAddress) || "?";
+  };
   const demais = (req) => {
     const ip = ipDe(req), t = porIp.get(ip), agoraMs = agora();
     if (!t || t.ate < agoraMs) { if (porIp.size > 10000) porIp.clear(); porIp.set(ip, { ate: agoraMs + 60000, n: 1 }); return false; }
@@ -59,6 +65,8 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
   const base = nuvem ? urlPublica.replace(/\/$/, "") : null;
   const seguro = nuvem && base.startsWith("https:") ? "; Secure" : "";
   const cf = nuvem ? cofre(segredo) : null;
+  // cofre do cookie de início: na nuvem o do servidor; local, uma chave do processo (reiniciar só invalida logins pela metade)
+  const cfEstado = cf || cofre(randomBytes(32).toString("hex"));
 
   const sessao = (req) => { const sid = cookie(req, COOKIE_SESSAO); if (!sid) return null; const s = ler()[chave(sid)]; return s && s.ate > agora() ? { k: chave(sid), s } : null; };
   const conta = (req) => sessao(req)?.s.perfil || null;
@@ -113,23 +121,25 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
         volta = `http://${host}${VOLTA}`;
       }
       const state = b64url(randomBytes(24)), verifier = b64url(randomBytes(48));
-      for (const [k, v] of pendentes) if (v.ate < agora()) pendentes.delete(k);
-      if (pendentes.size >= MAX_PENDENTES) return json(res, 503, { erro: "Muita gente entrando agora. Tente de novo em instantes." }), true;
-      pendentes.set(state, { verifier, volta, ate: agora() + VIDA_ESTADO });
+      const selado = cfEstado.cifrar(JSON.stringify({ s: state, v: verifier, volta, exp: agora() + VIDA_ESTADO }));
       const q = new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: volta, response_type: "code", scope: nuvem ? "identity generate" : "identity", state, code_challenge: desafio(verifier), code_challenge_method: "S256" });
-      return ir(res, `${api}/oauth/authorize?${q}`, [`${COOKIE_ESTADO}=${state}; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=${VIDA_ESTADO / 1000}${seguro}`]), true;
+      return ir(res, `${api}/oauth/authorize?${q}`, [`${COOKIE_ESTADO}=${selado}; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=${VIDA_ESTADO / 1000}${seguro}`]), true;
     }
 
     if (p === VOLTA && req.method === "GET") {
       const limpa = `${COOKIE_ESTADO}=; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=0${seguro}`;
-      const state = url.searchParams.get("state"), pend = state && pendentes.get(state);
-      if (state) pendentes.delete(state); // state vale uma vez só
+      const state = url.searchParams.get("state");
+      let pend = null;
+      try { pend = JSON.parse(cfEstado.abrir(cookie(req, COOKIE_ESTADO))); } catch {} // sem cookie, forjado ou de outra chave: nada
+      for (const [k, ate] of usados) if (ate < agora()) usados.delete(k);
+      const valido = pend && state && pend.s === state && pend.exp > agora() && !usados.has(state);
+      if (valido) { usados.set(state, pend.exp); if (usados.size > MAX_USADOS) usados.delete(usados.keys().next().value); } // state vale uma vez só
       if (url.searchParams.get("error")) return ir(res, `/?visant=${url.searchParams.get("error") === "access_denied" ? "recusado" : "erro"}`, [limpa]), true;
-      if (!pend || pend.ate < agora() || cookie(req, COOKIE_ESTADO) !== state || !url.searchParams.get("code")) return ir(res, "/?visant=erro", [limpa]), true;
+      if (!valido || !url.searchParams.get("code")) return ir(res, "/?visant=erro", [limpa]), true;
       try {
         const r = await fetch(`${api}/oauth/token`, {
           method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-          body: new URLSearchParams({ grant_type: "authorization_code", code: url.searchParams.get("code"), code_verifier: pend.verifier, client_id: CLIENT_ID, redirect_uri: pend.volta }),
+          body: new URLSearchParams({ grant_type: "authorization_code", code: url.searchParams.get("code"), code_verifier: pend.v, client_id: CLIENT_ID, redirect_uri: pend.volta }),
         });
         if (!r.ok) throw new Error(`token ${r.status}`);
         const tk = await r.json();
