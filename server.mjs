@@ -8,14 +8,15 @@ import { gzipSync, brotliCompressSync, constants as ZC } from "node:zlib";
 import { createHash } from "node:crypto";
 import { RAIZ, ATLAS, DADOS, MIDIA, CONFIG_ARQ, config } from "./scripts/lugar.mjs";
 import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
-import { gerarJson } from "./scripts/ia.mjs";
+import { gerarJson, iaPronta } from "./scripts/ia.mjs";
+import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
 import { identificar, trocarToken, veMarca, lerAcessos, opcoesPrevia } from "./scripts/identidade.mjs";
 import { podarMapa } from "./scripts/acessos.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
 
 const PORTA = Number(process.env.PORT) || 5208;
 
-const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json" };
+const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json" };
 const arqMapa = (slug) => join(DADOS, `${slug.replace(/[^a-z0-9-]/g, "")}.json`);
 const lerMapa = (slug) => JSON.parse(readFileSync(arqMapa(slug), "utf8"));
 function gravarMapa(slug, mapa) { // grava atômico: nunca deixa JSON pela metade
@@ -68,8 +69,11 @@ function inserirDecisao(mapa, d, autor) {
     quem: d.quem || "", quando: d.quando || hoje(), fonte: d.fonte || d.origem || "", trecho: d.trecho || "",
     alcance: d.alcance === "projeto" ? "projeto" : "marca", forca: d.forca === "restricao" ? "restricao" : "preferencia",
     status: d.status === "aberta" ? "aberta" : "vigente", registradoPor: autor, registradoEm: hoje(),
+    ...(eixoValido(d.eixo) && { eixo: d.eixo }),
   };
   mapa.nos.push(no);
+  // sugestão aceita: a decisão nova aponta pras decisões e referências de onde ela saiu
+  for (const b of d.base || []) if (mapa.nos.some((n) => n.id === b)) mapa.arestas.push({ de: no.id, para: b, tipo: "vem de" });
   for (const alvo of d.alvos || []) if (mapa.nos.some((n) => n.id === alvo)) mapa.arestas.push({ de: no.id, para: alvo, tipo: d.relacao || "afeta" });
   return no;
 }
@@ -106,6 +110,49 @@ ${texto.slice(0, 30000)}
   const ids = new Set(mapa.nos.map((n) => n.id));
   const abertas = new Set(mapa.nos.filter((n) => n.status === "aberta").map((n) => n.id));
   return saida.decisoes.map((d, k) => ({ ...d, alvos: (d.alvos || []).filter((a) => ids.has(a)), resolve: abertas.has(d.resolve) ? d.resolve : "", origem, pid: `p${Date.now().toString(36)}${k}` }));
+}
+
+/**
+ * Sugestões pra árvore de direção de arte. Entram como pendentes (nada vira decisão sem alguém aceitar) e cada
+ * uma cita de 1 a 3 nós que já existem: sugestão sem base é descartada, porque é a base que a torna defensável.
+ */
+const SUG_MAX = 50;
+function pendentesSugestao(mapa, lista, via) {
+  const ids = new Set(mapa.nos.filter((n) => n.tipo === "decisao" || n.tipo === "referencia").map((n) => n.id));
+  const elementos = mapa.nos.filter((n) => n.tipo === "elemento");
+  return lista.map((x, k) => {
+    const base = [...new Set(x.base || [])].filter((b) => ids.has(b)).slice(0, 3);
+    if (!base.length || !String(x.titulo || "").trim()) return null;
+    const eixo = eixoValido(x.eixo) ? x.eixo : "conceito";
+    const alvos = elementos.filter((e) => (e.eixo || eixoDoTexto(e.titulo)) === eixo).map((e) => e.id).slice(0, 1);
+    return { pid: `s${Date.now().toString(36)}${k}`, origem: "sugestão", via, titulo: String(x.titulo).slice(0, 80), oque: x.oque || "", porque: x.porque || "", eixo, base, alvos,
+      classe: "gosto", forca: x.forca === "restricao" ? "restricao" : "preferencia", status: "vigente", quem: "", trecho: "" };
+  }).filter(Boolean);
+}
+async function sugerir(mapa, eixo) {
+  const arv = resumoArvore(mapa);
+  const recusadas = (mapa.recusadas || []).map((r) => `- ${r.titulo}`).join("\n") || "(nenhuma)";
+  const prompt = `Você é diretor de arte da marca ${mapa.marca}. Abaixo está a árvore de direção de arte dela: por eixo, o que vale, o que é regra (proibido ou obrigatório), o que está em aberto e as referências. Cada item começa com o id.
+
+Proponha ${eixo ? `2 sugestões pro eixo "${eixo}"` : "3 sugestões, de preferência nos eixos sem direção ou com pouca"} que sigam o que já foi aprovado: o próximo passo lógico, nunca um palpite solto.
+Regras:
+- base: de 1 a 3 ids de decisões ou referências da árvore que justificam a sugestão. Sem base, não sugira.
+- Nunca contradiga uma regra nem repita algo que já vale ou que foi recusado.
+- Seja concreto e aplicável numa peça (cor, peso, técnica, enquadramento, material), em uma frase.
+- porque: como a sugestão sai da base, em uma frase.
+- Escreva no mesmo idioma dos títulos da árvore.
+- eixo: um de ${EIXOS.map((e) => e.id).join(", ")}.
+
+Árvore:
+${JSON.stringify(arv, null, 1)}
+
+Já recusadas (não repetir):
+${recusadas}`;
+  const S = (enumv) => (enumv ? { type: "string", enum: enumv } : { type: "string" });
+  const item = { type: "object", additionalProperties: false, properties: { titulo: S(), oque: S(), porque: S(), eixo: S(EIXOS.map((e) => e.id)), base: { type: "array", items: S() } } };
+  item.required = Object.keys(item.properties);
+  const saida = await gerarJson(prompt, { type: "object", additionalProperties: false, properties: { sugestoes: { type: "array", items: item } }, required: ["sugestoes"] });
+  return pendentesSugestao(mapa, saida.sugestoes || [], "ia");
 }
 
 /** Ficha do board (cadastro, comercial, contratos, links) do cliente ligado a este mapa. */
@@ -302,11 +349,25 @@ createServer(async (req, res) => {
       const novas = await extrair(mapa, texto, origem);
       mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: local ? mapa : podarMapa(mapa, q) });
     }
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/sugerir$/)) && req.method === "POST") {
+      if (!iaPronta()) return json(res, 400, { erro: "Nenhuma IA configurada no Atlas", codigo: "semIA" });
+      const mapa = lerMapa(m[1]), { eixo } = await corpo(req);
+      const novas = await sugerir(mapa, eixoValido(eixo) ? eixo : null);
+      mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: local ? mapa : podarMapa(mapa, q) });
+    }
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/sugestao$/)) && req.method === "POST") { // o agente (MCP) sugere; a pessoa aceita na árvore
+      const mapa = lerMapa(m[1]), { sugestoes } = await corpo(req);
+      const novas = pendentesSugestao(mapa, Array.isArray(sugestoes) ? sugestoes : [], "agente");
+      if (!novas.length) return json(res, 400, { erro: "Nenhuma sugestão válida: cada uma precisa de título e de base (ids de decisões ou referências que existem)." });
+      mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: local ? mapa : podarMapa(mapa, q) });
+    }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/pendente\/(\w+)$/))) {
       const mapa = lerMapa(m[1]); const i = (mapa.pendentes || []).findIndex((x) => x.pid === m[2]);
       if (i < 0) return json(res, 404, { erro: "pendente não existe" });
       const [pend] = mapa.pendentes.splice(i, 1);
       let no = null;
+      // sugestão recusada fica lembrada: a próxima rodada não oferece a mesma coisa
+      if (req.method !== "POST" && pend.origem === "sugestão") mapa.recusadas = [...(mapa.recusadas || []), { titulo: pend.titulo, eixo: pend.eixo, em: hoje() }].slice(-SUG_MAX);
       if (req.method === "POST") {
         const aberta = pend.resolve && mapa.nos.find((n) => n.id === pend.resolve && n.status === "aberta");
         if (aberta) { // a conversa respondeu uma pendência: fecha ela em vez de criar nó solto

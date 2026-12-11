@@ -10,6 +10,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
+import { EIXOS, resumoArvore } from "../ui/direcao.mjs";
 
 const BASE = (process.env.ATLAS_URL || "http://127.0.0.1:5208").replace(/\/$/, "");
 const headers = { "content-type": "application/json", ...(process.env.ATLAS_TOKEN ? { cookie: `atlas_t=${process.env.ATLAS_TOKEN}` } : {}) };
@@ -118,5 +119,22 @@ server.registerTool("atlas_mover_tarefa", {
   description: "Muda o status de uma tarefa no board (Linear). review = em aprovação, doing = em progresso, scheduled = agendado, done = concluído.",
   inputSchema: z.object({ id: z.string().describe("Identificador da tarefa (ex.: ABC-123)"), para: z.enum(["review", "doing", "scheduled", "done"]) }),
 }, seguro(async ({ id, para }) => texto(await api(`/api/board/tarefa/${encodeURIComponent(id)}/estado`, "POST", { para }))));
+
+server.registerTool("atlas_direcao", {
+  description: "A árvore de direção de arte de uma marca: por eixo (conceito, cor, tipografia, logo, imagem, grafismo, matéria, voz), o que vale, as regras, o que está em aberto, o que foi trocado, as referências, e os eixos ainda sem direção. Cada item vem com o id. Leia antes de criar qualquer peça visual da marca ou de sugerir direção.",
+  inputSchema: z.object({ marca }),
+}, seguro(async ({ marca: m }) => texto(resumoArvore(await api(`/api/mapa/${encodeURIComponent(m)}`)))));
+
+server.registerTool("atlas_sugerir", {
+  description: "Propõe galhos novos na árvore de direção de arte. Entram como sugestão: a pessoa aceita (vira decisão ligada à base) ou descarta (fica lembrada pra não voltar) na visão Direção do Atlas. Leia atlas_direcao antes. Cada sugestão precisa de base: 1 a 3 ids de decisões ou referências que a justificam; sem base ela é recusada. Nunca contradiga uma regra.",
+  inputSchema: z.object({
+    marca,
+    sugestoes: z.array(z.object({
+      titulo: z.string().max(80), oque: z.string().describe("A direção, concreta e aplicável numa peça"),
+      porque: z.string().describe("Como ela sai da base"), eixo: z.enum(EIXOS.map((e) => e.id)),
+      base: z.array(z.string()).min(1).max(3).describe("ids de decisões ou referências da árvore"),
+    })).min(1).max(6),
+  }),
+}, seguro(async ({ marca: m, sugestoes }) => { const r = await api(`/api/mapa/${encodeURIComponent(m)}/sugestao`, "POST", { sugestoes }); return texto({ sugeridas: r.novas.map((s) => ({ titulo: s.titulo, eixo: s.eixo, base: s.base })), onde: "Visão Direção do Atlas: a pessoa aceita ou descarta." }); }));
 
 await server.connect(new StdioServerTransport());

@@ -390,6 +390,51 @@
   .troca em { font-style: normal; color: var(--muted); }
   .linhaT.pisca { animation: tPisca 900ms var(--ease-out) 1; }
   @keyframes tPisca { from { box-shadow: 0 0 0 2px var(--brand); } to { box-shadow: 0 0 0 2px transparent; } }
+  /* direção de arte: tronco (conceito) → ramo (eixo) → folhas; a sugestão é a folha tracejada que espera aceite */
+  .direcao .dRaiz { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 4px 0 20px; }
+  .direcao .dRaiz h2 { font-size: 20px; margin: 0 0 4px; }
+  .direcao .dRaiz p { margin: 0; color: var(--muted); font-size: 14px; max-width: 60ch; }
+  .direcao .dRaiz .btn { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+  .direcao .dRaiz .btn img, .ramo h3 .mais img { width: 15px; height: 15px; }
+  .direcao .tronco { position: relative; padding-left: 26px; }
+  .direcao .tronco::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 18px; width: 1px; background: var(--line); }
+  .ramo { position: relative; padding-bottom: 20px; }
+  .ramo::before { content: ""; position: absolute; left: -20px; top: 12px; width: 14px; height: 1px; background: var(--line); }
+  .ramo h3 { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 0 10px; }
+  @media (min-width: 900px) {
+    .ramo { display: grid; grid-template-columns: 150px minmax(0, 1fr); column-gap: 16px; }
+    .ramo h3 { flex-wrap: wrap; align-content: flex-start; margin: 8px 0 0; }
+    .ramo h3 .mais { margin-left: -8px; flex-basis: 100%; justify-content: flex-start; width: max-content; }
+    .ramo > .dExtra { grid-column: 2; }
+    .ramo.lacunas h3 { margin-top: 4px; }
+    .ramo.lacunas > .dExtra { margin-top: 0; }
+  }
+  .ramo h3 > img { width: 16px; height: 16px; }
+  .ramo h3 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .ramo h3 .mais { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-control); background: none; color: var(--muted); font-size: 12px; transition: background-color var(--dur-fast) var(--ease-out); }
+  .ramo h3 .mais:hover:not(:disabled) { background: var(--panel2); color: var(--text); }
+  .folhas { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .folha { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: start; background: var(--panel); border-radius: 10px; padding: 10px 12px; text-align: left; transition: background-color var(--dur-fast) var(--ease-out); }
+  .folha[role="button"]:hover { background: var(--panel2); }
+  .folha > canvas, .folha > img { width: 16px; height: 16px; margin-top: 1px; }
+  .folha .tt { font-weight: 600; font-size: 13px; line-height: 1.3; }
+  .folha .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .folha .tag { display: inline-block; margin-top: 6px; font-size: 11px; color: var(--muted); }
+  .folha.k-regra .tag { color: var(--atraso); }
+  .folha.k-aberta .tag { color: var(--aberta); }
+  .folha.k-ref .tag { color: var(--ref); }
+  .folha.k-sug { background: var(--panel); outline: 1px dashed var(--brand); outline-offset: -1px; }
+  .folha .pq { margin: 6px 0 0; font-size: 12px; color: var(--muted); font-style: italic; }
+  .folha .base, .dExtra { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+  :is(.folha .base, .dExtra) em { font-style: normal; font-size: 12px; color: var(--muted); }
+  .folha .linha { margin-top: 10px; }
+  .folha.esperando { min-height: 92px; grid-template-columns: 1fr; }
+  .folha.esperando .skeleton { display: block; height: 100%; min-height: 70px; border-radius: 6px; background: var(--panel2); animation: dEspera 1.4s linear infinite; }
+  @keyframes dEspera { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { .folha.esperando .skeleton { animation: none; } }
+  .ramo.lacunas h3 { color: var(--muted); font-weight: 500; }
+  .dMarcas { display: flex; flex-wrap: wrap; gap: 8px; }
+  @media (max-width: 560px) { .direcao .dRaiz { flex-direction: column; } }
   /* foco: botão no painel e a faixa que diz em quem o mapa está focado */
   #pFoco { margin-left: auto; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: var(--r-control); background: none; color: var(--muted); transition: background-color var(--dur-fast) var(--ease-out); }
   #pFoco + .fechar { margin-left: 0; }
@@ -513,6 +558,7 @@
 // Mesmas versões que "force-graph@1.49" e "d3-force@3" resolviam. Não usar "?bundle": o stub dele quebra no navegador (145 × 404).
 import ForceGraph from "https://esm.sh/force-graph@1.49.6/es2022/force-graph.bundle.mjs";
 import { forceCollide, forceRadial, forceY } from "https://esm.sh/d3-force@3.0.1/es2022/d3-force.bundle.mjs";
+import { arvore } from "/ui/direcao.mjs";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s = "") => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -1191,7 +1237,7 @@ if (matchMedia("(max-width: 820px)").matches) $("legenda").classList.add("fechad
 rotLeg();
 
 // ---------- topo ----------
-const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["tempo", "ph:clock-counter-clockwise"], ["quadro", "kanban"], ["demandas", "list-checks"]].map(([id, ic]) => [id, ic, t(`view.${id}`)]);
+const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["tempo", "ph:clock-counter-clockwise"], ["direcao", "ph:tree-structure"], ["quadro", "kanban"], ["demandas", "list-checks"]].map(([id, ic]) => [id, ic, t(`view.${id}`)]);
 function topo() {
   const atr = mapa.nos.filter((n) => n.tipo === "tarefa" && n.atrasada && emEscopo(n) && daMarca(n)).length;
   $("visoes").innerHTML = VISOES.map(([id, ic, nome]) => `<button data-v="${id}" value="${id}" aria-pressed="${visao === id}" title="${nome}"><img data-icon="${ic}" alt="" /><span>${nome}</span>${id === "demandas" && atr ? num("atr", atr, "span", "n atraso") : ""}</button>`).join("");
@@ -1230,7 +1276,7 @@ function topo() {
   }
 }
 function urlSet() { const u = new URLSearchParams({ mapa: slug }); if (visao !== "constelacao") u.set("visao", visao); if (lente) u.set("lente", lente); if (filtroMarca) u.set("marca", filtroMarca); history.replaceState(null, "", "?" + u); }
-function trocarVisao(v) { visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", !noGrafo(v)); $("quadro").classList.toggle("lista", v === "demandas" || v === "tempo"); barraFoco(); if (noGrafo(v)) { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } quadro(); }
+function trocarVisao(v) { visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", !noGrafo(v)); $("quadro").classList.toggle("lista", v === "demandas" || v === "tempo" || v === "direcao"); barraFoco(); if (noGrafo(v)) { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } quadro(); }
 $("busca").oninput = (e) => { busca = e.target.value.trim().toLowerCase(); const f = foco(); if (busca && f.size && visao !== "quadro") enquadrar(600, 120, (n) => f.has(n.id)); quadro(); };
 
 // ---------- quadro: organizar e operar ----------
@@ -1239,6 +1285,7 @@ const quemNome = (q) => String(q).replace(/[a-z0-9-]+/g, (w) => (AG || mapa)?.no
 function quadro() {
   if (visao === "demandas") return demandasLista();
   if (visao === "tempo") return tempoLista();
+  if (visao === "direcao") return direcaoLista();
   if (visao !== "quadro") return;
   const vale = (n) => emEscopo(n) && daMarca(n) && (!busca /* camadas do grafo não valem aqui: na agência as decisões vêm desligadas e a coluna "esperando" ficava sempre vazia */ || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca));
   const T = (estado) => ({ tipo: "tarefa", id: "T", estado, titulo: "x" });
@@ -1519,6 +1566,79 @@ function tempoCorpo(box, { base, testes, virou, substitui }) {
     }
     box.append(sec);
   }
+}
+
+// ---------- direção de arte: a árvore da marca por eixo (ui/direcao.mjs), com as sugestões esperando aceite ----------
+let sugerindo = null; // eixo pedindo sugestão agora ("*" = todos)
+function direcaoLista() {
+  const box = document.createElement("div"); box.className = "dem direcao";
+  const fim = () => { $("quadro").innerHTML = ""; $("quadro").append(box); iconesEm($("quadro")); surgir($("quadro")); };
+  if (mapa.agencia) { // a direção é de cada marca: na agência, a porta pra cada uma
+    const marcas = mapa.nos.filter((n) => n.raizMarca);
+    box.innerHTML = `<p class="dica">${t("dir.pickBrand")}</p><div class="dMarcas">${marcas.map((n) => `<a class="btn sec" href="?mapa=${esc(n.marca)}&visao=direcao">${esc(n.titulo)}</a>`).join("")}</div>`;
+    return fim();
+  }
+  const a = arvore(mapa), escreve = pode("capturar");
+  const bate = (n) => !busca || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.porque || ""}`.toLowerCase().includes(busca);
+  const btnSug = (eixo, rot) => escreve ? `<button class="${eixo === "*" ? "btn" : "mais"}" data-sug="${eixo}" ${sugerindo ? "disabled" : ""} title="${esc(rot)}"><img data-icon="ph:sparkle" alt=""${eixo === "*" ? ` data-cor="${COR.bg}"` : ""} />${eixo === "*" || sugerindo === eixo ? `<span>${sugerindo === eixo ? t("dir.thinking") : esc(rot)}</span>` : ""}</button>` : "";
+  box.innerHTML = `<div class="dRaiz"><div><h2>${esc(a.conceito.titulo)}</h2>${a.conceito.texto ? `<p>${esc(a.conceito.texto)}</p>` : ""}</div>${btnSug("*", t("dir.suggest"))}</div>`;
+  const tronco = document.createElement("div"); tronco.className = "tronco";
+  if (!a.ramos.length) tronco.innerHTML = `<p class="vazio">${t("dir.empty")}</p>`;
+  const por = new Map(mapa.nos.map((n) => [n.id, n]));
+  for (const r of a.ramos) {
+    const folhas = [
+      ...r.regras.filter(bate).map((n) => [n, "regra"]), ...r.vigentes.filter(bate).map((n) => [n, "vale"]),
+      ...r.abertas.filter(bate).map((n) => [n, "aberta"]), ...r.referencias.filter(bate).map((n) => [n, "ref"]),
+    ];
+    const sugs = r.sugestoes.filter(bate);
+    if (busca && !folhas.length && !sugs.length) continue;
+    const sec = document.createElement("section"); sec.className = "ramo"; sec.dataset.eixo = r.id;
+    const total = r.regras.length + r.vigentes.length + r.abertas.length + r.referencias.length;
+    sec.innerHTML = `<h3><img data-icon="${r.icone}" alt="" />${t(`dir.axis.${r.id}`)} <small>${total}</small>${btnSug(r.id, t("dir.suggestAxis", { x: t(`dir.axis.${r.id}`) }))}</h3>`;
+    const grade = document.createElement("div"); grade.className = "folhas";
+    for (const [n, k] of folhas) {
+      const el = document.createElement("div"); el.className = `folha k-${k}`; el.setAttribute("role", "button"); el.tabIndex = 0; el.dataset.id = n.id;
+      el.append(glifoHTML(n, 13));
+      const tag = { regra: t("dir.rule"), aberta: t("dir.open"), ref: t("dir.ref") }[k];
+      el.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div>${n.oque || n.texto ? `<div class="sub">${esc(n.oque || n.texto)}</div>` : ""}${tag ? `<span class="tag">${tag}</span>` : ""}</div>`);
+      el.onclick = () => abrir(n); el.onkeydown = (e) => e.key === "Enter" && abrir(n);
+      grade.append(el);
+    }
+    for (const s of sugs) {
+      const el = document.createElement("div"); el.className = "folha k-sug"; el.dataset.pid = s.pid;
+      const base = s.base.map((id) => por.get(id)).filter(Boolean);
+      el.innerHTML = `<img data-icon="ph:sparkle" alt="" /><div><div class="tt">${esc(s.titulo)}</div>${s.oque ? `<div class="sub">${esc(s.oque)}</div>` : ""}${s.porque ? `<p class="pq">${esc(s.porque)}</p>` : ""}
+        ${base.length ? `<div class="base"><em>${t("dir.from")}</em>${base.map((b) => `<button class="troca" data-ir="${esc(b.id)}"><span>${esc(b.titulo)}</span></button>`).join("")}</div>` : ""}
+        ${escreve ? `<div class="linha"><button class="btn" data-ok>${t("dir.accept")}</button><button class="btn sec" data-no>${t("dir.discard")}</button></div>` : ""}</div>`;
+      el.querySelectorAll("[data-ir]").forEach((b) => (b.onclick = () => abrir(por.get(b.dataset.ir))));
+      const decide = (metodo) => async () => {
+        el.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        try { const r2 = await post(`/api/mapa/${slug}/pendente/${s.pid}`, {}, metodo); toast(t(metodo === "POST" ? "dir.accepted" : "dir.discarded")); atualizar(r2.mapa); }
+        catch (e) { toast(e.message); el.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+      };
+      if (escreve) { el.querySelector("[data-ok]").onclick = decide("POST"); el.querySelector("[data-no]").onclick = decide("DELETE"); }
+      grade.append(el);
+    }
+    if (sugerindo === r.id || (sugerindo === "*" && !sugs.length)) grade.insertAdjacentHTML("beforeend", `<div class="folha k-sug esperando" aria-hidden="true"><span class="skeleton"></span></div>`);
+    sec.append(grade);
+    const extra = [];
+    if (r.trocadas.length) extra.push(`<div class="dExtra"><em>${t("dir.replaced")}</em>${r.trocadas.map(({ no, virou }) => `<button class="troca" data-ir="${esc(no.id)}"><span><s>${esc(no.titulo)}</s>${virou ? ` ${t("time.became")} ${esc(virou.titulo)}` : ""}</span></button>`).join("")}</div>`);
+    if (r.pecas.length) extra.push(`<div class="dExtra"><em>${t("dir.appliedIn")}</em>${r.pecas.map((p) => `<button class="troca" data-ir="${esc(p.id)}"><span>${esc(p.titulo)}</span></button>`).join("")}</div>`);
+    if (extra.length) { sec.insertAdjacentHTML("beforeend", extra.join("")); sec.querySelectorAll(".dExtra [data-ir]").forEach((b) => (b.onclick = () => abrir(por.get(b.dataset.ir)))); }
+    tronco.append(sec);
+  }
+  if (a.lacunas.length && !busca) tronco.insertAdjacentHTML("beforeend", `<section class="ramo lacunas"><h3><img data-icon="ph:circle-dashed" alt="" />${t("dir.noDirection")}</h3><div class="dExtra">${a.lacunas.map((id) => escreve ? `<button class="troca" data-sug="${id}" ${sugerindo ? "disabled" : ""}><img data-icon="ph:plus" alt="" /><span>${sugerindo === id ? t("dir.thinking") : t(`dir.axis.${id}`)}</span></button>` : `<span class="troca"><span>${t(`dir.axis.${id}`)}</span></span>`).join("")}</div></section>`);
+  box.append(tronco);
+  box.querySelectorAll("[data-sug]").forEach((b) => (b.onclick = () => pedirSugestao(b.dataset.sug)));
+  fim();
+}
+async function pedirSugestao(eixo) {
+  if (sugerindo) return;
+  sugerindo = eixo; quadro();
+  try {
+    const r = await post(`/api/mapa/${slug}/sugerir`, eixo === "*" ? {} : { eixo });
+    sugerindo = null; if (!r.novas.length) toast(t("dir.none")); atualizar(r.mapa);
+  } catch (e) { sugerindo = null; quadro(); toast(e.codigo === "semIA" ? t("dir.noAI", { marca: mapa.marca }) : e.message); }
 }
 
 // ---------- ficha do cliente (vem do board no sync) ----------

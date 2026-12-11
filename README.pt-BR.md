@@ -81,6 +81,14 @@ Cole uma conversa de WhatsApp, a transcrição de uma call ou um e-mail. A IA pr
 
 Sem provedor, a captura continua funcionando à mão.
 
+## Direção de arte
+
+A visão **Direção** junta o gosto da marca numa árvore: o conceito no tronco e um galho por eixo (cor, tipografia, logo, imagem, grafismo, matéria, voz). Em cada galho aparecem o que vale, as regras, o que está em aberto, as referências, o que foi trocado e as peças que essas decisões moldaram. Os eixos sem nada aparecem também, pra ficar claro onde falta direção.
+
+O eixo vem do próprio mapa: do elemento de marca a que a decisão se liga, da decisão que a referência inspira, ou do título. Quem precisar pode gravar `eixo` no nó.
+
+**Sugerir direção** propõe galhos novos a partir do que já foi aprovado. Toda sugestão cita de uma a três decisões ou referências de onde ela sai; se não cita nenhuma, o Atlas descarta. Aceitar vira decisão ligada a essa base. Descartar fica lembrado, e a mesma sugestão não volta. Com IA configurada (veja acima), o botão chama o provedor. Sem IA, peça pro seu agente pelo MCP: ele lê a árvore com `atlas_direcao` e sugere com `atlas_sugerir`.
+
 ## Acesso
 
 Na sua máquina, você é o admin. Com o Atlas num servidor, cada pessoa entra por um link pessoal com token (`npm run invite -- <pessoa>`). O cargo decide o que cada um vê: só admin e comercial veem negócios e valores, e o freelancer só vê as marcas onde tem tarefa. O que o cargo não pode ver é cortado no servidor, não só escondido na tela.
@@ -105,6 +113,7 @@ claude mcp add atlas -- node /caminho/do/visant-atlas/scripts/atlas-mcp.mjs
 | `atlas_buscar` / `atlas_em_aberto` | busca em todas as marcas visíveis; perguntas esperando resposta |
 | `atlas_referencias_brief` | o briefing de busca de referências a partir do gosto e dos vetos (só lê) |
 | `atlas_registrar_decisao` / `atlas_responder` | registra uma decisão ou responde uma em aberto (fica marcada como escrita por agente) |
+| `atlas_direcao` / `atlas_sugerir` | a árvore de direção de arte por eixo, com os eixos sem direção; propõe galhos novos com base, que a pessoa aceita ou descarta na visão Direção |
 | `atlas_mover_tarefa` | muda o status da tarefa no board |
 
 `ATLAS_URL` aponta para outro Atlas (padrão `http://127.0.0.1:5208`, onde você é o admin). Num servidor, `ATLAS_TOKEN` recebe o token do convite de uma pessoa, e o agente vê só o que ela vê.

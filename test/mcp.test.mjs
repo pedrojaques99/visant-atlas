@@ -25,9 +25,9 @@ after(async () => { await mcp?.close(); srv?.kill(); rmSync(dir, { recursive: tr
 
 const chama = async (name, args = {}) => { const r = await mcp.callTool({ name, arguments: args }); return { erro: !!r.isError, txt: r.content[0].text }; };
 
-test("lists the eight tools", async () => {
+test("lists the ten tools", async () => {
   const nomes = (await mcp.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(nomes, ["atlas_buscar", "atlas_em_aberto", "atlas_marca", "atlas_marcas", "atlas_mover_tarefa", "atlas_referencias_brief", "atlas_registrar_decisao", "atlas_responder"]);
+  assert.deepEqual(nomes, ["atlas_buscar", "atlas_direcao", "atlas_em_aberto", "atlas_marca", "atlas_marcas", "atlas_mover_tarefa", "atlas_referencias_brief", "atlas_registrar_decisao", "atlas_responder", "atlas_sugerir"]);
 });
 test("atlas_marca summarizes vetoes, taste and open questions", async () => {
   const r = JSON.parse((await chama("atlas_marca", { marca: "orla" })).txt);
@@ -48,4 +48,40 @@ test("the references brief only reads", async () => {
   const b = JSON.parse((await chama("atlas_referencias_brief", { marca: "orla", foco: "tipografia" })).txt);
   assert.equal(b.buscar[0], "tipografia"); assert.ok(Array.isArray(b.evitar));
   assert.equal(readFileSync(join(dir, "dados", "orla.json"), "utf8"), antes);
+});
+
+const base = `http://127.0.0.1:${PORTA}`;
+const disco = () => JSON.parse(readFileSync(join(dir, "dados", "orla.json"), "utf8"));
+test("atlas_direcao: the art-direction tree by axis, with gaps", async () => {
+  const r = JSON.parse((await chama("atlas_direcao", { marca: "orla" })).txt);
+  assert.ok(r.eixos.cor.proibido.some((x) => x.startsWith("d-areia")), "sand rule sits on color");
+  assert.ok(r.eixos.grafismo.referencias.some((x) => x.startsWith("ref-cartas")), "the chart reference follows the decision it inspires");
+  assert.ok(r.semDirecao.includes("materia"));
+});
+test("atlas_sugerir: a suggestion without a real base is refused", async () => {
+  const r = await chama("atlas_sugerir", { marca: "orla", sugestoes: [{ titulo: "Solto", oque: "x", porque: "x", eixo: "cor", base: ["nao-existe"] }] });
+  assert.ok(r.erro); assert.match(r.txt, /base/);
+});
+test("suggest, accept (becomes a decision tied to its base), discard (remembered)", async () => {
+  const sug = [
+    { titulo: "Route line", oque: "A thin dashed route line across the bag.", porque: "Charts plus origin map.", eixo: "grafismo", base: ["d-mapa", "ref-cartas"] },
+    { titulo: "Teal accent", oque: "Teal for small details.", porque: "x", eixo: "cor", base: ["d-areia"] },
+  ];
+  const r = await chama("atlas_sugerir", { marca: "orla", sugestoes: sug }); assert.ok(!r.erro, r.txt);
+  const pend = disco().pendentes.filter((p) => p.origem === "sugestão"); assert.equal(pend.length, 2);
+  assert.equal(pend[0].via, "agente");
+  const ok = await fetch(`${base}/api/mapa/orla/pendente/${pend[0].pid}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((x) => x.json());
+  assert.equal(ok.no.eixo, "grafismo");
+  const d = disco();
+  assert.deepEqual(d.arestas.filter((a) => a.de === ok.no.id && a.tipo === "vem de").map((a) => a.para).sort(), ["d-mapa", "ref-cartas"]);
+  await fetch(`${base}/api/mapa/orla/pendente/${pend[1].pid}`, { method: "DELETE" });
+  const depois = disco();
+  assert.equal(depois.pendentes.filter((p) => p.origem === "sugestão").length, 0);
+  assert.equal(depois.recusadas.at(-1).titulo, "Teal accent");
+  const arv = JSON.parse((await chama("atlas_direcao", { marca: "orla" })).txt);
+  assert.ok(arv.eixos.grafismo.vale.some((x) => x.includes("Route line")));
+});
+test("in-app suggest without AI configured says so instead of failing", async () => {
+  const r = await fetch(`${base}/api/mapa/orla/sugerir`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  if (r.status === 400) assert.equal((await r.json()).codigo, "semIA");
 });

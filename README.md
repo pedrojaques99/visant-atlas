@@ -81,6 +81,14 @@ Paste a WhatsApp thread, a call transcript or an email. The AI proposes the deci
 
 With no provider, capture still works by hand.
 
+## Art direction
+
+The **Direction** view gathers the brand's taste into a tree: the concept at the trunk and one branch per axis (color, type, logo, imagery, graphics, material, voice). Each branch shows what holds, the rules, what is still open, the references, what was replaced and the pieces those decisions shaped. Empty axes show up too, so it is clear where direction is missing.
+
+The axis comes from the map itself: the brand element a decision links to, the decision a reference inspires, or the title. A node can also store `eixo` explicitly.
+
+**Suggest direction** proposes new branches from what was already approved. Every suggestion cites one to three decisions or references it comes from; one that cites none is dropped. Accepting turns it into a decision linked to that base. Discarding is remembered, so the same suggestion does not come back. With AI configured (see above) the button calls the provider. Without it, ask your agent over MCP: it reads the tree with `atlas_direcao` and suggests with `atlas_sugerir`.
+
 ## Access
 
 On your own machine you are the admin. When Atlas runs on a server, every person gets a personal link with a token (`npm run invite -- <person>`). Roles decide what each person sees: only admin and sales roles see deals and prices, and freelancers see only the brands they have tasks in. Data a role cannot see is removed on the server, not just hidden in the page.
@@ -105,6 +113,7 @@ claude mcp add atlas -- node /path/to/visant-atlas/scripts/atlas-mcp.mjs
 | `atlas_buscar` / `atlas_em_aberto` | search every visible brand; questions still waiting for an answer |
 | `atlas_referencias_brief` | a reference-search brief from the brand's taste and vetoes (reads only) |
 | `atlas_registrar_decisao` / `atlas_responder` | record a decision or answer an open one (marked as written by an agent) |
+| `atlas_direcao` / `atlas_sugerir` | the art-direction tree by axis, including axes with no direction yet; proposes new branches with a base, which a person accepts or discards in the Direction view |
 | `atlas_mover_tarefa` | change a task's status on the board |
 
 `ATLAS_URL` points it at another Atlas (default `http://127.0.0.1:5208`, where you are the admin). On a server, `ATLAS_TOKEN` takes a person's invite token and the agent sees only what that person sees.
