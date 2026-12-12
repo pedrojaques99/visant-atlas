@@ -84,6 +84,7 @@ export function criarSessaoMcp({ dir = pastaConfig(), api = process.env.VISANT_A
   async function autorizacao(url) {
     let s = ler();
     if (!s?.at || s.para !== origem(url)) return null;
+    if (!/^https:\/\//.test(s.para) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(s.para)) return null; // nunca manda token em claro pela rede
     if (s.atAte - 60000 <= agora()) s = await renovar();
     return `Bearer ${s.at}`;
   }

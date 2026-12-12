@@ -121,9 +121,9 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
       if (r.status === 401) throw erroSegredo();
       if (!r.ok) throw visantFora();
       const d = await r.json().catch(() => null);
-      const auds = [].concat(d?.aud || []);
+      const escopos = String(d?.scope || "").split(/\s+/);
       // só token ativo emitido pra ESTE Atlas: token do Labs, do Board ou de outro app não abre o mapa de ninguém
-      if (d?.active === true && d.sub && auds.includes(audiencia)) { perfil = perfilDe(d); exp = Number(d.exp) || exp; }
+      if (d?.active === true && d.sub && typeof d.aud === "string" && d.aud === audiencia && escopos.includes("identity")) { perfil = perfilDe(d); exp = Number(d.exp) || exp; }
     }
     for (const [x, v] of bearers) if (v.ate <= agora()) bearers.delete(x);
     if (bearers.size >= MAX_BEARER) bearers.delete(bearers.keys().next().value);
