@@ -125,7 +125,7 @@ ATLAS_URL=https://atlas.visantlabs.com npm run mcp:entrar
 claude mcp add atlas -e ATLAS_URL=https://atlas.visantlabs.com -- node /path/to/visant-atlas/scripts/atlas-mcp.mjs
 ```
 
-The tokens are stored encrypted in your user config folder (`%LOCALAPPDATA%\visant-atlas` on Windows, `~/.config/visant-atlas` elsewhere), never in the repo or `.env`, and only go to the Atlas you signed in to. The MCP refreshes them on its own; `npm run mcp:entrar -- --sair` forgets them. It opens your own workspace; to work in a workspace you were invited to (and accepted), set `ATLAS_WORKSPACE=<workspace id>`.
+The device flow and every refresh ask for `resource=<ATLAS_URL origin>`, so the token carries the Atlas audience: it works only on that Atlas, never on the Visant API or MCP. The tokens are stored encrypted in your user config folder (`%LOCALAPPDATA%\visant-atlas` on Windows, `~/.config/visant-atlas` elsewhere), never in the repo or `.env`, and only go to the Atlas you signed in to. The MCP refreshes them on its own; `npm run mcp:entrar -- --sair` forgets them. It opens your own workspace; to work in a workspace you were invited to (and accepted), set `ATLAS_WORKSPACE=<workspace id>`.
 
 ## Run in the cloud
 
@@ -135,7 +135,7 @@ The same Atlas can run hosted, with one workspace per Visant account and "Sign i
 - Invite links keep working inside a workspace: the owner creates them with the invite button next to **View as**, and they look like `/?w=<workspace>&t=<token>`.
 - AI capture always goes through the Visant API and spends the account's credits; no provider keys live on the server. Connectors are off in the cloud.
 - `GET /api/workspace/zip` downloads the whole workspace, to run it locally whenever you want. `POST /api/workspace/importar` (owner only; the download and import buttons sit in the account dock) replaces the workspace with a zip in the same format: every entry is checked first (paths, allowed folders and file types, uncompressed size against `ATLAS_COTA_MB`), then the swap happens at once and the previous workspace is kept as one backup (`<workspace>.anterior`), which counts in the quota. Fields that become links, images or colors (`img`, `logo`, `url`, `cores`…) must be https/`/midia/` URLs or hex/oklch colors, or the whole import is refused; the page itself runs under a CSP with no inline script. Invites and sessions stay; they never travel in the zip. To move a local workspace to the cloud: `npm run exportar`, then import the file.
-- Agents can call the API with `Authorization: Bearer <Visant access token>` (issued to the `visant-atlas` client) instead of the cookie: Atlas checks it with Visant (`/oauth/userinfo`, cached by hash for 10 s, rejections for 60 s) and opens the same workspace the sign-in would. `X-Atlas-Workspace` picks a workspace only where that account accepted an invite. Bearer requests skip the Origin check (no cookie) but keep the per-account rate limit.
+- Agents can call the API with `Authorization: Bearer <Visant access token>` with the Atlas audience (`npm run mcp:entrar`) instead of the cookie: Atlas checks it with `POST /oauth/introspect`, authenticated as `visant-atlas` with `VISANT_ATLAS_CLIENT_SECRET`, and accepts only active tokens whose `aud` is its public origin (a Visant API or Board token is refused). Results are cached by hash for 10 s, rejections for 60 s, never past the token's expiry. It opens the same workspace the sign-in would. For AI capture, a Bearer request swaps its token at `/oauth/token` (RFC 8693 token exchange, scope `generate`) for a 10-minute Visant API token kept only in memory; browser sessions use their own sign-in token. `X-Atlas-Workspace` picks a workspace only where that account accepted an invite. Bearer requests skip the Origin check (no cookie) but keep the per-account rate limit.
 
 | Variable | |
 |---|---|
@@ -144,6 +144,7 @@ The same Atlas can run hosted, with one workspace per Visant account and "Sign i
 | `ATLAS_URL_PUBLICA` | public address; sign-in returns to `<it>/api/auth/callback/visant` (required) |
 | `ATLAS_SEGREDO` | key that encrypts account tokens at rest (required, at least 32 random characters) |
 | `VISANT_API` | default `https://api.visantlabs.com` |
+| `VISANT_ATLAS_CLIENT_SECRET` | secret of the `visant-atlas` client (same value as in Visant Labs). Sent only as client auth to `/oauth/introspect` and `/oauth/token`, never logged. Empty: Bearer (MCP) answers 503 and sign-in keeps working |
 | `ATLAS_PROXY_CONFIAVEL` | trusted proxy hops in front (cloud default 1, for Coolify/Traefik; 0 = socket address); the client IP is read from X-Forwarded-For counting from the right |
 | `ATLAS_COTA_MB` · `ATLAS_MAX_UPLOAD_MB` · `ATLAS_TAXA_MIN` | workspace size (50), request size (2), API requests per account per minute (300) |
 

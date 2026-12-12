@@ -29,6 +29,7 @@ if (NUVEM) {
   for (const v of ["ATLAS_URL_PUBLICA", "ATLAS_SEGREDO"]) if (!process.env[v]) throw new Error(`ATLAS_MODO=nuvem precisa de ${v}`);
   if (process.env.ATLAS_PROXY_CONFIAVEL === "0") console.warn("Aviso: ATLAS_PROXY_CONFIAVEL=0 na nuvem: atrás de um proxy, o limite do login vê todo mundo com o IP do proxy.");
   if (process.env.ATLAS_SEGREDO.length < 32) throw new Error("ATLAS_SEGREDO precisa de pelo menos 32 caracteres aleatórios");
+  if (!process.env.VISANT_ATLAS_CLIENT_SECRET) console.warn("Aviso: sem VISANT_ATLAS_CLIENT_SECRET, o acesso por token (MCP) fica desligado (503). O login pelo navegador funciona.");
   mkdirSync(NUVEM_DIR, { recursive: true });
 }
 // Entrar com Visant: no local é opcional (só mostra quem é) e as sessões ficam no workspace; na nuvem é a porta
@@ -390,7 +391,7 @@ async function nuvem(req, res, url) {
   if (outro && outro !== meu && /^[a-f0-9]{32}$/.test(outro) && existsSync(join(NUVEM_DIR, outro, "atlas.config.json"))
     && noWorkspace(join(NUVEM_DIR, outro), () => !!identificar(req, { dono: false, sub: conta.sub, porSub: bearer }).q)) { raiz = join(NUVEM_DIR, outro); dono = false; }
   if (dono && !existsSync(join(raiz, "atlas.config.json"))) semear(raiz);
-  const tokenVisant = bearer ? async () => bearer : () => entrar.token(req); // a IA cobra de quem pede
+  const tokenVisant = () => entrar.tokenPara(req); // a IA cobra de quem pede (Bearer: token trocado pro Labs)
   return noWorkspace(raiz, () => atenderNaGeracao(req, res, url, { dono, sub: conta.sub, porSub: bearer }), { tokenVisant });
 }
 

@@ -5,8 +5,13 @@
 // - Nuvem (nuvem: true): é a porta de entrada. Escopo "identity generate" (a IA gasta créditos da conta), volta em
 //   ATLAS_URL_PUBLICA, cookies Secure em https. Os tokens ficam na sessão cifrados (AES-256-GCM, chave de ATLAS_SEGREDO);
 //   o refresh token gira a cada uso e o novo é gravado na hora.
-// - Bearer (nuvem): agente (MCP) manda "Authorization: Bearer <access token>" do próprio cliente visant-atlas (device flow,
-//   npm run mcp:entrar). contaBearer() confere na Visant e devolve o mesmo perfil do login por cookie.
+// - Bearer (nuvem): agente (MCP) manda "Authorization: Bearer <access token>" com a audiência do Atlas (device flow ou
+//   refresh com resource=<origem do Atlas>, npm run mcp:entrar). contaBearer() confere em POST /oauth/introspect
+//   (RFC 7662), autenticado como visant-atlas com VISANT_ATLAS_CLIENT_SECRET, e devolve o mesmo perfil do login por
+//   cookie. Só token ativo com aud = a origem pública deste Atlas. Sem o segredo, Bearer fica desligado (503).
+// - Atlas → Labs (IA): tokenPara(req). Sessão de navegador: o token do login já tem aud do Labs (login sem resource) e
+//   o refresh comum devolve outro do Labs. Bearer: troca RFC 8693 (subject = token do Atlas → token do Labs, scope
+//   generate, 10 min), só em memória, chave = sha256 do subject. O segredo só vai pra /oauth/introspect e /oauth/token.
 // - Início sem estado no servidor: {state, verifier, volta, exp} vão num cookie HttpOnly cifrado (AES-256-GCM), que o
 //   callback confere (state igual, no prazo) e apaga; um state já usado é recusado. Token nunca vai pro log.
 import { randomBytes, createHash, createCipheriv, createDecipheriv, scryptSync } from "node:crypto";
@@ -19,7 +24,7 @@ const ESTADO = "atlas_visant_estado", SESSAO = "atlas_visant";
 const VIDA_ESTADO = 10 * 60 * 1000;
 const VIDA_SESSAO = 30 * 24 * 3600 * 1000;
 const ENTRAR_POR_MIN = 20, MAX_USADOS = 5000; // /entrar não pede sessão: limite leve por IP (nunca global)
-// Bearer (agente na nuvem): o token é conferido na Visant (/oauth/userinfo) e a resposta fica em memória um pouco,
+// Bearer (agente na nuvem): o token é conferido na Visant (/oauth/introspect) e a resposta fica em memória um pouco,
 // pela chave sha256 do token (o token mesmo nunca é guardado). Aceito fica 10 s (revogar na Visant vale em até 10 s);
 // recusado fica 60 s (não martela a API com o mesmo token ruim).
 const VIDA_BEARER = 10 * 1000, VIDA_BEARER_RUIM = 60 * 1000, MAX_BEARER = 5000, BEARER_NOVO_POR_MIN = 60;
@@ -32,6 +37,13 @@ export const desafio = (verifier) => b64url(sha256(verifier));
 const cookie = (req, nome) => { const v = (req.headers.cookie || "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === nome)?.[1]; return v ? decodeURIComponent(v) : null; };
 const json = (res, code, obj) => { res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(obj)); };
 const ir = (res, para, cookies = []) => { res.writeHead(302, { location: para, "cache-control": "no-store", ...(cookies.length && { "set-cookie": cookies }) }); res.end(); };
+
+/** Basic do client_secret_basic (RFC 6749 §2.3.1: id e segredo form-urlencoded dentro do Basic). */
+const basic = (id, segredo) => "Basic " + Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(segredo)}`).toString("base64");
+const TROCA = "urn:ietf:params:oauth:grant-type:token-exchange", TIPO_AT = "urn:ietf:params:oauth:token-type:access_token";
+/** Troca/introspecção recusou o segredo do Atlas: configuração do servidor, não da pessoa. */
+const erroSegredo = () => Object.assign(new Error("O Atlas não conseguiu se identificar na Visant: VISANT_ATLAS_CLIENT_SECRET está ausente ou errado no servidor. Avise quem cuida do Atlas."), { status: 503, codigo: "segredoAtlas" });
+const visantFora = () => Object.assign(new Error("A Visant não respondeu. Tente de novo."), { status: 502, codigo: "visantFora" });
 
 const perfilDe = (u) => ({ sub: String(u.sub), nome: u.name || u.preferred_username || u.email || "", usuario: u.preferred_username || null, email: u.email || null, foto: u.picture || null });
 
@@ -51,6 +63,7 @@ export function cofre(segredo) {
  */
 export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://api.visantlabs.com", fetch = globalThis.fetch, agora = Date.now,
   nuvem = process.env.ATLAS_MODO === "nuvem", urlPublica = process.env.ATLAS_URL_PUBLICA, segredo = process.env.ATLAS_SEGREDO,
+  segredoCliente = process.env.VISANT_ATLAS_CLIENT_SECRET || "",
   proxies = process.env.ATLAS_PROXY_CONFIAVEL ? Number(process.env.ATLAS_PROXY_CONFIAVEL) || 0 : nuvem ? 1 : 0 } = {}) { // nuvem: 1 proxy na frente, salvo dito
   const porIp = new Map(); // ip → { ate, n }
   const usados = new Map(); // state já trocado → até quando lembrar (o cookie vale VIDA_ESTADO)
@@ -80,31 +93,68 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
   const cfEstado = cf || cofre(randomBytes(32).toString("hex"));
 
   // ---------- Bearer ----------
+  // a audiência deste Atlas é a origem pública dele (a que o Labs registrou pro visant-atlas)
+  const audiencia = base ? new URL(base).origin : null;
   const bearers = new Map(), bearerPorIp = new Map(); // sha256(token) → { ate, perfil|null }
   /** O token do cabeçalho Authorization: Bearer, ou null. */
   const temBearer = (req) => /^Bearer\s+([\w.~+/=-]{10,4096})$/i.exec(String(req.headers.authorization || "").trim())?.[1] || null;
-  /** Payload do JWT (sem conferir assinatura: quem confere é a Visant, no userinfo do mesmo token). */
-  const payload = (tk) => { try { return JSON.parse(Buffer.from(tk.split(".")[1], "base64url").toString("utf8")); } catch { return null; } };
-  /** Perfil da conta dona do token, ou null (token inválido, vencido ou de outro app). Erro 429/502 sem cachear. */
+  /** exp do JWT sem conferir assinatura (só pra não perguntar à Visant por token já vencido e não cachear além dele). */
+  const expDe = (tk) => { try { return Number(JSON.parse(Buffer.from(tk.split(".")[1], "base64url").toString("utf8")).exp) || null; } catch { return null; } };
+  /** Pedido autenticado como visant-atlas (client_secret_basic). O segredo só sai por aqui. */
+  const comoAtlas = (caminho, corpo) => fetch(`${api}${caminho}`, {
+    method: "POST", body: new URLSearchParams(corpo),
+    headers: { authorization: basic(CLIENT_ID, segredoCliente), "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+  });
+  /** Bearer ligado: só na nuvem com o segredo do Atlas. */
+  const bearerLigado = () => !!(nuvem && segredoCliente);
+  /** Perfil da conta dona do token, ou null (inativo, vencido, revogado ou de outra audiência). Erro 429/502/503 sem cachear. */
   async function contaBearer(req) {
     const tk = temBearer(req); if (!tk) return null;
+    if (!bearerLigado()) throw Object.assign(new Error("Acesso por token (MCP) desligado neste Atlas: falta VISANT_ATLAS_CLIENT_SECRET no servidor. O login pelo navegador segue funcionando."), { status: 503, codigo: "bearerDesligado" });
     const k = createHash("sha256").update(tk).digest("base64url"), c = bearers.get(k);
     if (c && c.ate > agora()) return c.perfil;
     if (demais(req, bearerPorIp, BEARER_NOVO_POR_MIN)) throw Object.assign(new Error("Muitos tokens novos. Espere um minuto."), { status: 429, codigo: "taxa" });
-    const pl = payload(tk);
-    let perfil = null;
-    // só token emitido pro próprio Atlas: um token que a pessoa deu a outro app da Visant não abre o mapa dela
-    if (pl?.client_id === CLIENT_ID && !(pl.exp && pl.exp * 1000 <= agora())) {
+    let exp = expDe(tk), perfil = null;
+    if (!(exp && exp * 1000 <= agora())) {
       let r;
-      try { r = await fetch(`${api}/oauth/userinfo`, { headers: { authorization: `Bearer ${tk}`, accept: "application/json" } }); }
-      catch { throw Object.assign(new Error("A Visant não respondeu. Tente de novo."), { status: 502, codigo: "visantFora" }); }
-      if (r.status === 429 || r.status >= 500) throw Object.assign(new Error("A Visant não respondeu. Tente de novo."), { status: 502, codigo: "visantFora" });
-      if (r.ok) { const u = await r.json().catch(() => null); if (u?.sub) perfil = perfilDe(u); }
+      try { r = await comoAtlas("/oauth/introspect", { token: tk, token_type_hint: "access_token" }); } catch { throw visantFora(); }
+      if (r.status === 401) throw erroSegredo();
+      if (!r.ok) throw visantFora();
+      const d = await r.json().catch(() => null);
+      const escopos = String(d?.scope || "").split(/\s+/);
+      // só token ativo emitido pra ESTE Atlas: token do Labs, do Board ou de outro app não abre o mapa de ninguém
+      if (d?.active === true && d.sub && typeof d.aud === "string" && d.aud === audiencia && escopos.includes("identity")) { perfil = perfilDe(d); exp = Number(d.exp) || exp; }
     }
     for (const [x, v] of bearers) if (v.ate <= agora()) bearers.delete(x);
     if (bearers.size >= MAX_BEARER) bearers.delete(bearers.keys().next().value);
-    bearers.set(k, { perfil, ate: Math.min(agora() + (perfil ? VIDA_BEARER : VIDA_BEARER_RUIM), pl?.exp ? pl.exp * 1000 : Infinity) });
+    bearers.set(k, { perfil, ate: Math.min(agora() + (perfil ? VIDA_BEARER : VIDA_BEARER_RUIM), exp ? exp * 1000 : Infinity) });
     return perfil;
+  }
+
+  // Token trocado (RFC 8693) do Bearer: sha256(subject)+destino → { at, ate }. Só em memória, nunca em disco.
+  const trocados = new Map(), trocando = new Map();
+  /** Troca o token do Atlas (subject) por um do destino: "" = Labs, ou a audiência de outro servidor (Board). */
+  function trocar(subject, recurso, escopo) {
+    const k = createHash("sha256").update(subject).digest("base64url") + "|" + recurso, c = trocados.get(k);
+    if (c && c.ate > agora()) return Promise.resolve(c.at);
+    if (!segredoCliente) return Promise.reject(erroSegredo());
+    if (!trocando.has(k)) trocando.set(k, (async () => {
+      let r;
+      try { r = await comoAtlas("/oauth/token", { grant_type: TROCA, subject_token: subject, subject_token_type: TIPO_AT, ...(recurso && { resource: recurso }), scope: escopo }); }
+      catch { throw visantFora(); }
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401) throw erroSegredo();
+      if (d.error === "invalid_grant") throw Object.assign(new Error("O login da Visant do MCP venceu ou foi revogado. Rode: npm run mcp:entrar"), { status: 401, codigo: "semSessao" });
+      if (d.error === "invalid_scope") throw Object.assign(new Error("O login do MCP não autorizou isso na Visant. Rode: npm run mcp:entrar"), { status: 403, codigo: "semEscopo" });
+      if (!r.ok || !d.access_token) throw visantFora();
+      for (const [x, v] of trocados) if (v.ate <= agora()) trocados.delete(x);
+      if (trocados.size >= MAX_BEARER) trocados.delete(trocados.keys().next().value);
+      // vale 10 min; guarda até 1 min antes, e nunca além do subject
+      const fim = Math.min(agora() + ((Number(d.expires_in) || 600) - 60) * 1000, (expDe(subject) || Infinity) * 1000);
+      trocados.set(k, { at: d.access_token, ate: fim });
+      return d.access_token;
+    })().finally(() => trocando.delete(k)));
+    return trocando.get(k);
   }
 
   const sessao = (req) => { const sid = cookie(req, COOKIE_SESSAO); if (!sid) return null; const s = ler()[chave(sid)]; return s && s.ate > agora() ? { k: chave(sid), s } : null; };
@@ -132,6 +182,27 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
       return tk.access_token;
     })().finally(() => renovando.delete(x.k)));
     return renovando.get(x.k);
+  }
+
+  /**
+   * Token pra chamar um recurso da Visant em nome de quem fez este pedido. recurso "" = Labs (/api/ai/json, scope
+   * generate). Bearer (MCP): troca RFC 8693. Sessão de navegador: no Labs, o token da sessão (login sem resource =
+   * aud do Labs). Outro recurso (Board, ainda não ligado): refresh com resource, que não gira o refresh. Quando o Board
+   * entrar, o token dele ganha cache em memória por sessão (como o trocado do Bearer).
+   */
+  async function tokenPara(req, recurso = "", escopo = recurso ? undefined : "generate") {
+    const bearer = temBearer(req);
+    if (bearer) return trocar(bearer, recurso, escopo);
+    if (!recurso) return token(req);
+    const x = sessao(req);
+    if (!cf || !x?.s.rt) throw Object.assign(new Error("Entre de novo com a sua conta da Visant."), { status: 401, codigo: "semSessao" });
+    const r = await fetch(`${api}/oauth/token`, {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: cf.abrir(x.s.rt), client_id: CLIENT_ID, resource: recurso, ...(escopo && { scope: escopo }) }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.access_token) throw Object.assign(new Error("A conta da Visant não autorizou isso. Entre de novo."), { status: 401, codigo: "semSessao" });
+    return d.access_token;
   }
 
   /** Responde as rotas de login. Devolve true se respondeu. */
@@ -201,5 +272,5 @@ export function criarEntrar({ arquivo, api = process.env.VISANT_API || "https://
     }
     return false;
   }
-  return { rota, conta, token, temBearer, contaBearer };
+  return { rota, conta, token, tokenPara, temBearer, contaBearer, bearerLigado };
 }
