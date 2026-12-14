@@ -3,6 +3,7 @@ import { imgValida, linkValido, corValida } from "/ui/seguro.mjs";
 // force-graph e d3-force vêm de ui/vendor (UMD, carregados antes pelo index.html; npm run vendor:libs): nada de CDN no script-src.
 const { ForceGraph, d3: { forceCollide, forceRadial, forceY } } = window;
 import { arvore } from "/ui/direcao.mjs";
+import { iniciarCamadas, lerNoDaUrl } from "/ui/camadas.mjs"; // paleta Ctrl/⌘+K, menu de contexto e ajuda do ?
 
 const $ = (id) => document.getElementById(id);
 const esc = (s = "") => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -381,7 +382,7 @@ const G = new ForceGraph($("grafo")).minZoom(0.06).maxZoom(12)
   .onNodeClick((n) => emEscopo(n) && irPara(n.id))
   .onBackgroundClick(() => { sairFoco(); fechar(); })
   .onNodeDragEnd((n) => soltar(n))
-  .onNodeRightClick((n) => liberar(n))
+  .onNodeRightClick((n, ev) => emEscopo(n) && camadas.menuNo(n, ev)) // o menu tem "soltar a posição" quando o nó está fixo
   // a física começa já arrumada (aquecimento fora da tela) e assenta o resto visível; total de ticks igual ao de antes (220)
   .cooldownTicks(180);
 let dormir = 0;
@@ -580,7 +581,7 @@ function trilho() {
   const marcas = AG.nos.filter((n) => n.raizMarca && (!escM || escM.marcas.has(n.marca))).map((n) => ({ n, c: conta(n.marca) }))
     .sort((a, b) => b.c.atr - a.c.atr || b.c.t + b.c.ab - (a.c.t + a.c.ab) || a.n.titulo.localeCompare(b.n.titulo));
   const linha = (glifoNo, nome, c, atual, ir) => {
-    const b = document.createElement("button"); b.className = "marcaItem"; b.setAttribute("aria-current", atual);
+    const b = document.createElement("button"); b.className = "marcaItem"; b.setAttribute("aria-current", atual); if (glifoNo.raizMarca) b.dataset.no = glifoNo.id;
     b.append(glifoHTML(glifoNo, 16));
     // avisos compactos: ícone + número, o texto inteiro fica no title e no aria-label
     const sinal = (n, cls, icone, cor, rotulo) => (n ? `<i class="${esc(cls)}" title="${esc(rotulo)}" aria-label="${esc(rotulo)}"><img data-icon="${esc(icone)}" data-cor="${esc(cor)}" alt="" />${esc(n)}</i>` : "");
@@ -918,7 +919,7 @@ function demandasCorpo(box, base) {
     sec.append(h);
     for (const n of lista) {
       const ligada = mapa.arestas.find((a) => a.de === n.id && a.tipo === "executa"), dec = ligada && mapa.nos.find((x) => x.id === ligada.para);
-      const r = document.createElement("div"); r.className = "linhaD"; r.setAttribute("role", "button"); r.tabIndex = 0;
+      const r = document.createElement("div"); r.className = "linhaD"; r.setAttribute("role", "button"); r.tabIndex = 0; r.dataset.no = n.id;
       r.append(glifoHTML(n, 13));
       r.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div><div class="sub">${esc(n.id)}${dec ? ` · ${t("dem.executes", { x: esc(dec.titulo) })}` : ""}</div></div>
         <span class="chip est"><i style="background:${cru(ESTADO_TAREFA[n.estado] || COR.muted)}"></i>${esc(rot("taskState", n.estado))}</span>
@@ -1550,7 +1551,7 @@ const revelar = (forcar) => {
   revelado = performance.now();
   if (visao !== "quadro" && !mexeu) enquadrar(0, 110, (n) => emEscopo(n) && visivel(n));
   requestAnimationFrame(() => document.body.classList.add("vivo"));
-  const alvo = params.get("no"); if (alvo) setTimeout(() => irPara(alvo), 350);
+  const alvo = lerNoDaUrl(params); if (alvo) setTimeout(() => irPara(alvo), 350);
 };
 G.onEngineTick(revelar); setTimeout(() => revelar(true), 1500);
 // quando a física assenta: se o grafo cresceu além da tela e ninguém mexeu na câmera, um ajuste suave (passagem, 600ms)
@@ -1629,4 +1630,10 @@ G.onEngineStop(() => {
   }
   iconesEm(el);
 })();
+const camadas = iniciarCamadas({ // ganchos da paleta, do menu de contexto e da ajuda (ui/camadas.mjs); o resto mora lá
+  $, t, EU, slug, G, glifo: glifoHTML, rotuloTipo, trocarVisao, setMarca, mostrarTudo, irPrevia, irPara, toast, abrir, focar, sairFoco, liberar, noGrafo: () => noGrafo(),
+  mapa: () => mapa, AG: () => AG, visao: () => visao, selecionado: () => selecionado, filtroMarca: () => filtroMarca, focoNo: () => focoNo, fixos: () => fixos,
+  nos: () => mapa.nos.filter((n) => emEscopo(n)),
+  marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
+});
 window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)

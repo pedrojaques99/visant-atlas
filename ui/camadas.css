@@ -1,0 +1,58 @@
+/* Paleta Ctrl/⌘+K, menu de contexto e ajuda do ?. Tokens da página (index.html); movimento só em opacity/transform com --dur-*/--ease-*. */
+dialog.camada { padding: 0; margin: 11vh auto auto; width: min(640px, calc(100vw - 24px)); max-height: min(560px, 78vh); overflow: hidden; background: var(--panel); }
+dialog.camada[open] { display: flex; flex-direction: column; animation: camadaEntra var(--dur-base) var(--ease-out); }
+@keyframes camadaEntra { from { opacity: 0; transform: translateY(-6px) scale(.985); } }
+dialog.camada::backdrop { background: var(--veu); }
+
+.camada .teclas { display: inline-flex; gap: 3px; vertical-align: middle; }
+.camada kbd { font: 11px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); background: var(--panel3); border-radius: var(--r-control); padding: 3px 6px; min-width: 20px; text-align: center; }
+
+/* paleta */
+.paleta .pTopo { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--hair); }
+.paleta .pCampo { flex: 1; min-width: 0; height: 36px; border: 0; background: none; font-size: 15px; padding: 0 4px; }
+.paleta .pCampo:focus-visible { box-shadow: none; } /* o foco é visto pela opção ativa e pelo cursor, o anel viraria ruído no campo único */
+.paleta .pCampo::placeholder { color: var(--dim); }
+.paleta .pFecha { border: 0; background: none; padding: 4px; border-radius: var(--r-control); }
+.paleta .pFecha:hover kbd { color: var(--text); }
+.paleta .pLista { flex: 1; overflow: auto; padding: 4px 6px 8px; overscroll-behavior: contain; }
+.paleta .pGrupoT { padding: 10px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+.paleta .pOp { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--r-in); cursor: pointer; scroll-margin: 28px 0 8px; transition: background-color var(--dur-press) var(--ease-out); }
+.paleta .pOp[aria-selected="true"] { background: var(--panel3); }
+.paleta .pOp .gl { flex: none; width: 18px; height: 18px; display: grid; place-items: center; }
+.paleta .pOp .gl:empty { visibility: hidden; }
+.paleta .pTexto { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.paleta .pRotulo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.paleta .pSub { flex: none; max-width: 45%; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.paleta mark { background: none; color: var(--brand); font-weight: 700; }
+.paleta .pVazio { margin: 0; padding: 22px 8px; text-align: center; color: var(--muted); }
+.paleta .pAviso { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* só leitor de tela */
+.paleta .pRodape { display: flex; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--hair); font-size: 12px; color: var(--dim); }
+.paleta .pRodape .teclas { margin-right: 2px; }
+
+/* ajuda */
+.ajuda .aTopo { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 10px 18px; border-bottom: 1px solid var(--hair); }
+.ajuda h2 { margin: 0; font-size: 16px; }
+.ajuda .pFecha { border: 0; background: none; padding: 4px; border-radius: var(--r-control); }
+.ajuda .aCorpo { overflow: auto; padding: 6px 18px 16px; overscroll-behavior: contain; }
+.ajuda .aGrupo h3 { margin: 14px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+.ajuda dl { margin: 0; }
+.ajuda .aLinha { display: grid; grid-template-columns: minmax(96px, auto) 1fr; gap: 6px 16px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--hair); }
+.ajuda dt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ajuda dd { margin: 0; color: var(--muted); }
+.ajuda .ou { font-size: 11px; color: var(--dim); }
+
+/* menu de contexto */
+.menuCtx[popover] { position: fixed; inset: auto; margin: 0; min-width: 220px; max-width: min(320px, calc(100vw - 16px)); padding: 4px; border: 0; border-radius: var(--r); background: var(--panel2); color: var(--text); box-shadow: var(--contorno), var(--e-overlay); }
+.menuCtx[popover]:popover-open { animation: camadaEntra var(--dur-fast) var(--ease-out); transform-origin: top left; }
+.menuCtx button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: var(--r-in); font-size: 13px; transition: background-color var(--dur-press) var(--ease-out); }
+.menuCtx button:is(:hover, :focus-visible) { background: var(--panel3); box-shadow: none; }
+
+@media (max-width: 560px) {
+  dialog.camada { margin-top: 8vh; }
+  .paleta .pRodape { display: none; }
+  .paleta .pTexto { flex-direction: column; align-items: flex-start; gap: 0; }
+  .paleta .pSub { max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.camada[open], .menuCtx[popover]:popover-open { animation: none; }
+}
