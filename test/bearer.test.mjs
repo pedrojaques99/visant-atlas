@@ -200,7 +200,7 @@ test("mcp:entrar device flow asks for the Atlas audience, shows only the link, s
     assert.equal(lerJwt(r.at).aud, AUD_ATLAS, "the token has the Atlas audience");
     assert.equal(r.para, S.base); assert.equal(r.rt, "RT1");
     const cru = readFileSync(s.arquivo, "utf8");
-    assert.ok(!cru.includes("RT1") && !cru.includes(r.at.split(".")[1]), "tokens are not in clear text");
+    assert.ok(!cru.includes('"RT1"') && !cru.includes(r.at.split(".")[1]), "tokens are not in clear text"); // "RT1" entre aspas: 3 letras soltas aparecem por acaso no base64 cifrado
     assert.deepEqual(readdirSync(pasta).sort(), ["chave", "sessao-mcp"]);
     assert.ok(!s.arquivo.startsWith(RAIZ));
     assert.equal(await s.autorizacao(`${S.base}/api/eu`), `Bearer ${r.at}`);
