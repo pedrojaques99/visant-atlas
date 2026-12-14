@@ -77,6 +77,7 @@ export const ACOES = [
   // ---- menu de contexto: um nó (do grafo, de uma linha de Demandas, de um card do Quadro) ou a linha de uma marca ----
   { id: "no.abrir", grupo: "no", alvos: NO, quando: (c, n) => c.app.noNoMapa(n.id), executar: (c, n) => c.app.abrirNo(n) },
   { id: "no.focar", grupo: "no", alvos: NO, quando: (c, n) => c.noGrafo && c.app.noNoMapa(n.id), executar: (c, n) => c.app.focarNo(n.id) },
+  { id: "no.icone", grupo: "no", alvos: NO, permissao: "editarIcones", executar: (c, n) => c.app.trocarIcone(n) },
   { id: "no.copiarLink", grupo: "no", alvos: NO, quando: (c, n) => c.app.noNoMapa(n.id), executar: (c, n) => c.app.copiar(urlDoNo(c.origem, c.slug, n.id)) },
   { id: "no.filtrarMarca", grupo: "no", alvos: NO, quando: (c, n) => c.agencia && !!slugDoNo(n) && !!marcaDe(c, slugDoNo(n)) && c.filtroMarca !== slugDoNo(n), executar: (c, n) => filtrar(c, { marca: slugDoNo(n) }) },
   { id: "no.filtrarEstado", grupo: "no", alvos: NO, quando: (c, n) => c.filtros && n.tipo === "tarefa" && !!n.estado, executar: (c, n) => filtrar(c, { estado: n.estado }) },
