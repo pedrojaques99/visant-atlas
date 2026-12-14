@@ -30,7 +30,7 @@ export function dialogoNativo({ classe, rotulo }) {
   const d = el("dialog", { class: `camada ${classe}`, "aria-label": rotulo });
   let gatilho = null;
   d.addEventListener("keydown", (e) => e.stopPropagation());
-  d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); // clique no véu
+  d.addEventListener("click", (e) => { if (e.target !== d || !e.clientX) return; const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); }); // clique no véu, fora da caixa
   d.addEventListener("close", () => { const g = gatilho; gatilho = null; if (g?.isConnected && (document.activeElement === document.body || !document.activeElement)) g.focus({ preventScroll: true }); });
   document.body.append(d);
   return { d, abrir() { gatilho = document.activeElement; d.showModal(); }, fechar() { d.close(); } };
