@@ -434,6 +434,7 @@ const G = new ForceGraph($("grafo")).minZoom(0.06).maxZoom(12)
   .onNodeHover((n) => { hover = n && emEscopo(n) ? n : null; $("grafo").style.cursor = hover ? "pointer" : ""; previa(hover); acordar(); })
   .onNodeClick((n) => emEscopo(n) && irPara(n.id))
   .onBackgroundClick(() => { sairFoco(); fechar(); })
+  .onBackgroundRightClick((ev) => camadas.menuFundo(ev))
   .onNodeDragEnd((n) => soltar(n))
   .onNodeRightClick((n, ev) => emEscopo(n) && camadas.menuNo(n, ev)) // o menu tem "soltar a posição" quando o nó está fixo
   // a física começa já arrumada (aquecimento fora da tela) e assenta o resto visível; total de ticks igual ao de antes (220)
@@ -1689,7 +1690,12 @@ F.restaurar(location.search); F.montarMenu($("filtroMenu")); F.barra($("filtrosB
 /** Contrato pra outros módulos (paleta ⌘K, menu de contexto, ações): aplicar({ marca:[…], estado:[…], tipo:[…], resp:[…], prazo:[…], q, agrupar, ordenar }) mescla e desenha; limpar() zera filtros; estado() devolve uma cópia. Evento "atlas:filtros" a cada mudança. */
 window.atlasFiltros = Object.freeze({ aplicar: (p) => F.aplicar(p), limpar: () => F.limpar(), estado: () => F.estado() });
 ESC = escopo(); G.zoom(0.7);
-ligarNavegacao(G, $("grafo"), { ativo: () => noGrafo(), minZoom: 0.06, maxZoom: 12 }); // botão do meio, Espaço+arrastar, trackpad, setas (ui/navegar.mjs)
+ligarNavegacao(G, $("grafo"), { ativo: () => noGrafo(), minZoom: 0.06, maxZoom: 12,
+  segurar: (ev, sx, sy) => { // o nó mais perto do dedo (até ~22px na tela), senão o menu do mapa
+    const p = G.screen2GraphCoords(sx, sy), lim = 22 / G.zoom();
+    let melhor = null, d = lim; for (const n of G.graphData().nodes) { if (!emEscopo(n) || alfa(n) <= 0) continue; const dn = Math.hypot(n.x - p.x, n.y - p.y); if (dn < d) { d = dn; melhor = n; } }
+    melhor ? camadas.menuNo(melhor, ev) : camadas.menuFundo(ev);
+  } }); // botão do meio, Espaço+arrastar, trackpad, setas (ui/navegar.mjs)
 // pré-aquece: pede ícones, logos, fotos e miniaturas do que vai aparecer; espera no máximo 250ms (abaixo do limiar de loader)
 {
   const c = document.createElement("canvas").getContext("2d");

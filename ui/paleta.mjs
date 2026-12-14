@@ -68,11 +68,11 @@ export function criarPaleta({ contexto, glifo }) {
 
   return {
     get aberta() { return !!ui?.d.open; },
-    abrir() {
+    abrir(texto = "") {
       c = contexto(); if (c.app.dialogoAberto()) return;
       ui ||= montar();
       if (ui.d.open) return;
-      itens = itensDaPaleta(c); ui.campo.value = ""; pintar(); ui.abrir(); ui.campo.focus();
+      itens = itensDaPaleta(c); ui.campo.value = texto; pintar(); ui.abrir(); ui.campo.focus();
     },
     fechar() { ui?.fechar(); },
   };
