@@ -66,3 +66,11 @@ test("integrante do projeto vê a marca mesmo sem tarefa nela", () => {
   assert.ok(ids.includes("b:raiz") && ids.includes("b:d1"), "a marca da equipe entra");
   assert.ok(!ids.includes("T-2"), "a tarefa de outra pessoa continua fora");
 });
+
+test("equipe vem dos integrantes do board; sem o campo, fica a que havia", async () => {
+  const { equipeDoBoard } = await import("../scripts/sync-board.mjs");
+  const id = (n) => ({ "Pedro Jaques": "pedro", "Flávia": "flavia" })[n] || null;
+  assert.deepEqual(equipeDoBoard([{ nome: "Pedro Jaques" }, { nome: "Flávia" }, "Pedro Jaques"], id, ["ayss"]), ["pedro", "flavia"]);
+  assert.deepEqual(equipeDoBoard(undefined, id, ["ayss"]), ["ayss"], "board antigo, sem membros: não apaga");
+  assert.deepEqual(equipeDoBoard([], id, ["ayss"]), [], "board diz que não há ninguém: esvazia");
+});
