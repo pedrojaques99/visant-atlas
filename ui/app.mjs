@@ -1276,6 +1276,7 @@ function abrir(n) {
   // o resumo é o primeiro bloco do corpo; as seções que estavam dentro dele sobem a irmãs pra rolagem achar cada uma
   const resumo = $("pCorpo").firstElementChild; for (const el of [...resumo.querySelectorAll(":scope > [data-rail], :scope > .ficha > [data-rail]")]) $("pCorpo").append(el);
   pintarChipsMarca($("pCorpo"));
+  quickView();
   const grupos = Object.groupBy ? Object.groupBy(ligs, (x) => x.a.tipo) : ligs.reduce((g, x) => ((g[x.a.tipo] ||= []).push(x), g), {});
   const tiposLig = Object.keys(grupos);
   if (tiposLig.length > 1) {
@@ -1327,6 +1328,25 @@ function diretrizesHTML() {
   return h;
 }
 /** Trilho do painel: um ícone por seção, com contagem; clicar rola até ela, rolar acende o ícone dela. */
+// Resumo clicável no topo da ficha (marca): um cartão por seção que tem itens, com a contagem; clicar rola até ela.
+function quickView() {
+  const corpo = $("pCorpo"), resumo = corpo.firstElementChild;
+  if (!resumo?.querySelector(".ficha")) return;
+  const secs = [...corpo.querySelectorAll(":scope > [data-rail][data-n]")].filter((el) => Number(el.dataset.n) > 0);
+  if (secs.length < 2) return;
+  const q = document.createElement("div"); q.className = "quick"; q.setAttribute("role", "group"); q.setAttribute("aria-label", t("quick.label"));
+  for (const el of secs) {
+    const b = document.createElement("button"); b.type = "button";
+    const im = document.createElement("img"); im.dataset.icon = el.dataset.rail; im.alt = "";
+    const n = document.createElement("b"); n.textContent = el.dataset.n;
+    const r = document.createElement("span"); r.textContent = el.dataset.rotulo;
+    b.append(im, n, r);
+    b.onclick = () => { corpo.scrollTo({ top: el.offsetTop - corpo.offsetTop - 6, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); el.querySelector("h3")?.focus?.({ preventScroll: true }); };
+    q.append(b);
+  }
+  resumo.querySelector(".ficha").prepend(q);
+  iconesEm(q);
+}
 function trilhoPainel() {
   const corpo = $("pCorpo"), nav = $("pTrilho"), secs = [...corpo.querySelectorAll(":scope > [data-rail]")];
   $("painel").classList.toggle("com-trilho", secs.length >= 3);
