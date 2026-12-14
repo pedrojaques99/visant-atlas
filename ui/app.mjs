@@ -7,6 +7,7 @@ import { iniciarCamadas, lerNoDaUrl } from "/ui/camadas.mjs"; // paleta Ctrl/⌘
 import { criarFiltros } from "/ui/filtros-ui.mjs";
 import { criarColaborar } from "/ui/colaborar.mjs"; // renomear, marcar, grifar, compartilhar, ocultar, comentar, mencionar
 import { COR_GRIFO } from "/ui/notas.mjs";
+import { ligarNavegacao } from "/ui/navegar.mjs";
 import { DIMS, PRAZOS, passa, passaDim, casaTexto, quantos, mesclar, agrupar as agruparDem, AGRUPAR, ORDENAR } from "/ui/filtros.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -516,7 +517,7 @@ function desenhar(n, ctx, k) {
   let { w, h } = pinta(false);
   ctx.globalAlpha = base;
   if (n.nota?.grifo && COR_GRIFO[n.nota.grifo]) { ctx.lineWidth = 2.4 / k; ctx.strokeStyle = COR_GRIFO[n.nota.grifo]; ctx.beginPath(); if (Math.abs(w - h) < 1) ctx.arc(n.x, n.y, w / 2 + 5, 0, 7); else ctx.roundRect(n.x - w / 2 - 5, n.y - h / 2 - 5, w + 10, h + 10, 6); ctx.stroke(); } // grifo: anel na cor escolhida
-  if (n.nota?.marcado) { const fx = n.x + w / 2 + 1, fy = n.y - h / 2 - 1; ctx.fillStyle = COR.text; ctx.beginPath(); ctx.moveTo(fx, fy - 4); ctx.lineTo(fx + 5, fy - 2.5); ctx.lineTo(fx, fy - 1); ctx.closePath(); ctx.fill(); ctx.fillRect(fx - 0.5, fy - 4, 1, 7); } // marcado: bandeirinha
+  if (n.nota?.marcado) { const fx = n.x + w / 2 + 1, fy = n.y - h / 2 - 1; ctx.fillStyle = COR_GRIFO.amarelo; ctx.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 1.6 : 4, a = -Math.PI / 2 + i * Math.PI / 5; ctx.lineTo(fx + r * Math.cos(a), fy - 2 + r * Math.sin(a)); } ctx.closePath(); ctx.fill(); } // favorito: estrelinha
   if (selecionado?.id === n.id) { ctx.lineWidth = 1.6 / k; ctx.strokeStyle = COR.text; ctx.beginPath(); if (Math.abs(w - h) < 1) ctx.arc(n.x, n.y, w / 2 + 3, 0, 7); else ctx.roundRect(n.x - w / 2 - 3, n.y - h / 2 - 3, w + 6, h + 6, 4); ctx.stroke(); }
   // rótulo: sempre nos itens visuais; nas decisões só com zoom ou em foco
   const visual = (n.raiz || n.raizMarca) ? "sempre" : n.raiz || n.raizMarca || ["projeto", "pessoa", "licao", "tarefa", "referencia"].includes(n.tipo) || pronta(imgs[n.id]) || n.cores;
@@ -1292,10 +1293,23 @@ function abrir(n) {
   if (no.tipo === "licao") { chips.push(`<span class="chip ${no.status === "proposta" ? "aberta" : "forte"}">${esc(rot("status", no.status))}</span>`); for (const s of no.marcas || []) { const m = chipMarca(s); if (m) chips.push(m.html); } }
   if (no.tipo === "peca" && no.status) chips.push(`<span class="chip ${no.status === "finalista" ? "forte" : ""}">${esc(rot("status", no.status))}</span>`);
   if (no.marca && mapa.agencia && !no.raizMarca && no.tipo !== "licao") { const m = chipMarca(no.marca); if (m) chips.unshift(m.html); }
+  // pessoa: o papel vira selo e as marcas em que ela está entram como chips (o resumo não fica só com "dono")
+  const deP = no.tipo === "pessoa" ? mapa.arestas.filter((a) => a.de === no.id).map((a) => ({ a, o: mapa.nos.find((x) => x.id === a.para) })).filter((x) => x.o && emEscopo(x.o)) : [];
+  if (no.tipo === "pessoa") {
+    if (no.texto || no.papel) chips.push(`<span class="chip">${esc(no.papel || no.texto)}</span>`);
+    for (const { o } of deP.filter((x) => x.a.tipo === "equipe" && x.o.raizMarca)) chips.push(`<span class="chip forte" data-marca="${esc(o.id)}" data-ir="${esc(o.id)}">${esc(o.titulo)}</span>`);
+  }
   if (chips.length) h += `<div class="chips">${cru(chips.join(""))}</div>`;
+  if (no.tipo === "pessoa") { // as demandas dela, a mais urgente primeiro: atrasada, depois o prazo mais perto
+    const ts = deP.filter((x) => x.o.tipo === "tarefa").map((x) => x.o).sort((a, b) => (b.atrasada ? 1 : 0) - (a.atrasada ? 1 : 0) || String(a.prazo || "9").localeCompare(String(b.prazo || "9")));
+    if (ts.length) {
+      const atr = ts.filter((x) => x.atrasada).length;
+      h += `<div class="sec demP"><h3>${t("person.tasks")} <b>${ts.length}</b>${atr ? ` <span class="chip atrasada g2">${esc(t("person.late", { n: atr }))}</span>` : ""}</h3>${cru(ts.slice(0, 6).map((x) => `<button class="lig${x.atrasada ? " late" : ""}" data-ir="${esc(x.id)}"><span><em>${esc(rot("taskState", x.estado))}${x.marcaNome ? ` · ${esc(x.marcaNome)}` : ""}${x.prazo ? ` · ${esc(fmtData(x.prazo))}` : ""}</em>${esc(x.titulo)}</span></button>`).join(""))}${ts.length > 6 ? `<p class="mais">${esc(t("person.more", { n: ts.length - 6 }))}</p>` : ""}</div>`;
+    }
+  }
 
   if (no.tipo === "decisao") h += campo(t("field.what"), no.oque) + campo(t("field.why"), no.porque || t("field.noReason")) + campo(t("field.answer"), no.resposta) + campo(t("field.who"), no.quem) + campo(t("field.when"), fmtData(no.quando)) + campo(t("field.lastReview"), fmtData(no.revisadaEm));
-  else if (no.tipo !== "tarefa" && !(no.semMapa && no.ficha)) h += campo("", no.texto);
+  else if (no.tipo !== "tarefa" && no.tipo !== "pessoa" && !(no.semMapa && no.ficha)) h += campo("", no.texto);
   if (no.fonte) h += `<dl class="campo"><dt>${t("field.source")}</dt><dd class="fonte"><span>${esc(no.fonte)}${no.trecho ? ` · ${esc(no.trecho)}` : ""}</span>${no.fonte.includes("·") || mapa.agencia || !EU.local ? "" : `<button class="mini" id="abrirFonte"><img data-icon="folder-open" alt="" />${t("common.openLower")}</button>`}</dd></dl>`;
 
   const acoes = [];
@@ -1382,9 +1396,13 @@ function diretrizesHTML() {
 function trilhoPainel() {
   const corpo = $("pCorpo"), nav = $("pTrilho"), cab = $("pCabeca"), secs = [...corpo.querySelectorAll(":scope > [data-rail]")];
   cab.replaceChildren(); nav.removeAttribute("role"); corpo.onscroll = null; corpo.scrollTop = 0;
-  const abas = secs.length >= 2;
+  // abas só quando o conteúdo não cabe: com pouca coisa tudo fica empilhado e o painel encolhe ao tamanho do que tem
+  for (const el of secs) el.hidden = false;
+  $("painel").classList.remove("com-trilho");
+  const cabe = corpo.scrollHeight <= Math.min(innerHeight * 0.62, 560);
+  const abas = secs.length >= 2 && !cabe;
   $("painel").classList.toggle("com-trilho", abas);
-  if (!abas) { nav.innerHTML = ""; for (const el of secs) { el.hidden = false; el.removeAttribute("role"); } return; }
+  if (!abas) { nav.innerHTML = ""; for (const el of secs) { el.hidden = false; el.removeAttribute("role"); } limitarCorpo(); return; }
   for (const el of secs[0].querySelectorAll(":scope > h2, :scope > .img.logo, :scope > .ficha > .linksTopo")) cab.append(el);
   nav.setAttribute("role", "tablist"); nav.setAttribute("aria-orientation", "vertical");
   nav.innerHTML = secs.map((el, i) => `<button type="button" role="tab" data-i="${esc(i)}" aria-selected="false" tabindex="-1" title="${esc(el.dataset.rotulo)}" aria-label="${esc(el.dataset.rotulo)}"><img data-icon="${esc(el.dataset.rail || "ph:circle")}" alt="" />${el.dataset.n ? `<b>${esc(el.dataset.n)}</b>` : ""}</button>`).join("");
@@ -1393,7 +1411,7 @@ function trilhoPainel() {
   const ir = (i, foco) => {
     secs.forEach((el, j) => { el.hidden = j !== i; el.setAttribute("role", "tabpanel"); });
     bts.forEach((b, j) => { b.setAttribute("aria-selected", String(j === i)); b.tabIndex = j === i ? 0 : -1; });
-    corpo.scrollTop = 0; if (foco) bts[i].focus();
+    corpo.scrollTop = 0; limitarCorpo(); if (foco) bts[i].focus();
   };
   bts.forEach((b, i) => {
     b.onclick = () => ir(i);
@@ -1405,6 +1423,13 @@ function trilhoPainel() {
   });
   ir(0);
 }
+/** O painel abraça o conteúdo; quando passa do limite da tela, quem rola é o corpo (a grade com altura automática não encolhe sozinha). */
+function limitarCorpo() {
+  const a = $("painel"), c = $("pCorpo"); c.style.maxHeight = "";
+  const max = parseFloat(getComputedStyle(a).maxHeight); if (!Number.isFinite(max)) return;
+  c.style.maxHeight = `${Math.max(120, max - (c.getBoundingClientRect().top - a.getBoundingClientRect().top))}px`;
+}
+addEventListener("resize", () => selecionado && limitarCorpo());
 function fechar() { selecionado = null; $("painel").classList.remove("aberto"); document.body.classList.remove("com-painel"); }
 function irPara(id) { const n = G.graphData().nodes.find((x) => x.id === id); if (!n) return; abrir(n); if (focoNo && noGrafo()) return focar(n.id); if (noGrafo()) { const z = Math.max(G.zoom(), 1.6); if (z !== G.zoom()) G.zoom(z, 600); G.centerAt(n.x + 200 / z, n.y, 600); } }
 $("pFechar").onclick = fechar;
@@ -1664,6 +1689,7 @@ F.restaurar(location.search); F.montarMenu($("filtroMenu")); F.barra($("filtrosB
 /** Contrato pra outros módulos (paleta ⌘K, menu de contexto, ações): aplicar({ marca:[…], estado:[…], tipo:[…], resp:[…], prazo:[…], q, agrupar, ordenar }) mescla e desenha; limpar() zera filtros; estado() devolve uma cópia. Evento "atlas:filtros" a cada mudança. */
 window.atlasFiltros = Object.freeze({ aplicar: (p) => F.aplicar(p), limpar: () => F.limpar(), estado: () => F.estado() });
 ESC = escopo(); G.zoom(0.7);
+ligarNavegacao(G, $("grafo"), { ativo: () => noGrafo(), minZoom: 0.06, maxZoom: 12 }); // botão do meio, Espaço+arrastar, trackpad, setas (ui/navegar.mjs)
 // pré-aquece: pede ícones, logos, fotos e miniaturas do que vai aparecer; espera no máximo 250ms (abaixo do limiar de loader)
 {
   const c = document.createElement("canvas").getContext("2d");

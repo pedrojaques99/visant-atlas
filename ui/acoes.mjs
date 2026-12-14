@@ -89,10 +89,11 @@ export const ACOES = [
   // ---- colaborar (ui/colaborar.mjs): mudam só a nota do item, nunca a origem ----
   { id: "no.renomear", nota: true, grupo: "no", alvos: NO, permissao: "capturar", executar: (c, n) => c.app.colab("renomear", n) },
   { id: "no.comentar", nota: true, grupo: "no", alvos: NO, quando: (c, n) => c.app.noNoMapa(n.id), executar: (c, n) => c.app.colab("comentar", n) },
-  { id: "no.marcar", nota: true, grupo: "no", alvos: NO, permissao: "capturar", executar: (c, n) => c.app.colab("marcar", n) },
+  { id: "no.marcar", nota: true, grupo: "no", alvos: NO, permissao: "capturar", rotulo: (c, n) => c.t(n.nota?.marcado ? "acao.no.desfavoritar" : "acao.no.marcar"), icone: (n) => (n.nota?.marcado ? "star-fill" : "star"), executar: (c, n) => c.app.colab("marcar", n) },
   { id: "no.grifar", nota: true, grupo: "no", alvos: NO, permissao: "capturar", quando: (c, n) => c.app.noNoMapa(n.id), executar: (c, n) => { c.app.abrirNo(n); requestAnimationFrame(() => document.querySelector("#pColab .grifoCx > button")?.click()); } },
   { id: "no.compartilhar", nota: true, grupo: "no", alvos: NO, quando: (c, n) => c.app.noNoMapa(n.id), executar: (c, n) => c.app.colab("compartilhar", n) },
-  { id: "no.ocultar", nota: true, grupo: "no", alvos: NO, permissao: "capturar", quando: (_c, n) => !n.raiz && !n.raizMarca && n.id !== "agencia", executar: (c, n) => c.app.colab("ocultar", n) },
+  { id: "no.ocultar", nota: true, grupo: "no", alvos: NO, permissao: "capturar", quando: (c, n) => !n.raiz && n.id !== "agencia" && (!n.raizMarca || !!c.agencia), // na agência, arquivar o selo leva a marca inteira
+    rotulo: (c, n) => c.t(n.raizMarca ? "acao.no.arquivarMarca" : "acao.no.ocultar"), executar: (c, n) => c.app.colab("ocultar", n) },
   { id: "notas.mencoes", nota: true, grupo: "acoes", quando: (c) => (c.app.mencoes?.() || []).length > 0,
     expandir: (c) => (c.app.mencoes?.() || []).slice(0, 30).map((m) => { const n = c.nos.find((x) => (x.nota?.chave || "") === m.chave); return { arg: m.chave, rotulo: c.t("acao.notas.mencao", { x: m.autor?.nome || "?", y: n?.titulo || m.chave }), sub: m.texto.slice(0, 80), no: n }; }),
     executar: (c, _n, k) => { const n = c.nos.find((x) => x.nota?.chave === k); if (n) c.app.colab("comentar", n); } },
@@ -126,9 +127,19 @@ export function itensDaPaleta(c) {
 }
 
 /** Linhas do menu de contexto de um nó/marca em `onde`: só o que esta pessoa pode e o que faz sentido ali. */
+// Seções do menu, nesta ordem: ir (abrir, focar, mapa), fora (Linear, board, link, copiar, compartilhar), mexer (nome, ícone, favorito, grifo,
+// comentário), filtrar, e por último o que tira o item de vista. Ícone discreto por linha (Phosphor regular), o rótulo continua mandando.
+const SECAO = { "no.abrir": 0, "no.focar": 0, "no.mapaMarca": 0, "no.linear": 1, "no.board": 1, "no.link": 1, "no.copiarLink": 1, "no.compartilhar": 1,
+  "no.renomear": 2, "no.icone": 2, "no.marcar": 2, "no.grifar": 2, "no.comentar": 2, "no.filtrarMarca": 3, "no.filtrarEstado": 3, "no.soltar": 4, "no.ocultar": 4 };
+const ICONE = { "no.abrir": "arrow-square-out", "no.focar": "crosshair", "no.mapaMarca": "graph", "no.linear": "kanban", "no.board": "squares-four",
+  "no.link": "link-simple", "no.copiarLink": "link", "no.compartilhar": "share-network", "no.renomear": "pencil-simple", "no.icone": "shapes",
+  "no.grifar": "highlighter", "no.comentar": "chat-circle", "no.filtrarMarca": "funnel-simple", "no.filtrarEstado": "funnel-simple",
+  "no.soltar": "push-pin-slash", "no.ocultar": "archive" };
 export function acoesDoAlvo(c, no, onde) {
   return ACOES.filter((a) => (a.alvos || []).includes(onde) && a.executar && liberada(a, c, no, onde))
-    .map((a) => ({ id: a.id, rotulo: c.t(`acao.${a.id}`), executar: () => a.executar(c, no) }));
+    .map((a, i) => ({ id: a.id, secao: SECAO[a.id] ?? 2, ordem: i, icone: (typeof a.icone === "function" ? a.icone(no) : a.icone) || ICONE[a.id] || null,
+      perigo: a.id === "no.ocultar", rotulo: a.rotulo ? a.rotulo(c, no) : c.t(`acao.${a.id}`), executar: () => a.executar(c, no) }))
+    .sort((x, y) => x.secao - y.secao || x.ordem - y.ordem);
 }
 
 // ---- atalhos: a ajuda do ? e a ligação do teclado nascem do mesmo registro ----

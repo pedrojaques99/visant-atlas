@@ -46,6 +46,12 @@ dialog.camada::backdrop { background: var(--veu); }
 .menuCtx[popover]:popover-open { animation: camadaEntra var(--dur-fast) var(--ease-out); transform-origin: top left; }
 .menuCtx button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: var(--r-in); font-size: 13px; transition: background-color var(--dur-press) var(--ease-out); }
 .menuCtx button:is(:hover, :focus-visible) { background: var(--panel3); box-shadow: none; }
+.menuCtx button { display: flex; align-items: center; gap: 10px; }
+.menuCtx .ico { flex: none; width: 15px; height: 15px; background: currentColor; opacity: .45; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; transition: opacity var(--dur-press) var(--ease-out); }
+.menuCtx button:is(:hover, :focus-visible) .ico { opacity: .8; }
+.menuCtx button.novaSecao { margin-top: 5px; position: relative; }
+.menuCtx button.novaSecao::before { content: ""; position: absolute; left: 10px; right: 10px; top: -3px; height: 1px; background: var(--line, rgba(255,255,255,.08)); }
+.menuCtx button.perigo:is(:hover, :focus-visible) { color: var(--erro, #f07f7f); }
 
 @media (max-width: 560px) {
   dialog.camada { margin-top: 8vh; }

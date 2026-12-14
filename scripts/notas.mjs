@@ -70,7 +70,10 @@ export function descomentar(nota = {}, id, { pessoa, admin }) {
 export function aplicarNotas(mapa, notas, slug) {
   if (!notas || !Object.keys(notas).length) return mapa;
   const ocultos = [], nos = [];
+  // arquivar a marca (o selo dela na agência) leva junto tudo o que é dela naquele mapa; restaurar o selo traz tudo de volta
+  const arquivadas = new Set(mapa.nos.filter((n) => n.raizMarca && n.marca && notas[chaveDo(n, slug)]?.oculto).map((n) => n.marca));
   for (const n of mapa.nos) {
+    if (!n.raiz && !n.raizMarca && arquivadas.has(n.marca)) continue;
     const k = chaveDo(n, slug), nota = k && notas[k];
     if (!nota) { nos.push(n); continue; }
     const v = { ...n, nota: { ...nota, chave: k } };

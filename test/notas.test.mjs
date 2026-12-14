@@ -45,3 +45,14 @@ test("aplicar: renomeia com o original guardado, oculto sai (com as arestas) e v
   assert.deepEqual(out.ocultos.map((o) => o.chave), ["m:d2"]);
   assert.equal(mapa.nos[1].titulo, "A", "não muta a entrada");
 });
+
+test("arquivar a marca na agência leva junto o que é dela", async () => {
+  const { aplicarNotas } = await import("../scripts/notas.mjs");
+  const mapa = { nos: [{ id: "agencia", raiz: true }, { id: "orla:raiz", raizMarca: true, marca: "orla", origem: { slug: "orla", id: "raiz" } },
+    { id: "VSN-1", tipo: "tarefa", marca: "orla" }, { id: "VSN-2", tipo: "tarefa", marca: "roane" }],
+    arestas: [{ de: "agencia", para: "orla:raiz" }, { de: "orla:raiz", para: "VSN-1" }, { de: "agencia", para: "VSN-2" }] };
+  const r = aplicarNotas(mapa, { "orla:raiz": { oculto: true } }, "agencia");
+  assert.deepEqual(r.nos.map((n) => n.id), ["agencia", "VSN-2"]);
+  assert.deepEqual(r.ocultos.map((o) => o.id), ["orla:raiz"]);
+  assert.equal(r.arestas.length, 1);
+});

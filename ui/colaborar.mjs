@@ -43,7 +43,7 @@ export function criarColaborar(h) {
     const b = el("span", { className: "colab" });
     const botao = (nome, rotulo, fn, ativo) => { const x = el("button", { type: "button", title: rotulo, ariaLabel: rotulo }, ic(nome)); if (ativo != null) x.setAttribute("aria-pressed", String(!!ativo)); x.onclick = fn; return x; };
     if (h.pode("capturar")) {
-      b.append(botao(no.nota?.marcado ? "ph:flag-fill" : "ph:flag", h.t(no.nota?.marcado ? "colab.unmark" : "colab.mark"), () => acoes.marcar(no), no.nota?.marcado));
+      b.append(botao(no.nota?.marcado ? "ph:star-fill" : "ph:star", h.t(no.nota?.marcado ? "colab.unmark" : "colab.mark"), () => acoes.marcar(no), no.nota?.marcado));
       const gb = botao("ph:highlighter", h.t("colab.highlight"), () => { menu.hidden = !menu.hidden; gb.setAttribute("aria-expanded", String(!menu.hidden)); }, null);
       gb.setAttribute("aria-haspopup", "true"); gb.setAttribute("aria-expanded", "false");
       if (no.nota?.grifo) gb.style.setProperty("--grifo", COR_GRIFO[no.nota.grifo]), gb.classList.add("comGrifo");
@@ -58,7 +58,7 @@ export function criarColaborar(h) {
       b.append(el("span", { className: "grifoCx" }, gb, menu));
     }
     b.append(botao("ph:share-network", h.t("colab.share"), () => acoes.compartilhar(no)));
-    if (h.pode("capturar") && !no.raiz && !no.raizMarca && no.id !== "agencia") b.append(botao("ph:trash", h.t("colab.hide"), () => acoes.ocultar(no)));
+    if (h.pode("capturar") && !no.raiz && no.id !== "agencia" && (!no.raizMarca || h.slug === "agencia")) b.append(botao(no.raizMarca ? "ph:archive" : "ph:eye-slash", h.t(no.raizMarca ? "acao.no.arquivarMarca" : "colab.hide"), () => acoes.ocultar(no)));
     h.iconesEm(b);
     return b;
   }

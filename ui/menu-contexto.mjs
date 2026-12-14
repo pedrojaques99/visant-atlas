@@ -4,6 +4,7 @@
 import { el } from "./camada-dom.mjs";
 import { acoesDoAlvo } from "./acoes.mjs";
 
+const PH = "https://unpkg.com/@phosphor-icons/core@2.1.1/assets/";
 const ONDE = [["#quadro .linhaD", "demandas"], ["#legGrupos .marcaItem", "marca"], ["#quadro .card", "quadro"]];
 const ehCampo = (e) => !!e.closest("input, textarea, select, [contenteditable=''], [contenteditable=true], dialog, [popover]");
 
@@ -20,6 +21,13 @@ export function criarMenu({ contexto, resolver, posicaoDoSelecionado }) {
     pop = el("div", { class: "menuCtx", popover: "auto", role: "menu", "aria-label": c.t("menu.rotulo", { x: no.titulo || "" }) },
       itens.map((it) => el("button", { type: "button", role: "menuitem", tabindex: "-1", "data-id": it.id, texto: it.rotulo })));
     const botoes = [...pop.children];
+    // ícone como máscara (herda a cor do texto, meio apagado) e um fio entre seções
+    botoes.forEach((b, i) => {
+      const it = itens[i];
+      if (it.icone) { const ph = it.icone.replace(/-fill$/, ""), peso = it.icone.endsWith("-fill") ? "fill" : "regular"; const ico = el("span", { class: "ico", "aria-hidden": "true" }); ico.style.setProperty("--ico", `url("${PH}${peso}/${ph}${peso === "regular" ? "" : "-fill"}.svg")`); b.prepend(ico); }
+      if (i && itens[i - 1].secao !== it.secao) b.classList.add("novaSecao");
+      if (it.perigo) b.classList.add("perigo");
+    });
     itens.forEach((it, i) => (botoes[i].onclick = () => { fechar(); requestAnimationFrame(() => it.executar()); }));
     pop.addEventListener("keydown", (e) => {
       const i = botoes.indexOf(document.activeElement), vai = (k) => { e.preventDefault(); botoes[(k + botoes.length) % botoes.length].focus(); };
