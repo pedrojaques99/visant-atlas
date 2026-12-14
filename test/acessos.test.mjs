@@ -77,3 +77,23 @@ test("equipe vem dos integrantes do board; sem o campo, fica a que havia", async
   assert.deepEqual(equipeDoBoard([{ nome: "Outro Nome", email: "f@x.co" }], porEmail, []), ["flavia"], "casa pelo e-mail, mesmo com nome diferente");
   assert.deepEqual(equipeDoBoard([], id, ["ayss"]), [], "board diz que não há ninguém: esvazia");
 });
+
+test("projetos ativos do board: casa pelo id do board ou pelo nome, cliente novo entra, equipe é a união dos projetos", async () => {
+  const { clientesDosProjetos } = await import("../scripts/sync-board.mjs");
+  const atuais = [{ id: "visant", nome: "Visant®", busca: [] }, { id: "cricket", nome: "Cricket", ficha: { boardId: "b-siva" } }];
+  const P = (client_id, nome_cliente, membros) => ({ client_id, nome_cliente, membros });
+  const r = clientesDosProjetos(atuais, [P("b-vis", "Visant", [{ email: "a@x" }]), P("b-siva", "Siva", [{ email: "b@x" }]),
+    P("b-ca", "Construir Aí", [{ email: "a@x" }]), P("b-ca", "Construir Aí", [{ email: "c@x" }]), P("b-ca", "Construir Aí", undefined)]);
+  assert.deepEqual(r.map((c) => [c.id, c.boardId]), [["visant", "b-vis"], ["cricket", "b-siva"], ["construir-ai", "b-ca"]]);
+  assert.deepEqual(r[2]._membros.map((m) => m.email), ["a@x", "c@x"], "os dois projetos da Construir Aí somam; o que falhou a leitura não apaga");
+  assert.equal(atuais[0].boardId, undefined, "pura: não mexe na lista de entrada");
+});
+
+test("pessoa: e-mail diferente com o mesmo primeiro nome não vira a mesma pessoa; e-mail no lugar do nome casa pelo e-mail", async () => {
+  const { montar } = await import("../scripts/sync-board.mjs");
+  const atual = { clientes: [], tarefas: [], pessoas: [{ id: "pedro", nome: "Pedro Jaques", casa: ["Pedro"], emails: ["pj@x"] }, { id: "gui", nome: "Guilherme", casa: ["Guilherme"], emails: ["ayss@x.co"] }] };
+  const m = montar(atual, { agenda: {}, porCliente: {}, jobs: [] });
+  assert.equal(m._pessoa("Pedro Xavier", "px@x"), "pedro-xavier");
+  assert.equal(m._pessoa("Pedro Jaques", "pj@x"), "pedro");
+  assert.equal(m._pessoa("ayss@x.co"), "gui");
+});
