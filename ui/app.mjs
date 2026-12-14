@@ -1591,7 +1591,7 @@ seletor($("trocaMapa"), { valor: slug, rotulo: t("mapPicker.label"), semGlifoNoG
 window.__corRaiz = mapa.cor || mapa.nos.find((n) => n.cores)?.cores.find(visivelNoEscuro) || COR.text; // tempero: o anel da raiz usa a cor da própria marca
 document.title = `${mapa.marca} · Visant Atlas`;
 if (slug === "agencia") AG = mapa; else buscarAG(BOOT.ag);
-F.restaurar(location.search); F.montarMenu($("filtroMenu")); F.barra($("filtrosBarra")); $("busca").value = F.f.q; filtrosVista(); // a URL manda: o que não existe no mapa cai aqui
+F.restaurar(location.search); F.montarMenu($("filtroMenu")); F.barra($("filtrosBarra")); $("busca").value = F.f.q; filtrosVista(); urlSet(); // a URL manda: o que não existe no mapa cai aqui
 /** Contrato pra outros módulos (paleta ⌘K, menu de contexto, ações): aplicar({ marca:[…], estado:[…], tipo:[…], resp:[…], prazo:[…], q, agrupar, ordenar }) mescla e desenha; limpar() zera filtros; estado() devolve uma cópia. Evento "atlas:filtros" a cada mudança. */
 window.atlasFiltros = Object.freeze({ aplicar: (p) => F.aplicar(p), limpar: () => F.limpar(), estado: () => F.estado() });
 ESC = escopo(); G.zoom(0.7);
