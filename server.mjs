@@ -20,7 +20,7 @@ import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.m
 import { aplicarNotas, mudar as mudarNota, comentar, descomentar, chaveValida, marcaDaChave, mencoesDe } from "./scripts/notas.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
 import { pastaNotas, lerCerebro, arquivosDoCerebro, aplicarCerebro, gravarNota, apagarNota, idNota } from "./scripts/cerebro.mjs";
-import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags, arqImagens } from "./scripts/imagens.mjs";
+import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags, leitorVisant, leitorClaude, arqImagens } from "./scripts/imagens.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
 const PORTA = process.env.PORT ? Number(process.env.PORT) : 5208; // 0 = porta livre (testes)
@@ -525,11 +525,15 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       if (m[1] !== "agencia" && !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
       const lista = imagensDosMapas(m[1] === "agencia" ? mapasDoWorkspace() : [{ ...lerMapa(m[1]), marca: m[1] }]);
       conferir(); await lerPaletas(lista);
-      const tk = ws().tokenVisant || (() => entrar.tokenPara(req));
-      const comToken = async () => { const x = await tk(); if (!x) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" }); return x; };
-      try { await comToken(); } catch { return json(res, 401, { erro: "Entre com a sua conta da Visant para ler as imagens com IA.", codigo: "semSessao" }); }
-      const r = await lerTags(lista, comToken).catch((e) => ({ lidas: 0, faltam: lista.length, erro: e.codigo || e.message }));
-      return json(res, r.erro && !r.lidas ? (r.erro === "semCreditos" ? 402 : r.erro === "semSessao" ? 401 : 502) : 200, { ...r, total: lista.length });
+      let leitor;
+      if (NUVEM) { // nuvem: IA da Visant, crédito da conta de quem pede
+        const tk = ws().tokenVisant || (() => entrar.tokenPara(req));
+        const comToken = async () => { const x = await tk(); if (!x) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" }); return x; };
+        try { await comToken(); } catch { return json(res, 401, { erro: "Entre com a sua conta da Visant para ler as imagens com IA.", codigo: "semSessao" }); }
+        leitor = leitorVisant(comToken);
+      } else leitor = leitorClaude(); // local: o Claude Code da máquina, na assinatura de quem usa (sem API)
+      const r = await lerTags(lista, leitor).catch((e) => ({ lidas: 0, faltam: lista.length, erro: e.codigo || e.message }));
+      return json(res, r.erro && !r.lidas ? (r.erro === "semCreditos" ? 402 : r.erro === "semSessao" ? 401 : r.erro === "semClaude" ? 424 : 502) : 200, { ...r, total: lista.length, por: NUVEM ? "visant" : "claude" });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/nota(?:\/([^/]+))?$/)) && ["POST", "PATCH", "DELETE"].includes(req.method)) {
       if (m[1] !== "agencia" && !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
