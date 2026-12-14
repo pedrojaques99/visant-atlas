@@ -11,6 +11,7 @@
 //   quando     (ctx, no, onde) => boolean: a ação só faz sentido assim
 //   expandir   (ctx) => [{ arg, rotulo, sub? }]: uma ação, várias linhas na paleta (cada marca, cada "Ver como")
 // Nada aqui muda o board (status, responsável): isso é de outra tarefa e não pode aparecer num menu sem cargo conferido.
+// `nota: true` = mexe só na nota do item no Atlas (renomear, marcar, comentar…), via c.app.colab; nunca no board nem no Linear.
 import { linkValido, slugValido } from "./seguro.mjs";
 
 export const VISOES = ["constelacao", "camadas", "tempo", "direcao", "quadro", "demandas"];
@@ -85,6 +86,22 @@ export const ACOES = [
   { id: "no.board", grupo: "no", alvos: NO, quando: (_c, n) => linksDoNo(n).some((l) => l.tipo === "board"), executar: (c, n) => c.app.abrirUrl(linksDoNo(n).find((l) => l.tipo === "board").url) },
   { id: "no.link", grupo: "no", alvos: NO, quando: (_c, n) => linksDoNo(n).some((l) => l.tipo === "link"), executar: (c, n) => c.app.abrirUrl(linksDoNo(n).find((l) => l.tipo === "link").url) },
   { id: "no.mapaMarca", grupo: "no", alvos: NO, quando: (c, n) => { const m = marcaDe(c, slugDoNo(n)); return !!m && !m.semMapa && m.slug !== c.slug; }, executar: (c, n) => c.app.abrirMapa(slugDoNo(n)) },
+  // ---- colaborar (ui/colaborar.mjs): mudam só a nota do item, nunca a origem ----
+  { id: "no.renomear", nota: true, grupo: "no", alvos: NO, permissao: "capturar", executar: (c, n) => c.app.colab("renomear", n) },
+  { id: "no.comentar", nota: true, grupo: "no", alvos: NO, quando: (c, n) => c.app.noNoMapa(n.id), executar: (c, n) => c.app.colab("comentar", n) },
+  { id: "no.marcar", nota: true, grupo: "no", alvos: NO, permissao: "capturar", executar: (c, n) => c.app.colab("marcar", n) },
+  { id: "no.grifar", nota: true, grupo: "no", alvos: NO, permissao: "capturar", quando: (c, n) => c.app.noNoMapa(n.id), executar: (c, n) => { c.app.abrirNo(n); requestAnimationFrame(() => document.querySelector("#pColab .grifoCx > button")?.click()); } },
+  { id: "no.compartilhar", nota: true, grupo: "no", alvos: NO, quando: (c, n) => c.app.noNoMapa(n.id), executar: (c, n) => c.app.colab("compartilhar", n) },
+  { id: "no.ocultar", nota: true, grupo: "no", alvos: NO, permissao: "capturar", quando: (_c, n) => !n.raiz && !n.raizMarca && n.id !== "agencia", executar: (c, n) => c.app.colab("ocultar", n) },
+  { id: "notas.mencoes", nota: true, grupo: "acoes", quando: (c) => (c.app.mencoes?.() || []).length > 0,
+    expandir: (c) => (c.app.mencoes?.() || []).slice(0, 30).map((m) => { const n = c.nos.find((x) => (x.nota?.chave || "") === m.chave); return { arg: m.chave, rotulo: c.t("acao.notas.mencao", { x: m.autor?.nome || "?", y: n?.titulo || m.chave }), sub: m.texto.slice(0, 80), no: n }; }),
+    executar: (c, _n, k) => { const n = c.nos.find((x) => x.nota?.chave === k); if (n) c.app.colab("comentar", n); } },
+  { id: "notas.marcados", nota: true, grupo: "acoes", quando: (c) => c.nos.some((n) => n.nota?.marcado),
+    expandir: (c) => c.nos.filter((n) => n.nota?.marcado).map((n) => ({ arg: n.id, rotulo: c.t("acao.notas.marcado", { x: n.titulo }), no: n })),
+    executar: (c, _n, id) => c.app.irPara(id) },
+  { id: "notas.ocultos", nota: true, grupo: "acoes", permissao: "capturar", quando: (c) => (c.app.ocultos?.() || []).length > 0,
+    expandir: (c) => (c.app.ocultos?.() || []).map((o) => ({ arg: `${o.chave}|${o.id}`, rotulo: c.t("acao.notas.restaurar", { x: o.titulo }) })),
+    executar: (c, _n, v) => { const [k, id] = v.split("|"); c.app.colab("restaurar", k, id); } },
   { id: "no.soltar", grupo: "no", alvos: ["grafo"], quando: (c, n) => c.app.fixado(n.id), executar: (c, n) => c.app.soltar(n) },
 ];
 

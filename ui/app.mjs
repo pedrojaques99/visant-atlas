@@ -5,6 +5,8 @@ const { ForceGraph, d3: { forceCollide, forceRadial, forceY } } = window;
 import { arvore } from "/ui/direcao.mjs";
 import { iniciarCamadas, lerNoDaUrl } from "/ui/camadas.mjs"; // paleta Ctrl/⌘+K, menu de contexto e ajuda do ?
 import { criarFiltros } from "/ui/filtros-ui.mjs";
+import { criarColaborar } from "/ui/colaborar.mjs"; // renomear, marcar, grifar, compartilhar, ocultar, comentar, mencionar
+import { COR_GRIFO } from "/ui/notas.mjs";
 import { DIMS, PRAZOS, passa, passaDim, casaTexto, quantos, mesclar, agrupar as agruparDem, AGRUPAR, ORDENAR } from "/ui/filtros.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -75,7 +77,7 @@ function icone(nome, cor = COR.text, peso = "regular") {
   if (icones[k]) return icones[k];
   const im = new Image(); icones[k] = im;
   if (LOGO_SOFT[nome]) { im.onload = () => redesenhar(); im.src = LOGO_SOFT[nome]; return im; }
-  const ph = nome.startsWith("ph:") ? nome.slice(3) : PH[nome] || nome, url = `${PHOSPHOR}${peso}/${ph}${peso === "regular" ? "" : "-" + peso}.svg`;
+  let ph = nome.startsWith("ph:") ? nome.slice(3) : PH[nome] || nome; if (ph.endsWith("-fill")) { peso = "fill"; ph = ph.slice(0, -5); } /* "ph:flag-fill" = o peso cheio do mesmo ícone */ const url = `${PHOSPHOR}${peso}/${ph}${peso === "regular" ? "" : "-" + peso}.svg`;
   (svgTxt[url] ||= fetch(url).then((r) => (r.ok ? r.text() : null)).catch(() => null)).then((t) => {
     if (!t) return;
     im.onload = () => redesenhar();
@@ -513,6 +515,8 @@ function desenhar(n, ctx, k) {
   if (fase < 1) { ctx.globalAlpha = base * (1 - suave(fase)); pinta(true); ctx.globalAlpha = base * suave(fase); acordar(120); }
   let { w, h } = pinta(false);
   ctx.globalAlpha = base;
+  if (n.nota?.grifo && COR_GRIFO[n.nota.grifo]) { ctx.lineWidth = 2.4 / k; ctx.strokeStyle = COR_GRIFO[n.nota.grifo]; ctx.beginPath(); if (Math.abs(w - h) < 1) ctx.arc(n.x, n.y, w / 2 + 5, 0, 7); else ctx.roundRect(n.x - w / 2 - 5, n.y - h / 2 - 5, w + 10, h + 10, 6); ctx.stroke(); } // grifo: anel na cor escolhida
+  if (n.nota?.marcado) { const fx = n.x + w / 2 + 1, fy = n.y - h / 2 - 1; ctx.fillStyle = COR.text; ctx.beginPath(); ctx.moveTo(fx, fy - 4); ctx.lineTo(fx + 5, fy - 2.5); ctx.lineTo(fx, fy - 1); ctx.closePath(); ctx.fill(); ctx.fillRect(fx - 0.5, fy - 4, 1, 7); } // marcado: bandeirinha
   if (selecionado?.id === n.id) { ctx.lineWidth = 1.6 / k; ctx.strokeStyle = COR.text; ctx.beginPath(); if (Math.abs(w - h) < 1) ctx.arc(n.x, n.y, w / 2 + 3, 0, 7); else ctx.roundRect(n.x - w / 2 - 3, n.y - h / 2 - 3, w + 6, h + 6, 4); ctx.stroke(); }
   // rótulo: sempre nos itens visuais; nas decisões só com zoom ou em foco
   const visual = (n.raiz || n.raizMarca) ? "sempre" : n.raiz || n.raizMarca || ["projeto", "pessoa", "licao", "tarefa", "referencia"].includes(n.tipo) || pronta(imgs[n.id]) || n.cores;
@@ -1219,7 +1223,9 @@ const ROTULO_LINK = { board: "Board", linear: "Linear", figma: "Figma", drive: "
 const FAIXA = Object.fromEntries(["ate_5k", "5k_10k", "10k_20k", "20k_50k", "acima_50k"].map((k) => [k, t(`range.${k}`)]));
 const linkMini = (l) => `<a class="mini" href="${hrefLink(l.url)}" target="_blank" rel="noopener" title="${esc(l.rotulo)}"><img data-icon="${esc(ICONE_LINK[l.tipo] || "external-link")}" alt="" /><span>${esc(l.tipo === "board" ? "Board" : l.rotulo)}</span></a>`;
 const filtroChip = (tipo, valor, txt, cls = "") => `<span class="chip ${esc(cls)}" data-tipo="${esc(tipo)}" data-valor="${esc(valor)}" title="${esc(t("file.seeAllWith", { x: txt }))}">${esc(txt)}</span>`;
-function fichaHTML(f, equipe = []) {
+function fichaHTML(f, equipe = [], oculta = []) {
+  const fora = new Set(oculta || []), tirar = (item) => (pode("capturar") ? `<button type="button" class="tirar" data-tirar="${esc(item)}" title="${esc(t("colab.removeCell"))}" aria-label="${esc(t("colab.removeCell"))}"><img data-icon="ph:x" alt="" /></button>` : "");
+  f = { ...f, deals: (f.deals || []).filter((d) => !fora.has(`deal:${d.id}`)), contratos: (f.contratos || []).filter((j) => !fora.has(`contrato:${j.id}`)), propostas: (f.propostas || []).filter((p) => !fora.has(`proposta:${p.id || p.versao}`)), pecas: (f.pecas || []).filter((p) => !fora.has(`peca:${p.url}`)), links: (f.links || []).filter((l) => !fora.has(`link:${l.url}`)) };
   const sec = (titulo, n, corpo, ic) => (corpo ? `<section class="sec" data-rail="${esc(ic)}" data-rotulo="${esc(titulo)}" data-n="${esc(n ?? "")}"><h3>${esc(titulo)}${n != null ? ` <b>${esc(n)}</b>` : ""}</h3>${cru(corpo)}</section>` : "");
   const topo = [];
   for (const id of equipe) { const p = mapa.nos.find((x) => x.id === `p:${id}`); if (p) topo.push(`<span class="chip pessoa" data-ir="${esc(p.id)}" title="${esc(t("file.team"))}">${esc(p.titulo)}</span>`); } // integrantes: clicar abre a pessoa
@@ -1234,7 +1240,7 @@ function fichaHTML(f, equipe = []) {
     if (d.origem) ch.push(filtroChip("origem", d.origem, t("file.via", { x: d.origem })));
     if (d.contato) ch.push(`<span class="chip">${esc(d.contato)}${d.decisor ? t("file.decides") : ""}</span>`);
     if (d.criado) ch.push(`<span class="chip">${t("file.since", { d: fmtData(d.criado) })}</span>`);
-    return `<div class="reg"><div class="tt">${esc(d.nome)}</div><div class="chips">${cru(ch.join(""))}</div>${d.proximo ? `<div class="prox">${t("file.next", { x: esc(d.proximo) })}${d.proximoEm ? ` · ${fmtData(d.proximoEm)}` : ""}</div>` : ""}</div>`;
+    return `<div class="reg">${cru(tirar("deal:" + d.id))}<div class="tt">${esc(d.nome)}</div><div class="chips">${cru(ch.join(""))}</div>${d.proximo ? `<div class="prox">${t("file.next", { x: esc(d.proximo) })}${d.proximoEm ? ` · ${fmtData(d.proximoEm)}` : ""}</div>` : ""}</div>`;
   }).join("");
   const contratos = (f.contratos || []).map((j) => {
     const no = mapa.nos.find((x) => x.id === `job-${j.id.slice(0, 8)}`);
@@ -1244,12 +1250,12 @@ function fichaHTML(f, equipe = []) {
     if (j.inicio) ch.push(`<span class="chip">${fmtData(j.inicio)}${j.fim ? ` → ${fmtData(j.fim)}` : ""}</span>`);
     if (j.pgto) ch.push(`<span class="chip ${/pend/i.test(j.pgto) ? "atrasada" : ""}">${t("file.payment", { x: esc(j.pgto.toLowerCase()) })}</span>`);
     const lk = [j.figma && `<a href="${hrefLink(j.figma)}" target="_blank" rel="noopener" title="Figma"><img data-icon="figma" alt="Figma" /></a>`, j.link && `<a href="${hrefLink(j.link)}" target="_blank" rel="noopener" title="${t("file.file")}"><img data-icon="${/drive\.google|docs\.google/.test(j.link) ? "drive" : "folder"}" alt="${t("file.file")}" /></a>`].filter(Boolean).join("");
-    return `<div class="reg"${no ? ` data-ir="${esc(no.id)}" title="${t("file.seeOnMap")}"` : ""}><div class="tt">${esc(j.titulo)}${cru(lk)}</div><div class="chips">${cru(ch.join(""))}</div></div>`;
+    return `<div class="reg"${no ? ` data-ir="${esc(no.id)}" title="${t("file.seeOnMap")}"` : ""}>${cru(tirar("contrato:" + j.id))}<div class="tt">${esc(j.titulo)}${cru(lk)}</div><div class="chips">${cru(ch.join(""))}</div></div>`;
   }).join("");
   const props = (f.propostas || []).map((p) => `<div class="reg"><div class="tt">${t("file.proposal", { v: esc(p.versao) })}${p.link ? `<a href="${hrefLink(p.link)}" target="_blank" rel="noopener"><img data-icon="external-link" alt="${t("common.open")}" /></a>` : ""}</div><div class="chips">${dinheiro(p.valor) ? `<span class="chip forte">${dinheiro(p.valor)}</span>` : ""}<span class="chip">${t("file.opens", { n: esc(p.aberturas) })}</span><span class="chip ${p.respondeu ? "ganho" : ""}">${p.respondeu ? t("file.replied") : t("file.noReply")}</span>${p.valida ? `<span class="chip">${t("file.validUntil", { d: fmtData(p.valida) })}</span>` : ""}</div></div>`).join("");
   const pecas = (f.pecas || []).map((p) => `<a class="lig" href="${hrefLink(p.url)}" target="_blank" rel="noopener"><img data-icon="figma" alt="" style="width:14px" /><span><em>${esc(p.formato || t("file.piece"))} · ${fmtData(p.em)}</em>${esc(p.nome)}</span></a>`).join("");
   const kv = [[t("file.onBoardAs"), f.nome], [t("file.folder"), f.drive]].filter(([, v]) => v).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
-  const linksTopo = f.links?.length ? `<div class="links linksTopo" aria-label="${esc(t("file.links"))}">${cru(f.links.map(linkMini).join(""))}</div>` : ""; // Drive, Figma, Linear…: sempre à mão, sob o logo
+  const linksTopo = f.links?.length ? `<div class="links linksTopo" aria-label="${esc(t("file.links"))}">${cru(f.links.map((l) => `<span class="miniCx">${cru(linkMini(l) + tirar("link:" + l.url))}</span>`).join(""))}</div>` : ""; // Drive, Figma, Linear…: sempre à mão, sob o logo
   return `<div class="ficha">${cru(linksTopo)}${topo.length ? `<div class="chips">${cru(topo.join(""))}</div>` : ""}`
     + sec(t("file.commercial"), f.deals?.length || null, deals, "handshake")
     + sec(t("file.contracts"), f.contratos?.length || null, contratos, "file-pen-line")
@@ -1274,7 +1280,7 @@ function abrir(n) {
   let h = `<h2>${esc(no.titulo)}</h2>`;
   if (srcImg(no.img)) { const im = imgs[no.id]; h += `<img class="img fade" src="${srcImg(no.img)}" alt="" decoding="async"${pronta(im) ? ` style="aspect-ratio:${esc(im.naturalWidth)}/${esc(im.naturalHeight)}"` : ""} />`; }
   else if (srcImg(logoDe(no))) h += `<img class="img logo fade" src="${srcImg(logoDe(no))}" alt="${esc(t("panel.logo", { x: no.titulo }))}" decoding="async" />`;
-  if (no.ficha) h += fichaHTML(no.ficha, no.equipe);
+  if (no.ficha) h += fichaHTML(no.ficha, no.equipe, no.nota?.fichaOculta);
   if (Array.isArray(no.cores)) h += `<div class="swatches">${no.cores.map((c) => `<span style="background:${corCss(c)}" title="${esc(c)}"></span>`).join("")}</div>`;
   const chips = [];
   if (no.tipo === "decisao") {
@@ -1335,8 +1341,16 @@ function abrir(n) {
     alvo.insertAdjacentHTML("afterend", `<div class="mesmos sec" style="margin:8px 0"><h3>${t("file.alsoCount", { x: esc(el.textContent) })} <b>${outros.length}</b></h3><div class="chips">${outros.length ? outros.map((n) => `<span class="chip forte" data-ir="${esc(n.id)}">${esc(n.titulo)}</span>`).join("") : `<span class="chip">${t("file.onlyThis")}</span>`}</div></div>`);
     for (const c of $("pCorpo").querySelectorAll(".mesmos [data-ir]")) c.onclick = () => irPara(c.dataset.ir);
   };
+  $("pCorpo").append(C().comentarios(no));
+  $("pColab")?.remove(); const bc = C().barra(no); bc.id = "pColab"; $("pFoco").before(bc);
+  for (const b of $("pCorpo").querySelectorAll("[data-tirar]")) b.onclick = (e) => { // célula da ficha: some, com desfazer
+    e.preventDefault(); e.stopPropagation();
+    const item = b.dataset.tirar, k = `/api/nota/${encodeURIComponent(C().chave(no))}`;
+    post(k, { ocultarFicha: item }, "PATCH").then(() => recarregar(no.id, b.closest("[data-rail]")?.dataset.rotulo)).then(() => toast(t("colab.cellHidden"), { rotulo: t("colab.undo"), fazer: () => post(k, { mostrarFicha: item }, "PATCH").then(() => recarregar(no.id)) })).catch((er) => toast(er.message));
+  };
   iconesEm($("pCorpo"));
   trilhoPainel();
+  C().tituloEditavel($("pCabeca").querySelector("h2") || $("pCorpo").querySelector("h2"), no);
   $("painel").classList.add("aberto"); document.body.classList.add("com-painel");
   $("abrirFonte") && ($("abrirFonte").onclick = () => fetch(`/api/mapa/${slug}/abrir/${no.id}`, { method: "POST" }).then((r) => toast(r.ok ? t("toast.openingExplorer") : t("toast.fileNotFound"))));
   $("bVale") && ($("bVale").onclick = () => patch(no.id, { revisadaEm: hoje }, t("toast.confirmed")));
@@ -1405,6 +1419,14 @@ const erroIA = (e) => (e.codigo === "semCreditos" && e.planos ? toast(e.message,
 async function patch(id, mud, msg) {
   const r = await post(`/api/mapa/${slug}/no/${id}`, mud, "PATCH"); atualizar(r.mapa); irPara(id);
   toast(r.erroComentario ? t("toast.commentFailed", { msg }) : r.comentadas?.length ? t("toast.commentedOn", { msg, ids: r.comentadas.join(", ") }) : msg);
+}
+// colaborar: o módulo nasce no primeiro uso (abrir() pode rodar antes desta linha no boot)
+let colab; const C = () => (colab ||= criarColaborar({ t, EU, slug, toast, post: (...a) => post(...a), pode, iconesEm, irPara: (id) => irPara(id), recarregar }));
+let MENCOES = []; const lerMencoes = () => fetch("/api/mencoes").then((r) => (r.ok ? r.json() : { mencoes: [] })).then((d) => (MENCOES = d.mencoes || [])).catch(() => {});
+async function recarregar(id, aba) {
+  const r = await fetch(`/api/mapa/${slug}`, { cache: "no-store" }).then((x) => x.json()); atualizar(r); lerMencoes();
+  if (id && mapa.nos.some((n) => n.id === id)) { irPara(id); if (aba) requestAnimationFrame(() => $("pTrilho").querySelector(`[aria-label="${CSS.escape(aba)}"]`)?.click()); }
+  else if (!id) fechar();
 }
 function atualizar(novo) {
   if (novo.agencia) AG = novo;
@@ -1749,7 +1771,8 @@ G.onEngineStop(() => {
 const camadas = iniciarCamadas({ // ganchos da paleta, do menu de contexto e da ajuda (ui/camadas.mjs); o resto mora lá
   $, t, EU, slug, G, glifo: glifoHTML, rotuloTipo, trocarVisao, setMarca, mostrarTudo, irPrevia, irPara, toast, abrir, focar, sairFoco, liberar, noGrafo: () => noGrafo(),
   mapa: () => mapa, AG: () => AG, visao: () => visao, selecionado: () => selecionado, marcaUnica: () => (F.f.marca.length === 1 ? F.f.marca[0] : null), focoNo: () => focoNo, fixos: () => fixos,
-  nos: () => mapa.nos.filter((n) => emEscopo(n)), trocarIcone: (n) => escolherIcone({ id: `no:${n.id}`, nome: n.titulo }),
+  nos: () => mapa.nos.filter((n) => emEscopo(n)), trocarIcone: (n) => escolherIcone({ id: `no:${n.id}`, nome: n.titulo }), colab: (acao, n, arg) => C().acoes[acao](n, arg), mencoes: () => MENCOES, ocultos: () => mapa.ocultos || [],
   marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
 });
+lerMencoes();
 window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)

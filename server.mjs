@@ -17,6 +17,7 @@ import { slugValido } from "./ui/seguro.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
 import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPrevia, cookie, origemLocal, COOKIE, COMO, WS, CONVITE } from "./scripts/identidade.mjs";
 import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.mjs";
+import { aplicarNotas, mudar as mudarNota, comentar, descomentar, chaveValida, marcaDaChave, mencoesDe } from "./scripts/notas.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
@@ -96,6 +97,9 @@ function memo() {
   return m;
 }
 const assinatura = (arqs) => arqs.map((f) => { try { const s = statSync(f); return `${s.mtimeMs}:${s.size}`; } catch { return "-"; } }).join("|");
+const arqNotas = () => join(ws().dados, "_notas.json");
+const lerNotas = () => { try { return JSON.parse(readFileSync(arqNotas(), "utf8")); } catch { return {}; } };
+const gravarNotas = (n) => { writeFileSync(arqNotas() + ".tmp", JSON.stringify(n, null, 2)); renameSync(arqNotas() + ".tmp", arqNotas()); };
 const todosDados = () => readdirSync(ws().dados).filter((f) => f.endsWith(".json")).sort().map((f) => join(ws().dados, f));
 function cacheado(chave, arqs, gerar, tipo = "application/json; charset=utf-8", mm = memo()) {
   const sig = `${arqs.join(",")}#${assinatura(arqs)}#${hoje()}`, m = mm.get(chave);
@@ -427,6 +431,8 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     const board = () => { try { return lerBoard(); } catch { return { tarefas: [] }; } };
     const proibido = (perm) => !!perm && !q.permite.has(perm) && json(res, 403, { erro: `Seu acesso não permite isto (${perm}).` });
     // dono na máquina: resposta inteira do cache; qualquer outro: a mesma resposta podada pro que pode ver
+    const euPessoa = (b) => q.pessoa || (local ? (b.pessoas || []).find((x) => x.papel === "dono")?.id || null : null); // o dono (na máquina ou entrado na nuvem) é a pessoa "dono" do board
+    const entregue = (slug, mp) => { const v = aplicarNotas(mp, lerNotas(), slug); return local ? v : podarMapa(v, q); };
     const servirMapa = (pk) => (local ? entregar(req, res, pk) : json(res, 200, podarMapa(JSON.parse(pk.buf), q)));
     if (req.method !== "GET" && req.method !== "HEAD") {
       memo().clear(); // qualquer escrita: o próximo GET recompõe
@@ -470,11 +476,29 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     if (p === "/api/eu" && req.method === "GET") {
       const pessoas = board().pessoas || [], nomeDe = (id) => pessoas.find((x) => x.id === id)?.nome || id;
       const quemDe = (x) => ({ pessoa: x.pessoa, nome: x.pessoa ? nomeDe(x.pessoa) : null, cargo: x.cargo, cargoNome: x.nome, permite: [...x.permite] });
-      return json(res, 200, { ...quemDe(q), local: local && !NUVEM, convida: !!local, ...(NUVEM && { nuvem: true, workspace: basename(ws().raiz), meu: idWorkspace(sub) }), previa: previa ? { como: previa.como, de: quemDe(previa.de) } : null,
+      return json(res, 200, { ...quemDe(q), eu: euPessoa(board()), pessoas: pessoas.map((x) => ({ id: x.id, nome: x.nome })), local: local && !NUVEM, convida: !!local, ...(NUVEM && { nuvem: true, workspace: basename(ws().raiz), meu: idWorkspace(sub) }), previa: previa ? { como: previa.como, de: quemDe(previa.de) } : null,
         opcoesPrevia: (previa?.de || q).permite.has("previa") ? opcoesPrevia(lerAcessos(), nomeDe) : [] });
     }
     // ícone de cada categoria (tipo → nome no Phosphor), em dados/_icones.json
     if (p === "/api/icones" && req.method === "GET") return json(res, 200, lerIcones());
+    // ---------- notas: renomear, marcar, grifar, ocultar, comentar (scripts/notas.mjs) ----------
+    if (p === "/api/mencoes" && req.method === "GET") return json(res, 200, { mencoes: mencoesDe(lerNotas(), euPessoa(board())) });
+    if ((m = p.match(/^\/api\/nota\/([^/]+)(?:\/comentario(?:\/([\w-]+))?)?$/)) && ["PATCH", "POST", "DELETE"].includes(req.method)) {
+      const chave = decodeURIComponent(m[1]), comentario = p.includes("/comentario");
+      if (!chaveValida(chave)) return json(res, 400, { erro: "Item inválido." });
+      const b = board(), marca = marcaDaChave(chave, b);
+      if (marca && !veMarca(q, marca, b)) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
+      const notas = lerNotas(); let nota, extra = {};
+      if (!comentario && req.method === "PATCH") { if (proibido("capturar")) return; nota = mudarNota(notas[chave], await corpo(req)); }
+      else if (comentario && req.method === "POST" && !m[2]) {
+        const d = await corpo(req), eu = euPessoa(b), pes = (b.pessoas || []).find((x) => x.id === eu), autor = { pessoa: eu, nome: pes?.nome || q.nome };
+        const r = comentar(notas[chave], { texto: d.texto, autor, pessoas: b.pessoas || [] }); nota = r.nota; extra = { comentario: r.comentario };
+      } else if (comentario && req.method === "DELETE" && m[2]) nota = descomentar(notas[chave], m[2], { pessoa: euPessoa(b), admin: local || q.permite.has("todasMarcas") && q.permite.has("capturar") });
+      else return json(res, 405, { erro: "Método não aceito." });
+      if (nota) notas[chave] = nota; else delete notas[chave];
+      gravarNotas(notas); memo().clear();
+      return json(res, 200, { chave, nota: nota || null, ...extra });
+    }
     if (p === "/api/icones" && req.method === "PUT") {
       const { tipo, icone } = await corpo(req), ic = lerIcones();
       if (!/^([a-z]+|no:[A-Za-z0-9_.:@-]{1,120})$/.test(tipo || "")) return json(res, 400, { erro: "tipo inválido" }); // categoria ("projeto") ou um item só ("no:<id>")
@@ -493,7 +517,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       if (local) return entregar(req, res, pk);
       const b = board(); return json(res, 200, JSON.parse(pk.buf).filter((i) => i.slug === "agencia" || veMarca(q, i.slug, b)));
     }
-    if (p === "/api/mapa/agencia" && req.method === "GET") return servirMapa(cacheado("agencia", [...todosDados(), ws().configArq], agencia));
+    if (p === "/api/mapa/agencia" && req.method === "GET") return servirMapa(cacheado("agencia", [...todosDados(), ws().configArq], () => aplicarNotas(agencia(), lerNotas(), "agencia")));
     if ((m = p.match(/^\/api\/licao\/([\w-]+)$/)) && req.method === "PATCH") {
       const arq = join(ws().dados, "_licoes.json"); const d = JSON.parse(readFileSync(arq, "utf8"));
       const l = d.licoes.find((x) => x.id === m[1]); if (!l) return json(res, 404, { erro: "lição não existe" });
@@ -503,11 +527,11 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)$/)) && req.method === "GET") {
       if (!existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
       if (!veMarca(q, m[1], board())) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
-      return servirMapa(cacheado(`mapa:${m[1]}`, [arqMapa(m[1]), join(ws().dados, "_board.json")], () => comDemandas(m[1], lerMapa(m[1]))));
+      return servirMapa(cacheado(`mapa:${m[1]}`, [arqMapa(m[1]), join(ws().dados, "_board.json"), arqNotas()], () => aplicarNotas(comDemandas(m[1], lerMapa(m[1])), lerNotas(), m[1])));
     }
 
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/decisao$/)) && req.method === "POST") {
-      const mapa = lerMapa(m[1]), d = await corpo(req); const no = inserirDecisao(mapa, d, d.via === "agente" ? "agente" : "manual"); /* via MCP fica marcado: dá pra revisar o que agente escreveu */ gravarMapa(m[1], mapa); return json(res, 200, { no, mapa: local ? mapa : podarMapa(mapa, q) });
+      const mapa = lerMapa(m[1]), d = await corpo(req); const no = inserirDecisao(mapa, d, d.via === "agente" ? "agente" : "manual"); /* via MCP fica marcado: dá pra revisar o que agente escreveu */ gravarMapa(m[1], mapa); return json(res, 200, { no, mapa: entregue(m[1], mapa) });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/no\/([\w-]+)$/)) && req.method === "PATCH") {
       const mapa = lerMapa(m[1]); const no = mapa.nos.find((n) => n.id === m[2]);
@@ -523,7 +547,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
           for (const t of tarefas) { await chamar("tasks_comment", { issue_id: t.uid || t.id, texto: `Decisão registrada no Visant Atlas: **${no.titulo}**\n\n${mud.resposta}` }); comentadas.push(t.id); }
         } catch (e) { erroComentario = e.message; }
       }
-      const mc = comDemandas(m[1], mapa); return json(res, 200, { no, mapa: local ? mc : podarMapa(mc, q), comentadas, erroComentario });
+      const mc = comDemandas(m[1], mapa); return json(res, 200, { no, mapa: entregue(m[1], mc), comentadas, erroComentario });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/substituir\/([\w-]+)$/)) && req.method === "POST") {
       const mapa = lerMapa(m[1]); const velha = mapa.nos.find((n) => n.id === m[2]);
@@ -533,25 +557,25 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       const nova = inserirDecisao(mapa, { ...velha, ...d, alvos, quando: hoje(), status: "vigente" }, "manual");
       velha.status = "substituida"; velha.substituidaPor = nova.id;
       mapa.arestas.push({ de: nova.id, para: velha.id, tipo: "substitui" });
-      gravarMapa(m[1], mapa); return json(res, 200, { no: nova, mapa: local ? mapa : podarMapa(mapa, q) });
+      gravarMapa(m[1], mapa); return json(res, 200, { no: nova, mapa: entregue(m[1], mapa) });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/extrair$/)) && req.method === "POST") {
       const mapa = lerMapa(m[1]); const { texto, origem } = await corpo(req);
       if (!texto?.trim()) return json(res, 400, { erro: "cole algum texto" });
       const novas = await extrair(mapa, texto, origem);
-      mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: local ? mapa : podarMapa(mapa, q) });
+      mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: entregue(m[1], mapa) });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/sugerir$/)) && req.method === "POST") {
       if (!iaPronta()) return json(res, 400, { erro: "Nenhuma IA configurada no Atlas", codigo: "semIA" });
       const mapa = lerMapa(m[1]), { eixo } = await corpo(req);
       const novas = await sugerir(mapa, eixoValido(eixo) ? eixo : null);
-      mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: local ? mapa : podarMapa(mapa, q) });
+      mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: entregue(m[1], mapa) });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/sugestao$/)) && req.method === "POST") { // o agente (MCP) sugere; a pessoa aceita na árvore
       const mapa = lerMapa(m[1]), { sugestoes } = await corpo(req);
       const novas = pendentesSugestao(mapa, Array.isArray(sugestoes) ? sugestoes : [], "agente");
       if (!novas.length) return json(res, 400, { erro: "Nenhuma sugestão válida: cada uma precisa de título e de base (ids de decisões ou referências que existem)." });
-      mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: local ? mapa : podarMapa(mapa, q) });
+      mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: entregue(m[1], mapa) });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/pendente\/(\w+)$/)) && (req.method === "POST" || req.method === "DELETE")) {
       const mapa = lerMapa(m[1]); const i = (mapa.pendentes || []).findIndex((x) => x.pid === m[2]);
@@ -567,7 +591,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
           no = aberta;
         } else no = inserirDecisao(mapa, { ...pend, ...(await corpo(req)), fonte: pend.origem }, "ia+confirmado");
       }
-      gravarMapa(m[1], mapa); return json(res, 200, { no, mapa: local ? mapa : podarMapa(mapa, q) });
+      gravarMapa(m[1], mapa); return json(res, 200, { no, mapa: entregue(m[1], mapa) });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/abrir\/([\w-]+)$/)) && req.method === "POST") {
       // Só na própria máquina: mostra o arquivo-fonte do nó no gerenciador de arquivos (só caminhos dentro da pasta do cliente).
