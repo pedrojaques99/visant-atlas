@@ -365,6 +365,7 @@
   "dir.axis.grafismo": "Graphics",
   "dir.axis.materia": "Material",
   "dir.axis.voz": "Voice",
+  "account.menu": "Account",
   "account.signIn": "Sign in with Visant",
   "account.signOut": "Sign out of Visant",
   "account.as": "Signed in as {x}",

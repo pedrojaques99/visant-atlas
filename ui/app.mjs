@@ -65,10 +65,6 @@ const PH = { banknote: "money", bookmark: "bookmark-simple", bot: "robot", brush
   "pen-tool": "pen-nib", "refresh-cw": "arrows-clockwise", search: "magnifying-glass", server: "hard-drives", sparkles: "sparkle", "square-kanban": "kanban",
   "text-cursor-input": "cursor-text", trees: "tree", type: "text-t", video: "video-camera", pointer: "cursor" };
 const LOGO_SOFT = { figma: "https://cdn.simpleicons.org/figma", linear: "https://cdn.simpleicons.org/linear", drive: "https://cdn.simpleicons.org/googledrive", board: "/midia/_logos/visant.png" };
-$("tema").querySelectorAll("button").forEach((b) => {
-  b.setAttribute("aria-pressed", String(b.dataset.t === TEMA));
-  b.onclick = () => { if (b.dataset.t === TEMA) return; try { localStorage.setItem("atlas.tema", b.dataset.t); } catch {} const u = new URLSearchParams(location.search); u.set("tema", b.dataset.t); location.search = u; };
-});
 const svgTxt = {}, icones = {};
 let redesenhar = () => {}, acordar = () => {};
 function icone(nome, cor = COR.text, peso = "regular") {
@@ -1567,25 +1563,58 @@ G.onEngineStop(() => {
   const pequeno = (b.x - a.x) < innerWidth * 0.45 && (b.y - a.y) < (innerHeight - 140) * 0.6 && G.zoom() < ZOOM_MAX * 0.95;
   if (saiu || pequeno) enquadrar(600, 110, f);
 }); // rede: se o motor não tickar (grafo vazio), aparece mesmo assim
-// ---------- Entrar com Visant (opcional: só mostra quem é; nada no Atlas depende disso) ----------
+// ---------- Perfil no topo: dois botões só: o menu da conta (ou "Entrar") e o tema ----------
+// Entrar com Visant é opcional: nada no Atlas depende disso. O tema vale com ou sem login.
 (async () => {
   const el = $("conta"), aviso = params.get("visant");
   if (aviso) { toast(t(aviso === "recusado" ? "account.denied" : "account.error")); const u = new URLSearchParams(location.search); u.delete("visant"); history.replaceState(null, "", "?" + u); }
   const r = await fetch("/api/auth/visant/eu").then((x) => (x.ok ? x.json() : null)).catch(() => null);
-  if (!r || (!r.conta && !r.disponivel)) return;
-  // dono do workspace: baixar o zip e trocar o workspace por um zip (ida e volta local ↔ nuvem)
-  const zipBtns = EU.convida && !EU.previa ? `<button id="btnZip" aria-label="${t("account.zip")}" title="${t("account.zip")}"><img data-icon="ph:download-simple" alt="" /></button><button id="btnImportar" aria-label="${t("account.import")}" title="${t("account.import")}"><img data-icon="ph:upload-simple" alt="" /></button><input type="file" id="arqImportar" accept=".zip,application/zip" hidden />` : "";
-  if (!r.conta) {
-    el.innerHTML = `${zipBtns ? `<div class="dock conta">${cru(zipBtns)}</div>` : ""}<a class="btn sec" id="btnEntrar" href="/api/auth/visant/entrar" aria-label="${t("account.signIn")}"><img data-icon="ph:sign-in" alt="" /><span class="rot">${t("account.signIn")}</span></a>`;
-  } else {
+  const dono = EU.convida && !EU.previa; // dono do workspace: baixar o zip e trocar o workspace por um zip (ida e volta local ↔ nuvem)
+  const fora = !!(r?.conta && EU.nuvem && EU.meu && EU.workspace !== EU.meu); // num workspace de convite
+  const item = (id, icone, rotulo) => `<button type="button" role="menuitem" id="${esc(id)}"><img data-icon="${esc(icone)}" alt="" /><span>${esc(rotulo)}</span></button>`;
+  const itens = [
+    dono ? item("btnZip", "ph:download-simple", t("account.zip")) : "",
+    dono ? item("btnImportar", "ph:upload-simple", t("account.import")) : "",
+    fora ? item("btnMeu", "ph:house", t("account.mine")) : "",
+    r?.conta ? item("btnSair", "ph:sign-out", t("account.signOut")) : "",
+  ].join("");
+  // botão 2: o tema, que mostra pra onde vai (o outro)
+  const outro = TEMA === "caderno" ? "padrao" : "caderno";
+  const temaBtn = `<button type="button" class="tema" id="btnTema" aria-label="${esc(t("theme." + outro))}" title="${esc(t("theme." + outro))}"><img data-icon="${outro === "caderno" ? "ph:notebook" : "ph:moon"}" alt="" /></button>`;
+  // botão 1: perfil (com foto e nome) quando logado; "Entrar" quando não; só "⋯" se há ações de dono sem login
+  let um = "";
+  if (r?.conta) {
     const c = r.conta, nome = c.nome || c.usuario || "";
     const av = srcImg(c.foto) ? `<img class="av" src="${srcImg(c.foto)}" alt="" referrerpolicy="no-referrer" />` : `<span class="av ini" aria-hidden="true">${esc(nome.slice(0, 1).toUpperCase())}</span>`;
-    const fora = EU.nuvem && EU.meu && EU.workspace !== EU.meu; // num workspace de convite
-    el.innerHTML = `<div class="dock conta" title="${esc(t("account.as", { x: nome }))}">${cru(av)}<span class="nm">${esc(nome)}</span>${cru(zipBtns)}${fora ? `<button id="btnMeu" aria-label="${t("account.mine")}" title="${t("account.mine")}"><img data-icon="ph:house" alt="" /></button>` : ""}<button id="btnSair" aria-label="${t("account.signOut")}" title="${t("account.signOut")}"><img data-icon="ph:sign-out" alt="" /></button></div>`;
-    if (fora) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
-    $("btnSair").onclick = async () => { await fetch("/api/auth/visant/sair", { method: "POST" }).catch(() => {}); location.reload(); };
+    um = `<button type="button" class="perfil" id="btnPerfil" aria-haspopup="menu" aria-expanded="false" aria-controls="menuConta" title="${esc(t("account.as", { x: nome }))}">${cru(av)}<span class="nm">${esc(nome)}</span><img class="seta" data-icon="ph:caret-down" alt="" /></button>`;
+  } else if (r?.disponivel) {
+    um = `<a class="btn sec" id="btnEntrar" href="/api/auth/visant/entrar" aria-label="${t("account.signIn")}"><img data-icon="ph:sign-in" alt="" /><span class="rot">${t("account.signIn")}</span></a>`;
   }
-  if (zipBtns) {
+  if (!um && itens) um = `<button type="button" class="perfil" id="btnPerfil" aria-haspopup="menu" aria-expanded="false" aria-controls="menuConta" aria-label="${esc(t("account.menu"))}" title="${esc(t("account.menu"))}"><img data-icon="ph:dots-three" alt="" /></button>`;
+  const menu = itens && r?.conta !== undefined ? `<div class="dock menuConta" id="menuConta" role="menu" hidden>${cru(itens)}${dono ? `<input type="file" id="arqImportar" accept=".zip,application/zip" hidden />` : ""}</div>` : "";
+  // quem entra com o link dentro do dock não ganha um dock dentro de outro: o "Entrar" fica ao lado
+  const ehLink = um.startsWith("<a ");
+  el.innerHTML = `${cru(ehLink ? um : "")}<div class="dock conta">${cru(ehLink ? "" : um)}${cru(temaBtn)}</div>${cru(menu)}`;
+  el.style.display = "flex"; el.style.gap = "8px"; el.style.alignItems = "center";
+
+  $("btnTema").onclick = () => { try { localStorage.setItem("atlas.tema", outro); } catch {} const u = new URLSearchParams(location.search); u.set("tema", outro); location.search = u; };
+
+  const gatilho = $("btnPerfil"), painel = $("menuConta");
+  if (gatilho && painel) {
+    const abre = (v) => { painel.hidden = !v; gatilho.setAttribute("aria-expanded", String(v)); if (v) painel.querySelector("button")?.focus(); };
+    gatilho.onclick = () => abre(painel.hidden);
+    document.addEventListener("pointerdown", (e) => { if (!painel.hidden && !el.contains(e.target)) abre(false); });
+    painel.addEventListener("keydown", (e) => {
+      const bs = [...painel.querySelectorAll("button")], i = bs.indexOf(document.activeElement);
+      if (e.key === "Escape") { abre(false); gatilho.focus(); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); bs[(i + 1) % bs.length]?.focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length]?.focus(); }
+    });
+    painel.addEventListener("click", (e) => { if (e.target.closest("button")) abre(false); });
+  }
+  if (fora) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
+  if (r?.conta) $("btnSair").onclick = async () => { await fetch("/api/auth/visant/sair", { method: "POST" }).catch(() => {}); location.reload(); };
+  if (dono) {
     $("btnZip").onclick = () => { location.href = "/api/workspace/zip"; };
     $("btnImportar").onclick = () => $("arqImportar").click();
     $("arqImportar").onchange = async (e) => {
