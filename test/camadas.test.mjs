@@ -164,7 +164,8 @@ test("every bound shortcut parses and fires through tinykeys", () => {
   assert.deepEqual(ligar.map(([s]) => s).sort(), ["$mod+k", "/", "[Shift]+?"].sort());
   const disparos = [], handler = createKeybindingsHandler(Object.fromEntries(ligar.map(([s, id]) => { parseKeybinding(s); return [s, () => disparos.push(id)]; })), { ignore: () => false });
   const tecla = (key, code, mods = []) => ({ key, code, getModifierState: (m) => mods.includes(m) });
-  handler(tecla("k", "KeyK", ["Control"])); handler(tecla("/", "Slash")); handler(tecla("?", "Slash", ["Shift"])); handler(tecla("?", "Slash"));
+  handler(tecla("k", "KeyK", [process.platform === "darwin" ? "Meta" : "Control"])); // $mod é Cmd no Mac e Ctrl no resto
+   handler(tecla("/", "Slash")); handler(tecla("?", "Slash", ["Shift"])); handler(tecla("?", "Slash"));
   assert.deepEqual(disparos, ["paleta.abrir", "paleta.abrir", "ajuda.abrir", "ajuda.abrir"]); // ? vale com Shift e sem (layouts em que o ? não pede Shift)
 });
 
