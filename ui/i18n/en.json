@@ -249,6 +249,7 @@
   "file.contracts": "Contracts",
   "file.proposals": "Proposals",
   "file.delivered": "Delivered pieces",
+  "file.team": "On the project",
   "file.links": "Links",
   "file.seeAllWith": "See all with {x}",
   "file.alsoCount": "{x} · also",

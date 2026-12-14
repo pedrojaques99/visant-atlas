@@ -227,6 +227,7 @@ ${recusadas}`;
 }
 
 /** Ficha do board (cadastro, comercial, contratos, links) do cliente ligado a este mapa. */
+const equipeDe = (slug) => { try { return lerBoard().clientes.find((c) => c.mapa === slug || c.id === slug)?.equipe || []; } catch { return []; } }; // integrantes fixos do projeto (à mão no _board.json), além de quem tem tarefa
 const fichaDe = (slug) => { try { return lerBoard().clientes.find((c) => c.mapa === slug || c.id === slug)?.ficha; } catch { return undefined; } };
 const marcas = () => readdirSync(ws().dados).filter((f) => f.endsWith(".json") && !f.startsWith("_")).map((f) => f.slice(0, -5));
 
@@ -242,18 +243,19 @@ function agencia() {
     cores[s] = cor;
     // "mesmo": um nó que é a própria organização ("agencia") ou uma pessoa do time ("p:<id>") se funde ao nó dela em vez de repetir.
     const ref = (id) => { const n = mp.nos.find((x) => x.id === id); return n?.mesmo || `${s}:${id}`; };
-    for (const n of mp.nos.filter((n) => !n.mesmo)) nos.push({ ...n, id: `${s}:${n.id}`, marca: s, marcaNome: mp.marca, origem: { slug: s, id: n.id }, raiz: false, raizMarca: !!n.raiz, coresMarca: cor, logo: n.raiz ? mp.logo : undefined, ficha: n.raiz ? fichaDe(s) : undefined });
+    for (const n of mp.nos.filter((n) => !n.mesmo)) nos.push({ ...n, id: `${s}:${n.id}`, marca: s, marcaNome: mp.marca, origem: { slug: s, id: n.id }, raiz: false, raizMarca: !!n.raiz, coresMarca: cor, logo: n.raiz ? mp.logo : undefined, ficha: n.raiz ? fichaDe(s) : undefined, ...(n.raiz && equipeDe(s).length ? { equipe: equipeDe(s) } : {}) });
     for (const a of mp.arestas) arestas.push({ de: ref(a.de), para: ref(a.para), tipo: a.tipo });
     arestas.push({ de: `${s}:raiz`, para: "agencia", tipo: "marca da casa" });
   }
   const board = JSON.parse(readFileSync(join(ws().dados, "_board.json"), "utf8"));
   const raizDe = (c) => (board.clientes.find((x) => x.id === c)?.mapa ? `${board.clientes.find((x) => x.id === c).mapa}:raiz` : `${c}:raiz`);
   for (const c of board.clientes.filter((c) => !c.mapa)) {
-    nos.push({ id: `${c.id}:raiz`, tipo: "marca", raizMarca: true, semMapa: true, marca: c.id, marcaNome: c.nome, titulo: c.nome, texto: "Cliente com demanda aberta, ainda sem mapa de decisões.", cor: c.cor, logo: c.logo, ficha: c.ficha });
+    nos.push({ id: `${c.id}:raiz`, tipo: "marca", raizMarca: true, semMapa: true, marca: c.id, marcaNome: c.nome, titulo: c.nome, texto: "Cliente com demanda aberta, ainda sem mapa de decisões.", cor: c.cor, logo: c.logo, ficha: c.ficha, ...(c.equipe?.length ? { equipe: c.equipe } : {}) });
     arestas.push({ de: `${c.id}:raiz`, para: "agencia", tipo: "cliente" });
   }
   for (const j of board.jobs) { nos.push({ id: j.id, tipo: "projeto", job: true, marca: j.cliente, titulo: j.titulo, texto: `Job no board · ${j.status}`, status: j.status, quando: j.data }); arestas.push({ de: j.id, para: raizDe(j.cliente), tipo: "de" }); }
   for (const p of board.pessoas) { nos.push({ id: `p:${p.id}`, tipo: "pessoa", time: true, pessoaId: p.id, titulo: p.nome, texto: p.papel, papel: p.papel, foto: p.foto }); if (p.papel === "dono") arestas.push({ de: `p:${p.id}`, para: "agencia", tipo: "dirige" }); }
+  for (const c of board.clientes) for (const p of c.equipe || []) arestas.push({ de: `p:${p}`, para: raizDe(c.id), tipo: "equipe" });
   for (const t of board.tarefas) {
     nos.push({ id: t.id, tipo: "tarefa", marca: t.cliente, respNome: board.pessoas.find((p) => p.id === t.resp)?.nome, respFoto: board.pessoas.find((p) => p.id === t.resp)?.foto, titulo: t.titulo, estado: t.estado, prazo: t.prazo, resp: t.resp, url: t.url, atrasada: t.prazo < new Date().toISOString().slice(0, 10) });
     arestas.push({ de: t.id, para: t.liga || (t.cliente ? raizDe(t.cliente) : "agencia"), tipo: t.liga ? "executa" : "de" });
@@ -280,7 +282,8 @@ function comDemandas(slug, mp) {
   const clientes = new Set(board.clientes.filter((c) => c.mapa === slug || c.id === slug).map((c) => c.id));
   // "mesmo" uma pessoa do time: o nó do mapa veste o nome e a foto dela
   for (const n of mp.nos) { const pes = n.mesmo?.startsWith("p:") && board.pessoas.find((p) => `p:${p.id}` === n.mesmo); if (pes) Object.assign(n, { titulo: pes.nome, foto: pes.foto, time: true, papel: pes.papel }); }
-  const r0 = mp.nos.find((n) => n.raiz); if (r0) r0.ficha = board.clientes.find((c) => c.mapa === slug || c.id === slug)?.ficha;
+  const cli = board.clientes.find((c) => c.mapa === slug || c.id === slug), r0 = mp.nos.find((n) => n.raiz);
+  if (r0) { r0.ficha = cli?.ficha; if (cli?.equipe?.length) r0.equipe = cli.equipe; }
   const raiz = mp.nos.find((n) => n.raiz)?.id, ids = new Set(mp.nos.map((n) => n.id)), hoje = new Date().toISOString().slice(0, 10);
   for (const t of board.tarefas.filter((t) => clientes.has(t.cliente))) {
     const pes = board.pessoas.find((p) => p.id === t.resp);
@@ -289,6 +292,11 @@ function comDemandas(slug, mp) {
     mp.arestas.push({ de: t.id, para: ids.has(alvo) ? alvo : raiz, tipo: alvo !== raiz ? "executa" : "de", board: true });
     if (pes && !ids.has(`p:${pes.id}`)) { mp.nos.push({ id: `p:${pes.id}`, board: true, time: true, tipo: "pessoa", pessoaId: pes.id, titulo: pes.nome, texto: pes.papel, papel: pes.papel, foto: pes.foto }); ids.add(`p:${pes.id}`); }
     if (pes) mp.arestas.push({ de: `p:${pes.id}`, para: t.id, tipo: "faz", board: true });
+  }
+  for (const id of cli?.equipe || []) { // integrantes do projeto: aparecem mesmo sem tarefa atribuída
+    const pes = board.pessoas.find((p) => p.id === id); if (!pes || !raiz) continue;
+    if (!ids.has(`p:${pes.id}`)) { mp.nos.push({ id: `p:${pes.id}`, board: true, time: true, tipo: "pessoa", pessoaId: pes.id, titulo: pes.nome, texto: pes.papel, papel: pes.papel, foto: pes.foto }); ids.add(`p:${pes.id}`); }
+    mp.arestas.push({ de: `p:${pes.id}`, para: raiz, tipo: "equipe", board: true });
   }
   return mp;
 }

@@ -59,3 +59,10 @@ test("token: arquivo guarda só o hash e acha a pessoa", () => {
 test("sem identidade não vê nada", () => {
   const m = podarMapa(mapa, null); assert.equal(m.nos.length, 0);
 });
+
+test("integrante do projeto vê a marca mesmo sem tarefa nela", () => {
+  const m2 = { ...mapa, nos: mapa.nos.map((n) => (n.id === "b:raiz" ? { ...n, equipe: ["bia"] } : n)) };
+  const ids = podarMapa(m2, quem(acessos, { pessoa: "bia" })).nos.map((n) => n.id);
+  assert.ok(ids.includes("b:raiz") && ids.includes("b:d1"), "a marca da equipe entra");
+  assert.ok(!ids.includes("T-2"), "a tarefa de outra pessoa continua fora");
+});

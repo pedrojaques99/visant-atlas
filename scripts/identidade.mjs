@@ -95,5 +95,6 @@ export function trocarToken(req, res, url, { nuvem = false } = {}) {
 export function veMarca(q, slug, board) {
   if (!q) return false;
   if (q.permite.has("todasMarcas")) return true;
+  if ((board.clientes || []).some((c) => (c.id === slug || c.mapa === slug) && c.equipe?.includes(q.pessoa))) return true; // integrante do projeto
   return (board.tarefas || []).some((t) => t.resp === q.pessoa && (t.cliente === slug || String(t.liga || "").startsWith(`${slug}:`)));
 }
