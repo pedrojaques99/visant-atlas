@@ -72,5 +72,8 @@ test("equipe vem dos integrantes do board; sem o campo, fica a que havia", async
   const id = (n) => ({ "Pedro Jaques": "pedro", "Flávia": "flavia" })[n] || null;
   assert.deepEqual(equipeDoBoard([{ nome: "Pedro Jaques" }, { nome: "Flávia" }, "Pedro Jaques"], id, ["ayss"]), ["pedro", "flavia"]);
   assert.deepEqual(equipeDoBoard(undefined, id, ["ayss"]), ["ayss"], "board antigo, sem membros: não apaga");
+  assert.deepEqual(equipeDoBoard([], id, ["ayss"]), [], "[] = projeto sem responsável: esvazia");
+  const vistos = []; const porEmail = (nome, email) => (vistos.push([nome, email]), email === "f@x.co" ? "flavia" : null);
+  assert.deepEqual(equipeDoBoard([{ nome: "Outro Nome", email: "f@x.co" }], porEmail, []), ["flavia"], "casa pelo e-mail, mesmo com nome diferente");
   assert.deepEqual(equipeDoBoard([], id, ["ayss"]), [], "board diz que não há ninguém: esvazia");
 });
