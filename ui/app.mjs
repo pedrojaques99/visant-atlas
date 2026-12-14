@@ -4,6 +4,8 @@ import { imgValida, linkValido, corValida } from "/ui/seguro.mjs";
 const { ForceGraph, d3: { forceCollide, forceRadial, forceY } } = window;
 import { arvore } from "/ui/direcao.mjs";
 import { iniciarCamadas, lerNoDaUrl } from "/ui/camadas.mjs"; // paleta Ctrl/⌘+K, menu de contexto e ajuda do ?
+import { criarFiltros } from "/ui/filtros-ui.mjs";
+import { DIMS, PRAZOS, passa, passaDim, casaTexto, quantos, mesclar, agrupar as agruparDem, AGRUPAR, ORDENAR } from "/ui/filtros.mjs";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s = "") => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -168,13 +170,13 @@ const ESTADOS = [
 ].map((e) => ({ ...e, nome: t(`state.${e.id}.name`), sub: t(`state.${e.id}.sub`, { dias: REVISAR_DIAS }) }));
 
 // ---------- estado ----------
-let mapa, selecionado = null, hover = null, busca = "", visao = params.get("visao") || "constelacao", lente = params.get("lente") || "", filtroEstado = null;
-let filtroMarca = params.get("marca") || null, AG = null, abaLat = "marcas", filtroDem = "todas", pessoasMarca = new Set();
+let mapa, selecionado = null, hover = null, visao = params.get("visao") || "constelacao", lente = params.get("lente") || "";
+let AG = null, abaLat = "marcas"; // marca, estado, tipo, resp, prazo, texto, agrupar e ordenar moram num lugar só: F (ui/filtros-ui.mjs)
 const imgs = {}, logos = {}, fotos = {};
 let revelado = 0; // instante em que o grafo apareceu (antes disso, imagem que chega não precisa de crossfade)
 // Na agência o mapa nasce operacional: marcas, projetos, tarefas, gente e lições. O resto (gosto, fontes, peças…) liga no filtro rápido.
 const PADRAO_AGENCIA = new Set(["marca", "projeto", "tarefa", "pessoa", "licao"]);
-const tipoLigado = Object.fromEntries(TIPOS.map((t) => [t.id, slug !== "agencia" || PADRAO_AGENCIA.has(t.id)]));
+const tipoPadrao = new Set(TIPOS.filter((tp) => slug !== "agencia" || PADRAO_AGENCIA.has(tp.id)).map((tp) => tp.id));
 const tipoDe = (n) => TIPOS.find((t) => t.teste(n));
 const pessoaCor = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 45% 46%)`; };
 const iniciais = (s) => s.replace(/[®™]/g, "").split(/[\s·—/-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
@@ -210,25 +212,72 @@ function emEscopo(n) {
   if (n.tipo === "pessoa") return false;
   return !!n.marca && ESC.marcas.has(n.marca);
 }
-/** Filtro por marca (agência): a marca, quem trabalha nela e as lições que ela gerou. */
-function daMarca(n) {
-  if (!filtroMarca || !mapa.agencia) return true;
-  if (n.id === "agencia") return false;
-  if (n.tipo === "pessoa") return pessoasMarca.has(n.id);
-  if (n.tipo === "licao") return (n.marcas || []).includes(filtroMarca);
-  return n.marca === filtroMarca;
+// ---------- filtros: UM modelo (ui/filtros.mjs) que o mapa, a legenda, o dock rápido e as Demandas leem e escrevem ----------
+const SELO = "selo:"; // valor de "estado" que vem dos selos da legenda (restrição, em aberto…); "atrasada" é o prazo
+const HOJE = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const porMapa = new WeakMap(); // índices por mapa: nascem uma vez e somem com ele
+const memoMapa = (chave, fazer) => { let m = porMapa.get(mapa); if (!m) porMapa.set(mapa, (m = {})); return (m[chave] ||= fazer()); };
+/** A marca, quem trabalha nela e as lições que ela gerou (na agência; no mapa de uma marca o filtro não se aplica). */
+function marcasDe(n) {
+  if (n.id === "agencia") return [];
+  if (n.tipo === "licao") return n.marcas || [];
+  if (n.tipo === "pessoa") return [...(memoMapa("pessoas", () => { const m = new Map(); for (const x of mapa.nos) if (x.tipo === "tarefa" && x.resp && x.marca) (m.get(`p:${x.resp}`) || m.set(`p:${x.resp}`, new Set()).get(`p:${x.resp}`)).add(x.marca); return m; }).get(n.id) || [])];
+  return n.marca ? [n.marca] : [];
 }
-const pessoasDe = (s) => new Set(mapa.nos.filter((t) => t.tipo === "tarefa" && t.marca === s).map((t) => `p:${t.resp}`));
+const CTX = {
+  hoje: HOJE, tipoPadrao,
+  get semQ() { return noGrafo(); }, // no grafo o texto só destaca; nas listas ele filtra
+  tipoDe: (n) => { const tp = tipoDe(n); return tp ? [tp.id] : []; },
+  estadosDe: (n) => [...(n.tipo === "tarefa" && n.estado ? [n.estado] : []), ...ESTADOS.filter((e) => e.id !== "atrasada" && e.teste(n)).map((e) => SELO + e.id)],
+  marcasDe, esqueleto: (n) => n.raiz || n.raizMarca || n.tipo === "projeto",
+  isento: (n, d) => d === "marca" ? !mapa.agencia : d === "tipo" ? visao === "demandas" || n.raiz || !tipoDe(n) : n.raiz || n.raizMarca || n.tipo === "projeto",
+};
+const daMarca = (n) => passaDim(n, F.f, CTX, "marca");
+const tipoOn = (id) => (F.f.tipo.length ? F.f.tipo.includes(id) : tipoPadrao.has(id));
+function universoFiltros() {
+  return memoMapa("universo", () => {
+    const marca = new Set(), resp = new Set(), estado = new Set();
+    for (const n of mapa.nos) {
+      if (mapa.agencia) for (const m of marcasDe(n)) marca.add(m);
+      if (n.tipo === "tarefa") { if (n.resp) resp.add(n.resp); if (n.estado) estado.add(n.estado); }
+    }
+    for (const e of ESTADOS) if (e.id !== "atrasada" && mapa.nos.some(e.teste)) estado.add(SELO + e.id);
+    return { marca, resp, estado, tipo: new Set(TIPOS.map((tp) => tp.id)) };
+  });
+}
+const ORDEM_ESTADO_ROT = ["Em aprovação", "Em progresso", "Agendado", "Stand-by"];
+function rotularFiltro(dim, v) {
+  const nos = (AG || mapa).nos, por = memoMapa("porId", () => new Map(mapa.nos.map((n) => [n.id, n])));
+  if (dim === "marca") { const r = memoMapa("raizes", () => new Map(nos.filter((n) => n.raizMarca).map((n) => [n.marca, n]))).get(v); return { rotulo: r?.titulo || v, no: r }; }
+  if (dim === "tipo") { const tp = TIPOS.find((x) => x.id === v); return { rotulo: tp?.nome || v, no: tp && (mapa.nos.find((n) => tp.teste(n) && !n.img && !n.cores) || mapa.nos.find(tp.teste)), ord: TIPOS.indexOf(tp) }; }
+  if (dim === "estado") { const e = v.startsWith(SELO) && ESTADOS.find((x) => SELO + x.id === v); return e ? { rotulo: e.nome, no: e.exemplo, ord: 10 + ESTADOS.indexOf(e) } : { rotulo: rot("taskState", v), ord: ORDEM_ESTADO_ROT.indexOf(v) < 0 ? 9 : ORDEM_ESTADO_ROT.indexOf(v) }; }
+  if (dim === "resp") { const p = por.get(`p:${v}`); return { rotulo: p?.titulo || mapa.nos.find((n) => n.tipo === "tarefa" && n.resp === v)?.respNome || v, no: p }; }
+  return { rotulo: t(`filter.prazo.${v}`), ord: PRAZOS.indexOf(v) };
+}
+const tarefasDoEscopo = () => mapa.nos.filter((n) => n.tipo === "tarefa" && emEscopo(n));
+const F = criarFiltros({
+  t, seletor, iconesEm, loc: LANG, ctx: () => CTX, universo: () => Object.fromEntries(Object.entries(universoFiltros()).map(([k, v]) => [k, [...v]])),
+  nos: () => (visao === "demandas" ? tarefasDoEscopo() : mapa.nos.filter(emEscopo)),
+  dims: () => (visao === "demandas" ? DIMS.filter((d) => d !== "tipo") : DIMS),
+  rotular: rotularFiltro,
+  contagem: () => { const base = visao === "demandas" ? tarefasDoEscopo() : mapa.nos.filter((n) => emEscopo(n) && !n.raiz); return { n: base.filter((n) => passa(n, F.f, CTX, visao === "demandas" ? "tipo" : "q")).length, total: base.length }; },
+  aoMudar: aoFiltro,
+});
+/** Qualquer mudança no modelo cai aqui: o mapa, a legenda, o dock, as listas e a URL redesenham a partir dele. */
+function aoFiltro(mudou) {
+  const soQ = mudou.every((d) => d === "q"), soVista = mudou.every((d) => d === "agrupar" || d === "ordenar");
+  if (!soQ && !soVista) { if (mudou.includes("marca")) fechar(); reaplicar(); legenda(); rapido(); if (mudou.includes("marca")) topo(); }
+  quadro(); urlSet();
+  if (!noGrafo() || soVista) return;
+  if (soQ) { const f = foco(); if (F.f.q && f.size) enquadrar(600, 120, (n) => f.has(n.id)); }
+  else if (!mudou.every((d) => d === "tipo")) setTimeout(() => enquadrar(700, 100, (n) => visivel(n) && emEscopo(n)), 80);
+}
 // visivel() roda por nó e por aresta a cada frame: guarda o resultado até um filtro mudar (reaplicar() limpa)
 const visMemo = new Map();
 function visivel(n) { let v = visMemo.get(n.id); if (v === undefined) visMemo.set(n.id, (v = visivelCru(n))); return v; }
 function visivelCru(n) {
-  if (!daMarca(n)) return false;
   if (focoViz && noGrafo() && !focoViz.has(n.id)) return false;
-  const t = tipoDe(n);
-  if (t && !tipoLigado[t.id] && !n.raiz) return false;
-  if (filtroEstado && !n.raiz && !n.raizMarca && n.tipo !== "projeto") { const e = ESTADOS.find((e) => e.id === filtroEstado); if (!e.teste(n)) return false; }
-  return true;
+  return passa(n, F.f, CTX, "q"); // marca, tipo, estado, responsável e prazo: o mesmo teste das contagens
 }
 
 // ---------- desenho único: mapa, legenda, painel e quadro ----------
@@ -436,13 +485,13 @@ let focoMemo = null;
 function foco() {
   const alvo = selecionado || hover;
   const viz = noGrafo() ? focoViz : null; // em foco, a vizinhança inteira fica acesa, não só os vizinhos diretos
-  if (focoMemo && focoMemo.alvo === alvo && focoMemo.busca === busca && focoMemo.mapa === mapa && focoMemo.viz === viz) return focoMemo.s;
+  if (focoMemo && focoMemo.alvo === alvo && focoMemo.busca === F.f.q && focoMemo.mapa === mapa && focoMemo.viz === viz) return focoMemo.s;
   const s = new Set();
-  if (busca) mapa.nos.forEach((n) => `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca) && s.add(n.id));
+  if (F.f.q) mapa.nos.forEach((n) => casaTexto(n, F.f.q) && s.add(n.id));
   if (alvo) { s.add(alvo.id); mapa.arestas.forEach((a) => { if (a.de === alvo.id) s.add(a.para); if (a.para === alvo.id) s.add(a.de); }); }
   const s1 = new Set(s); // o foco direto (alvo + vizinhos + busca): só ele tem rótulo garantido
   if (viz && (!alvo || viz.has(alvo.id))) viz.forEach((id) => s.add(id));
-  focoMemo = { alvo, busca, mapa, s, s1, viz };
+  focoMemo = { alvo, busca: F.f.q, mapa, s, s1, viz };
   return s;
 }
 
@@ -553,17 +602,18 @@ function legendaTipos() {
   const exemplo = (t) => mapa.nos.find((n) => t.teste(n) && emEscopo(n) && (t.id === "marca" ? logoDe(n) : !n.img && !n.cores && n.status !== "substituida" && n.status !== "aberta")) || mapa.nos.find((n) => t.teste(n) && emEscopo(n));
   $("legGrupos").innerHTML = `<h4 class="comAcao">${t("legend.onMap")}${pode("editarIcones") ? `<button class="mini" id="lgIcones" aria-pressed="${esc(editandoIcones)}">${editandoIcones ? t("icons.done") : t("icons.edit")}</button>` : ""}</h4>${editandoIcones ? `<p class="dica lgDica">${t("icons.hint")}</p>` : ""}<div id="lgT"${editandoIcones ? ' class="editando"' : ""}></div>${estados.length ? `<h4>${t("legend.states")}</h4><div id="lgE"></div>` : ""}`;
   for (const t of tipos) {
-    const b = document.createElement("button"); b.className = "item"; b.setAttribute("aria-pressed", tipoLigado[t.id]);
+    const b = document.createElement("button"); b.className = "item"; b.setAttribute("aria-pressed", tipoOn(t.id));
     b.append(glifoHTML(exemplo(t), 13)); b.insertAdjacentHTML("beforeend", `<span>${esc(t.nome)}<small>${esc(t.sub)}</small></span>${num(`lt:${t.id}`, conta(t.teste))}`);
     b.onclick = (e) => (editandoIcones ? escolherIcone(t) : alternarTipo(t.id, e.shiftKey));
     $("lgT").append(b);
   }
   $("lgIcones") && ($("lgIcones").onclick = () => { editandoIcones = !editandoIcones; legendaTipos(); });
   for (const e of estados) {
-    const b = document.createElement("button"); b.className = "item estado" + (filtroEstado === e.id ? " so" : ""); b.setAttribute("aria-pressed", filtroEstado === e.id || !filtroEstado);
+    const [dim, valor] = e.id === "atrasada" ? ["prazo", "atrasadas"] : ["estado", SELO + e.id], noFiltro = F.f.estado.length + F.f.prazo.length > 0, marcado = F.f[dim].includes(valor);
+    const b = document.createElement("button"); b.className = "item estado" + (marcado ? " so" : ""); b.setAttribute("aria-pressed", marcado || !noFiltro);
     b.append(glifoHTML(e.exemplo, 13)); b.insertAdjacentHTML("beforeend", `<span>${esc(e.nome)}<small>${esc(e.sub)}</small></span>${num(`le:${e.id}`, conta(e.teste))}`);
-    b.title = filtroEstado === e.id ? t("legend.showAll") : t("legend.showOnly", { name: e.nome.toLocaleLowerCase(LANG) });
-    b.onclick = () => { filtroEstado = filtroEstado === e.id ? null : e.id; legenda(); rapido(); reaplicar(); quadro(); if (filtroEstado && visao !== "quadro") setTimeout(() => enquadrar(600, 100, visivel), 60); };
+    b.title = marcado ? t("legend.showAll") : t("legend.showOnly", { name: e.nome.toLocaleLowerCase(LANG) });
+    b.onclick = () => F.alternar(dim, valor);
     $("lgE").append(b);
   }
 }
@@ -592,11 +642,11 @@ function trilho() {
     return b;
   };
   const tot = { t: AG.nos.filter((n) => n.tipo === "tarefa").length, atr: AG.nos.filter((n) => n.tipo === "tarefa" && n.atrasada).length, ab: AG.nos.filter((n) => n.status === "aberta").length };
-  linha(AG.nos.find((n) => n.id === "agencia"), t("side.allBrands"), escM ? null : tot, mapa.agencia && !filtroMarca, () => (mapa.agencia ? setMarca(null) : (location.search = "?mapa=agencia")));
+  linha(AG.nos.find((n) => n.id === "agencia"), t("side.allBrands"), escM ? null : tot, mapa.agencia && !F.f.marca.length, () => (mapa.agencia ? setMarca(null) : (location.search = "?mapa=agencia")));
   for (const { n, c } of marcas) {
-    const atual = mapa.agencia ? filtroMarca === n.marca : slug === n.marca;
+    const atual = mapa.agencia ? F.f.marca.includes(n.marca) : slug === n.marca;
     const b = linha(n, n.titulo, c, atual, () => {
-      if (mapa.agencia) return setMarca(filtroMarca === n.marca ? null : n.marca);
+      if (mapa.agencia) return setMarca(F.f.marca.length === 1 && F.f.marca[0] === n.marca ? null : n.marca);
       location.search = n.semMapa ? `?mapa=agencia&marca=${qMapa(n.marca)}` : `?mapa=${qMapa(n.marca)}${visao !== "constelacao" ? `&visao=${visao}` : ""}`;
     });
     if (!mapa.agencia && !n.semMapa) b.onpointerenter = () => preBuscar(n.marca); // provável próximo passo: o mapa dessa marca
@@ -638,13 +688,13 @@ document.addEventListener("pointerover", (e) => { const a = e.target.closest?.('
 /** Filtro rápido: clique esconde/mostra; Shift+clique (ou de novo no único ligado) mostra só este tipo. */
 const tiposPresentes = () => TIPOS.filter((t) => mapa.nos.some((n) => t.teste(n) && emEscopo(n) && daMarca(n) && !n.raiz));
 function alternarTipo(id, solo) {
-  const ids = tiposPresentes().map((t) => t.id), ligados = ids.filter((i) => tipoLigado[i]);
-  if (solo) { const jaSo = ligados.length === 1 && ligados[0] === id; ids.forEach((i) => (tipoLigado[i] = jaSo || i === id)); }
-  else tipoLigado[id] = !tipoLigado[id];
-  aplicarTipos();
+  const ids = tiposPresentes().map((t) => t.id), ligados = ids.filter(tipoOn), on = new Set(TIPOS.filter((tp) => tipoOn(tp.id)).map((tp) => tp.id));
+  if (solo) { const jaSo = ligados.length === 1 && ligados[0] === id; for (const i of ids) (jaSo || i === id ? on.add(i) : on.delete(i)); }
+  else on.has(id) ? on.delete(id) : on.add(id);
+  // ligado igual ao padrão do mapa não é filtro: o modelo guarda só o que foge dele
+  F.aplicar({ tipo: TIPOS.every((tp) => on.has(tp.id) === tipoPadrao.has(tp.id)) ? [] : [...on] });
 }
-function mostrarTudo() { TIPOS.forEach((t) => (tipoLigado[t.id] = true)); filtroEstado = null; aplicarTipos(); }
-function aplicarTipos() { legenda(); topo(); reaplicar(); quadro(); }
+function mostrarTudo() { F.aplicar({ estado: [], prazo: [], tipo: tipoPadrao.size === TIPOS.length ? [] : TIPOS.map((tp) => tp.id) }); }
 function rapido() {
   const el = $("rapido"); el.hidden = !noGrafo(); // o quadro não usa as camadas de tipo: o dock lá só cobriria os cards
   if (el.hidden) return;
@@ -652,15 +702,15 @@ function rapido() {
   const presentes = tiposPresentes();
   const exemplo = (t) => mapa.nos.find((n) => t.teste(n) && emEscopo(n) && (t.id === "marca" ? logoDe(n) : !n.img && !n.cores && n.status !== "substituida" && n.status !== "aberta")) || mapa.nos.find((n) => t.teste(n));
   presentes.forEach((tp, i) => {
-    const qtd = mapa.nos.filter((n) => tp.teste(n) && emEscopo(n) && daMarca(n)).length;
-    const b = document.createElement("button"); b.className = "tg"; b.setAttribute("aria-pressed", tipoLigado[tp.id]);
+    const qtd = mapa.nos.filter((n) => tp.teste(n) && emEscopo(n) && passa(n, F.f, CTX, ["tipo", "q"])).length; // contagem facetada: o que sobra se este tipo ligar
+    const b = document.createElement("button"); b.className = "tg"; b.setAttribute("aria-pressed", tipoOn(tp.id));
     b.title = t("quick.title", { name: tp.nome }) + (i < 9 ? t("quick.key", { k: i + 1 }) : "");
     b.append(glifoHTML(exemplo(tp), 11));
     b.insertAdjacentHTML("beforeend", `<span>${esc(tp.curto)}</span>${num(`tg:${tp.id}`, qtd)}${i < 9 ? `<kbd>${esc(i + 1)}</kbd>` : ""}`);
     b.onclick = (e) => alternarTipo(tp.id, e.shiftKey);
     el.append(b);
   });
-  if (presentes.some((t) => !tipoLigado[t.id]) || filtroEstado) {
+  if (presentes.some((t) => !tipoOn(t.id)) || F.f.estado.length || F.f.prazo.length) {
     el.insertAdjacentHTML("beforeend", `<span class="sep"></span>`);
     const b = document.createElement("button"); b.className = "tg tudo"; b.innerHTML = `${t("quick.showAll")} <kbd>0</kbd>`; b.onclick = mostrarTudo; el.append(b);
   }
@@ -673,11 +723,7 @@ document.addEventListener("keydown", (e) => {
   if (i >= 0 && i < 9 && t) alternarTipo(t.id, e.shiftKey);
 });
 document.addEventListener("keydown", (e) => { if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && !e.target.closest("input, textarea, select") && !$("dlg").open && noGrafo()) { const t = tiposPresentes()[Number(e.code.slice(5)) - 1]; if (t) alternarTipo(t.id, true); } });
-function setMarca(s) {
-  filtroMarca = s || null; pessoasMarca = s ? pessoasDe(s) : new Set();
-  urlSet(); fechar(); reaplicar(); legenda(); topo(); quadro();
-  if (noGrafo()) setTimeout(() => enquadrar(700, 110, (n) => visivel(n) && emEscopo(n)), 80);
-}
+const setMarca = (s) => F.aplicar({ marca: s ? [s] : [] });
 const rotLeg = () => { const r = $("legenda").classList.contains("fechada") ? t("side.show") : t("side.hide"); $("legToggle").setAttribute("aria-label", r); $("legToggle").title = r; };
 // layout relacional: cada dock se posiciona pelo vizinho medido, não por coordenada fixa
 const medirLayout = () => {
@@ -744,9 +790,11 @@ function topo() {
     seletor($("lente"), { grupos, valor: comoAgora ? `como:${comoAgora}` : lente, rotulo: t("lens.label"), aoMudar: (v) => { if (v.startsWith("como:")) return irPrevia(v.slice(5)); lente = v; ESC = escopo(); urlSet(); legenda(); rapido(); quadro(); fechar(); if (visao !== "quadro") setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n) && visivel(n)), 80); } });
   }
 }
-function urlSet() { const u = new URLSearchParams({ mapa: slug }); if (visao !== "constelacao") u.set("visao", visao); if (lente) u.set("lente", lente); if (filtroMarca) u.set("marca", filtroMarca); history.replaceState(null, "", "?" + u); }
-function trocarVisao(v) { visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", !noGrafo(v)); $("quadro").classList.toggle("lista", v === "demandas" || v === "tempo" || v === "direcao"); barraFoco(); if (noGrafo(v)) { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } quadro(); }
-$("busca").oninput = (e) => { busca = e.target.value.trim().toLowerCase(); const f = foco(); if (busca && f.size && visao !== "quadro") enquadrar(600, 120, (n) => f.has(n.id)); quadro(); };
+function urlSet() { const u = new URLSearchParams(location.search); u.set("mapa", slug); visao !== "constelacao" ? u.set("visao", visao) : u.delete("visao"); lente ? u.set("lente", lente) : u.delete("lente"); F.paraUrl(u); history.replaceState(null, "", "?" + u); }
+function trocarVisao(v) { visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", !noGrafo(v)); $("quadro").classList.toggle("lista", v === "demandas" || v === "tempo" || v === "direcao"); barraFoco(); if (noGrafo(v)) { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } filtrosVista(); quadro(); }
+/** Filtros valem no mapa e nas Demandas (o menu e a barra do mapa somem nas outras visões, que só usam marca e busca). */
+function filtrosVista() { $("filtroDock").hidden = !(noGrafo() || visao === "demandas"); $("filtrosBarra").classList.toggle("fora", !noGrafo()); F.atualizar(); }
+$("busca").oninput = (e) => F.aplicar({ q: e.target.value });
 
 // ---------- quadro: organizar e operar ----------
 // "quem decide" é texto livre ("visant", "pendente: cliente"): um slug de marca vira o nome dela
@@ -756,7 +804,7 @@ function quadro() {
   if (visao === "tempo") return tempoLista();
   if (visao === "direcao") return direcaoLista();
   if (visao !== "quadro") return;
-  const vale = (n) => emEscopo(n) && daMarca(n) && (!busca /* camadas do grafo não valem aqui: na agência as decisões vêm desligadas e a coluna "esperando" ficava sempre vazia */ || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.marcaNome || ""}`.toLowerCase().includes(busca));
+  const vale = (n) => emEscopo(n) && daMarca(n) && casaTexto(n, F.f.q) /* camadas do grafo não valem aqui: na agência as decisões vêm desligadas e a coluna "esperando" ficava sempre vazia */;
   const T = (estado) => ({ tipo: "tarefa", id: "T", estado, titulo: "x" });
   // [chave, nome, exemplo do glifo, quem entra, tipos que a coluna recebe ao soltar]
   const tarefa = pode("moverTarefa") ? "tarefa" : "", decide = pode("capturar") ? "aberta decisao" : "";
@@ -887,41 +935,58 @@ async function reclassificar(n, d, kb, nomeCol) {
   } catch (e) { d.revert(); recontar(kb); toast(e.message); }
 }
 
-// ---------- demandas: tudo que está em produção, por marca ----------
-const FILTROS_DEM = [["todas", t("dem.all"), () => true], ["atrasadas", t("dem.late"), (n) => n.atrasada], ["aprovacao", t("dem.approval"), (n) => n.estado === "Em aprovação"], ["producao", t("dem.production"), (n) => ["Em progresso", "Agendado"].includes(n.estado)], ["parado", t("dem.stopped"), (n) => n.estado === "Stand-by"]];
+// ---------- demandas: tudo que está em produção, agrupado e ordenado como você pedir ----------
+// Os chips de cima são atalhos do mesmo modelo (estado + prazo): marcar um escreve o filtro, e o filtro vira chip na barra também.
+const FILTROS_DEM = [["todas", t("dem.all"), { estado: [], prazo: [] }], ["atrasadas", t("dem.late"), { estado: [], prazo: ["atrasadas"] }], ["aprovacao", t("dem.approval"), { estado: ["Em aprovação"], prazo: [] }], ["producao", t("dem.production"), { estado: ["Em progresso", "Agendado"], prazo: [] }], ["parado", t("dem.stopped"), { estado: ["Stand-by"], prazo: [] }]];
+const mesmoPreset = (p) => ["estado", "prazo"].every((d) => p[d].length === F.f[d].length && p[d].every((v) => F.f[d].includes(v)));
+let dem = null; // as peças nascem uma vez; mudar o filtro só atualiza por dentro (o polegar do segmented desliza em vez de a barra renascer)
 function demandasLista() {
   if (!AG) return aguardarAG($("quadro"), 8); // no mapa de uma marca o agrupamento usa os selos da agência
-  const base = mapa.nos.filter((n) => n.tipo === "tarefa" && emEscopo(n) && daMarca(n) && (!busca || `${n.titulo} ${n.id} ${n.respNome || ""}`.toLowerCase().includes(busca)));
-  const box = document.createElement("div"); box.className = "dem";
-  // o mesmo segmented do topo (uma peça só): o filtro troca só a lista, então o polegar desliza em vez de a barra renascer
-  const fil = document.createElement("visant-segmented"); fil.className = "filtros"; fil.setAttribute("aria-label", t("dem.filters"));
-  const corpo = document.createElement("div"); corpo.className = "demCorpo";
-  for (const [id, nome, tf] of FILTROS_DEM) {
-    const b = document.createElement("button"); b.value = id; b.setAttribute("aria-pressed", filtroDem === id); b.innerHTML = `${nome} ${num(`dem:${id}`, base.filter(tf).length)}`;
-    b.onclick = () => { if (filtroDem === id) return; filtroDem = id; for (const x of fil.querySelectorAll("button")) x.setAttribute("aria-pressed", x.value === id); demandasCorpo(corpo, base); iconesEm(corpo); surgir(corpo); };
-    fil.append(b);
+  const todas = tarefasDoEscopo(), lista = todas.filter((n) => passa(n, F.f, CTX));
+  if (!dem || !dem.box.isConnected) {
+    const box = document.createElement("div"); box.className = "dem";
+    const cab = document.createElement("div"); cab.className = "demTopo";
+    const fil = document.createElement("visant-segmented"); fil.className = "filtros"; fil.setAttribute("aria-label", t("dem.filters"));
+    for (const [id, , p] of FILTROS_DEM) { const b = document.createElement("button"); b.value = id; b.onclick = () => F.aplicar(p); fil.append(b); }
+    const vista = document.createElement("div"); vista.className = "demVista";
+    const barra = document.createElement("div"), corpo = document.createElement("div"); corpo.className = "demCorpo";
+    cab.append(fil, vista); box.append(cab, barra, corpo); F.barra(barra);
+    dem = { box, fil, vista, corpo, mostrada: "" };
   }
-  box.append(fil, corpo); demandasCorpo(corpo, base);
-  $("quadro").innerHTML = ""; $("quadro").append(box); iconesEm($("quadro")); surgir($("quadro"));
+  /* o segmented põe o próprio polegar como 1º filho: por isso querySelectorAll */ FILTROS_DEM.forEach(([id, nome, p], i) => { const b = dem.fil.querySelectorAll("button")[i]; b.setAttribute("aria-pressed", mesmoPreset(p)); b.innerHTML = `${esc(nome)} ${num(`dem:${id}`, quantos(todas, mesclar(F.f, p), CTX))}`; });
+  if (!dem.box.isConnected) { $("quadro").innerHTML = ""; $("quadro").append(dem.box); } // o segmented mede os botões ao entrar: eles já chegam com texto
+  const chaveVista = `${F.vista.agrupar}|${F.vista.ordenar}`;
+  if (dem.mostrada !== chaveVista) { // agrupar e ordenar: o mesmo seletor do "Ver como", um por escolha
+    dem.mostrada = chaveVista; dem.vista.replaceChildren();
+    for (const [chave, opcoes, rotulo] of [["agrupar", AGRUPAR, "dem.group"], ["ordenar", ORDENAR, "dem.sort"]]) {
+      const w = document.createElement("div"), s = document.createElement("div"), l = document.createElement("span"); w.className = "demSel"; s.className = "sel fim"; l.textContent = t(rotulo);
+      w.append(l, s); dem.vista.append(w);
+      seletor(s, { grupos: [{ titulo: "", ops: opcoes.map((v) => ({ valor: v, rotulo: t(`${rotulo}.${v}`) })) }], valor: F.vista[chave], rotulo: t(rotulo), semGlifoNoGatilho: true,
+        aoMudar: (v) => { dem.mostrada = `${chave === "agrupar" ? v : F.vista.agrupar}|${chave === "ordenar" ? v : F.vista.ordenar}`; F.aplicar({ [chave]: v }); } });
+    }
+  }
+  demandasCorpo(dem.corpo, lista); iconesEm(dem.corpo); iconesEm(dem.vista); surgir($("quadro"));
 }
-function demandasCorpo(box, base) {
+function demandasCorpo(box, lista) {
   box.innerHTML = "";
-  const teste = FILTROS_DEM.find((f) => f[0] === filtroDem)[2];
-  const itens = base.filter(teste).sort((a, b) => (b.atrasada ? 1 : 0) - (a.atrasada ? 1 : 0) || a.prazo.localeCompare(b.prazo));
-  const grupos = {}; for (const n of itens) (grupos[n.marca || "_"] ||= []).push(n);
-  const ordem = Object.entries(grupos).sort((a, b) => b[1].filter((n) => n.atrasada).length - a[1].filter((n) => n.atrasada).length || b[1].length - a[1].length);
-  if (!itens.length) box.insertAdjacentHTML("beforeend", `<p class="vazio">${t("dem.empty")}</p>`);
-  for (const [s, lista] of ordem) {
-    const raiz = AG.nos.find((x) => x.marca === s && x.raizMarca) || AG.nos.find((x) => x.id === "agencia");
+  if (!lista.length) return box.insertAdjacentHTML("beforeend", `<p class="vazio">${t("dem.empty")}</p>`);
+  const por = F.vista.agrupar;
+  const grupos = agruparDem(lista, por, { ordenar: F.vista.ordenar, hoje: HOJE, nomeMarca: (s) => rotularFiltro("marca", s).rotulo, loc: LANG });
+  for (const { chave: s, nos: itens } of grupos) {
     const sec = document.createElement("section"); sec.className = "grupo";
-    const h = document.createElement("h3"); h.append(glifoHTML(raiz, 15));
-    h.insertAdjacentHTML("beforeend", `${esc(s === "_" ? t("dem.internal") : raiz.titulo)} <b>${lista.length}</b>${mapa.agencia && raiz && !raiz.semMapa && s !== "_" ? `<a class="mini" href="?mapa=${esc(qMapa(s))}"><img data-icon="map" alt="" />${t("dem.brandMap")}</a>` : ""}`);
-    sec.append(h);
-    for (const n of lista) {
+    if (por !== "nenhum") {
+      const h = document.createElement("h3"), raiz = por === "marca" && (AG.nos.find((x) => x.marca === s && x.raizMarca) || AG.nos.find((x) => x.id === "agencia"));
+      const nome = por === "marca" ? (s === "_" ? t("dem.internal") : raiz.titulo) : por === "estado" ? (s === "_" ? t("dem.noState") : rot("taskState", s))
+        : por === "resp" ? (s === "_" ? t("dem.noOwner") : itens[0].respNome || s) : t(s === "depois" ? "dem.later" : `filter.prazo.${s}`);
+      if (raiz) h.append(glifoHTML(raiz, 15)); else if (por === "resp" && s !== "_") h.append(glifoHTML({ tipo: "pessoa", titulo: nome, foto: itens[0].respFoto }, 15));
+      h.insertAdjacentHTML("beforeend", `${esc(nome)} <b>${itens.length}</b>${por === "marca" && mapa.agencia && raiz && !raiz.semMapa && s !== "_" ? `<a class="mini" href="?mapa=${esc(qMapa(s))}"><img data-icon="map" alt="" />${t("dem.brandMap")}</a>` : ""}`);
+      sec.append(h);
+    }
+    for (const n of itens) {
       const ligada = mapa.arestas.find((a) => a.de === n.id && a.tipo === "executa"), dec = ligada && mapa.nos.find((x) => x.id === ligada.para);
       const r = document.createElement("div"); r.className = "linhaD"; r.setAttribute("role", "button"); r.tabIndex = 0; r.dataset.no = n.id;
       r.append(glifoHTML(n, 13));
-      r.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div><div class="sub">${esc(n.id)}${dec ? ` · ${t("dem.executes", { x: esc(dec.titulo) })}` : ""}</div></div>
+      r.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div><div class="sub">${esc(n.id)}${por !== "marca" && n.marcaNome ? ` · ${esc(n.marcaNome)}` : ""}${dec ? ` · ${t("dem.executes", { x: esc(dec.titulo) })}` : ""}</div></div>
         <span class="chip est"><i style="background:${cru(ESTADO_TAREFA[n.estado] || COR.muted)}"></i>${esc(rot("taskState", n.estado))}</span>
         ${cru(n.atrasada ? chipAtraso(n.prazo) : `<span class="chip">${esc(fmtData(n.prazo))}</span>`)}
         <span class="av"></span><a href="${hrefLink(n.url)}" target="_blank" rel="noopener" title="${t("common.openLinear")}" aria-label="${t("common.openLinear")}"><img data-icon="linear" alt="" /></a>`);
@@ -989,7 +1054,7 @@ function haQuanto(d) {
 function tempoLista() {
   const virou = new Map(), substitui = new Map();
   for (const a of mapa.arestas) if (a.tipo === "substitui") { virou.set(a.para, a.de); substitui.set(a.de, a.para); }
-  const base = mapa.nos.filter((n) => n.tipo === "decisao" && n.quando && emEscopo(n) && daMarca(n) && (!busca || `${n.titulo} ${n.oque || ""} ${n.porque || ""}`.toLowerCase().includes(busca)));
+  const base = mapa.nos.filter((n) => n.tipo === "decisao" && n.quando && emEscopo(n) && daMarca(n) && casaTexto(n, F.f.q));
   const testes = { todas: () => true, vigentes: (n) => n.status === "vigente", abertas: (n) => n.status === "aberta", mudancas: (n) => virou.has(n.id) || substitui.has(n.id) };
   const box = document.createElement("div"); box.className = "dem tempo";
   const fil = document.createElement("visant-segmented"); fil.className = "filtros"; fil.setAttribute("aria-label", t("time.filters"));
@@ -1048,7 +1113,7 @@ function direcaoLista() {
     return fim();
   }
   const a = arvore(mapa), escreve = pode("capturar");
-  const bate = (n) => !busca || `${n.titulo} ${n.oque || ""} ${n.texto || ""} ${n.porque || ""}`.toLowerCase().includes(busca);
+  const bate = (n) => casaTexto(n, F.f.q);
   const btnSug = (eixo, rot) => escreve ? `<button class="${eixo === "*" ? "btn" : "mais"}" data-sug="${esc(eixo)}" ${sugerindo ? "disabled" : ""} title="${esc(rot)}"><img data-icon="ph:sparkle" alt=""${eixo === "*" ? ` data-cor="${esc(COR.bg)}"` : ""} />${eixo === "*" || sugerindo === eixo ? `<span>${sugerindo === eixo ? t("dir.thinking") : esc(rot)}</span>` : ""}</button>` : "";
   box.innerHTML = `<div class="dRaiz"><div><h2>${esc(a.conceito.titulo)}</h2>${a.conceito.texto ? `<p>${esc(a.conceito.texto)}</p>` : ""}</div>${cru(btnSug("*", t("dir.suggest")))}</div>`;
   const tronco = document.createElement("div"); tronco.className = "tronco";
@@ -1060,7 +1125,7 @@ function direcaoLista() {
       ...r.abertas.filter(bate).map((n) => [n, "aberta"]), ...r.referencias.filter(bate).map((n) => [n, "ref"]),
     ];
     const sugs = r.sugestoes.filter(bate);
-    if (busca && !folhas.length && !sugs.length) continue;
+    if (F.f.q && !folhas.length && !sugs.length) continue;
     const sec = document.createElement("section"); sec.className = "ramo"; sec.dataset.eixo = r.id;
     const total = r.regras.length + r.vigentes.length + r.abertas.length + r.referencias.length;
     sec.innerHTML = `<h3><img data-icon="${esc(r.icone)}" alt="" />${t(`dir.axis.${r.id}`)} <small>${esc(total)}</small>${cru(btnSug(r.id, t("dir.suggestAxis", { x: t(`dir.axis.${r.id}`) })))}</h3>`;
@@ -1096,7 +1161,7 @@ function direcaoLista() {
     if (extra.length) { sec.insertAdjacentHTML("beforeend", extra.join("")); sec.querySelectorAll(".dExtra [data-ir]").forEach((b) => (b.onclick = () => abrir(por.get(b.dataset.ir)))); }
     tronco.append(sec);
   }
-  if (a.lacunas.length && !busca) tronco.insertAdjacentHTML("beforeend", `<section class="ramo lacunas"><h3><img data-icon="ph:circle-dashed" alt="" />${t("dir.noDirection")}</h3><div class="dExtra">${cru(a.lacunas.map((id) => escreve ? `<button class="troca" data-sug="${esc(id)}" ${sugerindo ? "disabled" : ""}><img data-icon="ph:plus" alt="" /><span>${sugerindo === id ? t("dir.thinking") : t(`dir.axis.${id}`)}</span></button>` : `<span class="troca"><span>${t(`dir.axis.${id}`)}</span></span>`).join(""))}</div></section>`);
+  if (a.lacunas.length && !F.f.q) tronco.insertAdjacentHTML("beforeend", `<section class="ramo lacunas"><h3><img data-icon="ph:circle-dashed" alt="" />${t("dir.noDirection")}</h3><div class="dExtra">${cru(a.lacunas.map((id) => escreve ? `<button class="troca" data-sug="${esc(id)}" ${sugerindo ? "disabled" : ""}><img data-icon="ph:plus" alt="" /><span>${sugerindo === id ? t("dir.thinking") : t(`dir.axis.${id}`)}</span></button>` : `<span class="troca"><span>${t(`dir.axis.${id}`)}</span></span>`).join(""))}</div></section>`);
   box.append(tronco);
   box.querySelectorAll("[data-sug]").forEach((b) => (b.onclick = () => pedirSugestao(b.dataset.sug)));
   fim();
@@ -1298,7 +1363,7 @@ function atualizar(novo) {
   if (novo.agencia) AG = novo;
   else if (!novo.nos.some((n) => n.board)) { const ids = new Set(novo.nos.map((n) => n.id)); novo.nos.push(...mapa.nos.filter((n) => n.board && !ids.has(n.id))); novo.arestas.push(...mapa.arestas.filter((a) => a.board)); } // demandas do board não são gravadas no mapa
   for (const n of novo.nos) if ((n.raiz || n.raizMarca) && !n.ficha) n.ficha = mapa.nos.find((x) => x.id === n.id)?.ficha;
-  mapa = novo; ESC = escopo(); if (focoNo) focoViz = vizinhanca(focoNo, focoPassos); visMemo.clear(); G.graphData(dadosGrafo()); legenda(); topo(); quadro(); acordar(); }
+  mapa = novo; ESC = escopo(); if (focoNo) focoViz = vizinhanca(focoNo, focoPassos); visMemo.clear(); G.graphData(dadosGrafo()); legenda(); topo(); quadro(); acordar(); F.atualizar(); }
 
 // ---------- revisar ----------
 function abrirRevisar() {
@@ -1395,13 +1460,14 @@ function enquadrar(ms = 700, pad = 90, filtro = () => true) {
 
 // ---------- seletor: porte vanilla do @visant/searchable-select ----------
 // Gatilho com o glifo de quem/o quê está escolhido; lista com busca, grupos e avatar à esquerda; teclado completo.
-function seletor(raiz, { grupos, valor, rotulo, aoMudar, aoApontar, busca, semGlifoNoGatilho }) {
-  const todas = grupos.flatMap((g) => g.ops);
+function seletor(raiz, { grupos, valor, rotulo, aoMudar, aoApontar, busca, semGlifoNoGatilho, multi, gatilho }) { // multi: a lista fica aberta e cada op diz se está marcada; gatilho: rótulo e ícone fixos
+  let todas = grupos.flatMap((g) => g.ops);
   const glifo = (o, px) => (o.no ? glifoHTML(o.no, px) : document.createElement("i"));
   raiz.innerHTML = `<button type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(rotulo)}"></button><div class="lista" role="listbox" aria-label="${esc(rotulo)}"></div>`;
   const [gat, lista] = raiz.children;
   let ativo = 0, filtro = "";
   const pintarGatilho = () => {
+    if (gatilho) { gat.replaceChildren(); gat.insertAdjacentHTML("beforeend", `<img data-icon="${esc(gatilho.icone)}" alt="" /><span>${esc(gatilho.rotulo)}</span>`); return iconesEm(gat); }
     const o = todas.find((x) => x.valor === valor) || todas[0]; gat.replaceChildren();
     if (!semGlifoNoGatilho) gat.append(glifo(o, 22));
     gat.insertAdjacentHTML("beforeend", `<span>${esc(o.rotulo)}</span><img class="chev" data-icon="chevron-down" alt="" />`); iconesEm(gat);
@@ -1417,7 +1483,7 @@ function seletor(raiz, { grupos, valor, rotulo, aoMudar, aoApontar, busca, semGl
       const ul = document.createElement("ul");
       for (const o of g.ops) {
         const li = document.createElement("li"); li.setAttribute("role", "option"); li.dataset.i = i; li.dataset.ativo = i === ativo ? "1" : "0";
-        li.setAttribute("aria-selected", String(o.valor === valor));
+        li.setAttribute("aria-selected", String(multi ? !!o.marcado : o.valor === valor)); li.classList.toggle("zero", o.q === 0);
         li.append(glifo(o, 22)); li.insertAdjacentHTML("beforeend", `<span>${esc(o.rotulo)}</span><span class="q">${esc(o.q ?? "")}</span>`);
         li.onpointermove = () => { if (ativo !== +li.dataset.i) { ativo = +li.dataset.i; lista.querySelectorAll("li").forEach((x) => (x.dataset.ativo = x === li ? "1" : "0")); } };
         li.onclick = () => escolher(o.valor);
@@ -1438,7 +1504,7 @@ function seletor(raiz, { grupos, valor, rotulo, aoMudar, aoApontar, busca, semGl
       pintarLista(); (c || lista).focus?.(); lista.querySelector('[data-ativo="1"]')?.scrollIntoView({ block: "nearest" });
     }
   };
-  const escolher = (v) => { abrir(false); gat.focus(); if (v === valor) return; valor = v; pintarGatilho(); aoMudar(v); };
+  const escolher = (v) => { if (multi) return aoMudar(v); abrir(false); gat.focus(); if (v === valor) return; valor = v; pintarGatilho(); aoMudar(v); };
   const tecla = (e) => {
     const planas = visiveis().flatMap((g) => g.ops);
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); abrir(false); gat.focus(); }
@@ -1451,6 +1517,7 @@ function seletor(raiz, { grupos, valor, rotulo, aoMudar, aoApontar, busca, semGl
   gat.onkeydown = (e) => { if (e.key === "ArrowDown" && !raiz.classList.contains("aberto")) { e.preventDefault(); abrir(true); } };
   document.addEventListener("pointerdown", (e) => { if (!raiz.contains(e.target)) abrir(false); });
   raiz.__escolher = escolher;
+  raiz.__atualizar = (g) => { grupos = g; todas = g.flatMap((x) => x.ops); if (raiz.classList.contains("aberto")) pintarLista(); };
   pintarGatilho();
 }
 
@@ -1524,7 +1591,9 @@ seletor($("trocaMapa"), { valor: slug, rotulo: t("mapPicker.label"), semGlifoNoG
 window.__corRaiz = mapa.cor || mapa.nos.find((n) => n.cores)?.cores.find(visivelNoEscuro) || COR.text; // tempero: o anel da raiz usa a cor da própria marca
 document.title = `${mapa.marca} · Visant Atlas`;
 if (slug === "agencia") AG = mapa; else buscarAG(BOOT.ag);
-if (filtroMarca) pessoasMarca = pessoasDe(filtroMarca);
+F.restaurar(location.search); F.montarMenu($("filtroMenu")); F.barra($("filtrosBarra")); $("busca").value = F.f.q; filtrosVista(); // a URL manda: o que não existe no mapa cai aqui
+/** Contrato pra outros módulos (paleta ⌘K, menu de contexto, ações): aplicar({ marca:[…], estado:[…], tipo:[…], resp:[…], prazo:[…], q, agrupar, ordenar }) mescla e desenha; limpar() zera filtros; estado() devolve uma cópia. Evento "atlas:filtros" a cada mudança. */
+window.atlasFiltros = Object.freeze({ aplicar: (p) => F.aplicar(p), limpar: () => F.limpar(), estado: () => F.estado() });
 ESC = escopo(); G.zoom(0.7);
 // pré-aquece: pede ícones, logos, fotos e miniaturas do que vai aparecer; espera no máximo 250ms (abaixo do limiar de loader)
 {
