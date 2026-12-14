@@ -1364,7 +1364,7 @@ function diretrizesHTML() {
     return `<button class="refV" data-ir="${esc(n.id)}" title="${esc(faz.join(" · "))}"><img class="fade" src="${srcImg(n.img)}" alt="" loading="lazy" decoding="async" /><span><b>${esc(n.titulo)}</b><small>${esc(sub)}</small></span></button>`; }).join(""))}</div></div>`;
   return h;
 }
-/** Painel em abas: uma seção por vez (Resumo, Comercial, Contratos…), cada aba com a contagem. Título, logo e links ficam fixos no alto. */
+/** Painel por categoria: o trilho lateral (ícone + contagem) troca a seção mostrada, uma por vez. Título, logo e links ficam fixos no alto. */
 function trilhoPainel() {
   const corpo = $("pCorpo"), nav = $("pTrilho"), cab = $("pCabeca"), secs = [...corpo.querySelectorAll(":scope > [data-rail]")];
   cab.replaceChildren(); nav.removeAttribute("role"); corpo.onscroll = null; corpo.scrollTop = 0;
@@ -1372,8 +1372,9 @@ function trilhoPainel() {
   $("painel").classList.toggle("com-trilho", abas);
   if (!abas) { nav.innerHTML = ""; for (const el of secs) { el.hidden = false; el.removeAttribute("role"); } return; }
   for (const el of secs[0].querySelectorAll(":scope > h2, :scope > .img.logo, :scope > .ficha > .linksTopo")) cab.append(el);
-  nav.setAttribute("role", "tablist");
-  nav.innerHTML = secs.map((el, i) => `<button type="button" role="tab" data-i="${esc(i)}" aria-selected="false" tabindex="-1">${esc(el.dataset.rotulo)}${el.dataset.n ? `<b>${esc(el.dataset.n)}</b>` : ""}</button>`).join("");
+  nav.setAttribute("role", "tablist"); nav.setAttribute("aria-orientation", "vertical");
+  nav.innerHTML = secs.map((el, i) => `<button type="button" role="tab" data-i="${esc(i)}" aria-selected="false" tabindex="-1" title="${esc(el.dataset.rotulo)}" aria-label="${esc(el.dataset.rotulo)}"><img data-icon="${esc(el.dataset.rail || "ph:circle")}" alt="" />${el.dataset.n ? `<b>${esc(el.dataset.n)}</b>` : ""}</button>`).join("");
+  iconesEm(nav);
   const bts = [...nav.querySelectorAll("button")];
   const ir = (i, foco) => {
     secs.forEach((el, j) => { el.hidden = j !== i; el.setAttribute("role", "tabpanel"); });
@@ -1383,7 +1384,7 @@ function trilhoPainel() {
   bts.forEach((b, i) => {
     b.onclick = () => ir(i);
     b.onkeydown = (e) => {
-      const n = bts.length, k = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+      const n = bts.length, k = { ArrowDown: (i + 1) % n, ArrowUp: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
       if (k === undefined) return;
       e.preventDefault(); ir(k, true);
     };
