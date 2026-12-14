@@ -38,7 +38,8 @@ export function linksDoNo(no) {
 }
 
 const permitida = (a, ctx) => !a.permissao || (ctx.permite || []).includes(a.permissao);
-const filtrar = (c, f) => (c.filtrosApi?.aplicar ? c.filtrosApi.aplicar(f) : "marca" in f && c.app.setMarca(f.marca)); // contrato com ui/filtros.mjs
+const emLista = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]); // o modelo de filtros guarda listas; as ações falam em um valor só
+const filtrar = (c, f) => (c.filtrosApi?.aplicar ? c.filtrosApi.aplicar({ ...("marca" in f ? { marca: emLista(f.marca) } : {}), ...("estado" in f ? { estado: emLista(f.estado) } : {}) }) : "marca" in f && c.app.setMarca(f.marca)); // contrato com ui/filtros.mjs
 const slugDoNo = (no) => (slugValido(no?.marca) ? no.marca : null);
 const marcaDe = (c, slug) => c.marcas.find((m) => m.slug === slug);
 

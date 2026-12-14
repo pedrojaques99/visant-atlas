@@ -12,13 +12,13 @@ const MAC = /Mac|iPod|iPhone|iPad/.test(globalThis.navigator?.platform || "");
 // teclas sem modificador não valem enquanto a pessoa digita (a busca do topo, um campo do painel, um formulário)
 const digitando = (e) => !!e.target.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]") || !!e.target.isContentEditable;
 
-/** host: { t, EU, slug, $, mapa(), AG(), visao(), selecionado(), filtroMarca(), focoNo(), noGrafo(), marcas(), nos(), glifo, rotuloTipo, irPrevia, G, fixos(), … } */
+/** host: { t, EU, slug, $, mapa(), AG(), visao(), selecionado(), marcaUnica(), focoNo(), noGrafo(), marcas(), nos(), glifo, rotuloTipo, irPrevia, G, fixos(), … } */
 export function iniciarCamadas(host) {
   const app = {
     abrirPaleta: () => paleta.abrir(), abrirAjuda: () => ajuda.abrir(),
     dialogoAberto: () => host.$("dlg").open || document.querySelector("dialog.camada[open]") !== null,
     trocarVisao: host.trocarVisao, setMarca: host.setMarca, mostrarTudo: host.mostrarTudo, irPrevia: host.irPrevia, irPara: host.irPara, toast: host.toast,
-    alternarTema: () => [...host.$("tema").querySelectorAll("button")].find((b) => b.getAttribute("aria-pressed") !== "true")?.click(),
+    alternarTema: () => host.$("btnTema")?.click(), // o botão de tema mora no dock do perfil (topo)
     alternarIdioma: () => [...host.$("idioma").querySelectorAll("button")].find((b) => b.getAttribute("aria-pressed") !== "true")?.click(),
     alternarFoco: () => (host.focoNo() ? host.sairFoco() : host.selecionado() && host.focar(host.selecionado().id)),
     abrirNo: (no) => host.abrir(no),
@@ -35,7 +35,7 @@ export function iniciarCamadas(host) {
     const mapa = host.mapa(), EU = host.EU;
     return {
       t: host.t, mac: MAC, permite: EU.permite, eu: EU, agencia: !!mapa.agencia, slug: host.slug, visao: host.visao(), noGrafo: host.noGrafo(),
-      selecionado: host.selecionado(), filtroMarca: host.filtroMarca(), filtrosApi: window.atlasFiltros, filtros: !!window.atlasFiltros?.aplicar,
+      selecionado: host.selecionado(), filtroMarca: host.marcaUnica(), filtrosApi: window.atlasFiltros, filtros: !!window.atlasFiltros?.aplicar,
       origem: location.origin + location.pathname, nos: host.nos(), marcas: host.marcas(), rotuloTipo: host.rotuloTipo, app,
     };
   };
