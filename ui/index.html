@@ -485,8 +485,8 @@
 
   /* ---------- espera e entrada (visant-motion): só transform/opacity, ease-out, UI ≤300ms ---------- */
   /* o carregamento conta uma história: docks no lugar (≤200ms), depois o grafo entra sem pulo */
-  #grafo { opacity: 0; transform: scale(.95); transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out); }
-  body.vivo #grafo { opacity: 1; transform: none; }
+  /* só opacidade: um transform no pai do canvas faz o zoom por roda errar o ponto sob o cursor enquanto a entrada anima */ #grafo { opacity: 0; transition: opacity var(--dur-slow) var(--ease-out); }
+  body.vivo #grafo { opacity: 1; }
   header > *, .legenda, .rapido { transition: opacity var(--dur-base) var(--ease-out), translate var(--dur-base) var(--ease-out); }
   body:not(.pronto) header > *, body:not(.pronto) .legenda, body:not(.pronto) .rapido { opacity: 0; translate: 0 -4px; }
   /* esqueleto: só onde o conteúdo demora; aparece depois de 300ms, fica ao menos 500ms */
@@ -512,7 +512,7 @@
   .n.rola { display: inline-grid; }
   @keyframes rola { from { opacity: 0; transform: translateY(40%); } }
   @media (prefers-reduced-motion: reduce) { /* sem movimento: fica só a opacidade */
-    #grafo { transform: none !important; transition: opacity var(--dur-base) linear !important; }
+    #grafo { transition: opacity var(--dur-base) linear !important; }
     header > *, .legenda, .rapido { translate: none !important; transition: opacity var(--dur-base) linear !important; }
     img.fade, .surge { transition: opacity var(--dur-base) linear !important; animation-duration: var(--dur-base) !important; }
     .esq i::after, .rola { animation: none !important; }
