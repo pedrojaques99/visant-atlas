@@ -446,23 +446,69 @@ const G = new ForceGraph($("grafo")).minZoom(0.06).maxZoom(12)
   .onNodeDragEnd((n) => soltar(n))
   .onNodeRightClick((n, ev) => emEscopo(n) && camadas.menuNo(n, ev)) // o menu tem "soltar a posição" quando o nó está fixo
   // a física começa já arrumada (aquecimento fora da tela) e assenta o resto visível; total de ticks igual ao de antes (220)
-  .cooldownTicks(180);
+  .cooldownTicks(180)
+  .d3VelocityDecay(0.5); // um pouco mais de atrito que o padrão (0,4): arrastando um nó, os vizinhos acomodam sem quicar um no outro
 let dormir = 0;
 acordar = (ms = 400) => { G.autoPauseRedraw(false); clearTimeout(dormir); dormir = setTimeout(() => G.autoPauseRedraw(true), ms); };
 for (const ev of ["pointermove", "pointerdown", "wheel", "keydown", "input"]) document.addEventListener(ev, () => acordar(), { capture: true, passive: true });
 // reaplica filtros: limpa o memo de visibilidade e repinta (o fade por nó faz a transição)
-function reaplicar() { visMemo.clear(); G.nodeVisibility((n) => alfa(n) > 0); acordar(); }
+function reaplicar() {
+  visMemo.clear(); G.nodeVisibility((n) => alfa(n) > 0); acordar();
+  const m = modoArranjo(); if (m !== MODO) { reenquadrar = true; forcas(); if (m === "estilo") toast(t("view.byStyle")); }
+}
 // espaçamento do mapa: um fator só (0,5×–2,5×) que abre ou junta tudo junto: repulsão, ligação e folga entre nós; fica salvo no aparelho
+let reenquadrar = false; // pedido explícito (espaçar, reorganizar, troca de arrumação) de enquadrar quando a física assentar
 let ESPACO = (() => { try { const v = Number(localStorage.getItem("atlas.espaco")); return v >= 0.5 && v <= 2.5 ? v : 1; } catch { return 1; } })();
-G.d3Force("collide", forceCollide((n) => (n.raizMarca ? (mapa?.agencia ? 110 : 46) * ESPACO : Math.max(caixa(n).w, caixa(n).h) / 2 + 3 + (ESPACO - 1) * 10))); // marcas com folga pro rótulo
+/**
+ * Arrumação automática, pelo que a pessoa está olhando:
+ * - "marca": cada item fica num anel em volta da marca dele, a distância pelo tipo (projeto perto, decisão, peça, gente mais longe);
+ * - "estilo": quando o que está na tela é quase só imagem (filtro de peças/referências, busca por tag), as imagens se juntam
+ *   por estilo visual, como um moodboard, com o nome do grupo escrito no meio.
+ */
+const ANEL_MARCA = { projeto: 34, elemento: 46, decisao: 56, licao: 60, nota: 62, tarefa: 74, peca: 86, referencia: 92, gosto: 92, fonte: 92, pessoa: 104 };
+const modoArranjo = () => {
+  if (visao !== "constelacao") return null;
+  // moodboard quando a pessoa está olhando imagens: o filtro de tipo só tem tipos de imagem, ou a busca casa com uma tag
+  const tipos = F.f.tipo || [], soImagem = tipos.length && tipos.every((x) => ["peca", "referencia", "elemento"].includes(x));
+  const q = (F.f.q || "").trim().toLowerCase(), porTag = q && (G.graphData().nodes || []).some((n) => Object.values(n.imgTags || {}).flat().some((x) => x.includes(q)));
+  const lidas = (G.graphData().nodes || []).filter((n) => visivel(n) && emEscopo(n) && n.imgTags?.estilo?.length).length;
+  return (soImagem || porTag) && lidas >= 4 ? "estilo" : "marca";
+};
+let MODO = null, gruposEstilo = []; // [{ nome, x, y }] pra escrever no mapa
+function forcaArranjo() {
+  let nos = [];
+  const f = (alpha) => {
+    if (MODO === "estilo") {
+      const im = nos.filter((n) => visivel(n) && emEscopo(n) && !n.raiz && !n.raizMarca), grupo = (n) => n.imgTags?.estilo?.[0] || t("view.noStyle");
+      const nomes = [...new Set(im.map(grupo))], R = (50 + nomes.length * 22) * ESPACO;
+      gruposEstilo = nomes.map((nome, i) => ({ nome, x: Math.cos((i / nomes.length) * 6.283) * R, y: Math.sin((i / nomes.length) * 6.283) * R }));
+      for (const n of im) { if (n.fx != null) continue; const g = gruposEstilo[nomes.indexOf(grupo(n))]; n.vx += (g.x - n.x) * 0.25 * alpha; n.vy += (g.y - n.y) * 0.25 * alpha; }
+      return;
+    }
+    gruposEstilo = [];
+    if (MODO !== "marca") return;
+    const raiz = new Map(nos.filter((n) => n.raizMarca || n.raiz).map((n) => [n.raizMarca ? n.marca : "", n]));
+    for (const n of nos) {
+      if (n.raiz || n.raizMarca || n.fx != null || !visivel(n)) continue;
+      const daMarca = raiz.get(n.marca), r = daMarca || raiz.get(""); if (!r || r.x == null) continue; // sem marca (gente, tarefa solta): em volta do centro
+      const alvo = (daMarca || !mapa.agencia ? ANEL_MARCA[n.tipo] ?? 70 : 170) * ESPACO, dx = n.x - r.x, dy = n.y - r.y, d = Math.hypot(dx, dy) || 1, k = ((alvo - d) / d) * 0.05 * alpha;
+      n.vx += dx * k; n.vy += dy * k;
+    }
+  };
+  f.initialize = (n) => (nos = n);
+  return f;
+}
+G.d3Force("arranjo", forcaArranjo());
+G.d3Force("collide", forceCollide((n) => (n.raizMarca ? (mapa?.agencia ? 110 : 46) * ESPACO : Math.max(caixa(n).w, caixa(n).h) / 2 + 3 + (ESPACO - 1) * 10)).iterations(2)); // marcas com folga pro rótulo; 2 passadas: nós encostados não quicam um no outro
 document.addEventListener("pointermove", (e) => { const p = $("previa"); p.style.left = Math.min(e.clientX + 16, innerWidth - 290) + "px"; p.style.top = Math.min(e.clientY + 16, innerHeight - 90) + "px"; });
 
 function forcas() {
-  const camadas = visao === "camadas";
+  const camadas = visao === "camadas"; MODO = modoArranjo();
   for (const n of G.graphData().nodes || []) if (fixos[n.id]) { if (camadas) { n.fx = undefined; n.fy = undefined; } else { [n.fx, n.fy] = fixos[n.id]; } }
   const anel = { marca: 0, projeto: 90, licao: 120, elemento: 170, gosto: 270, fonte: 270, tarefa: 330, peca: 370, referencia: 370, pessoa: 430 };
-  G.d3Force("charge").strength((n) => (camadas ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200) * ESPACO); // na agência as marcas se afastam umas das outras
-  G.d3Force("link").distance((l) => (l.tipo === "cliente" ? 170 : l.tipo === "marca da casa" ? 120 : l.tipo === "de" || l.tipo === "define" ? 56 : 40) * ESPACO).strength(camadas ? 0.05 : 0.6);
+  const solto = camadas || MODO === "estilo"; // nos dois, o lugar vem de outra força (anel / grupo de estilo), não das ligações
+  G.d3Force("charge").strength((n) => (solto ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200) * ESPACO); // na agência as marcas se afastam umas das outras
+  G.d3Force("link").distance((l) => (l.tipo === "cliente" ? 170 : l.tipo === "marca da casa" ? 120 : l.tipo === "de" || l.tipo === "define" ? 56 : 40) * ESPACO).strength(solto ? 0.03 : 0.6);
   G.d3Force("collide").radius(G.d3Force("collide").radius()); // relê o raio com o ESPACO atual
   // tela larga, grafo alto: uma gravidade só vertical, na medida do formato da tela, deixa a constelação no formato de onde ela vai morar
   const largura = Math.max(0, innerWidth / Math.max(1, innerHeight - 140) - 1);
@@ -478,6 +524,10 @@ function forcas() {
       const fs = (n.raiz || n.raizMarca ? 12.5 : 10.5) / k, t = n.titulo.length > 30 ? n.titulo.slice(0, 29) + "…" : n.titulo;
       ctx.font = `${n.raiz || n.raizMarca ? 600 : 450} ${fs}px system-ui`;
       const r = rotuloRet(ctx, n, t, k, caixa(n).h, fs); rotulosNoQuadro.push(r); reservados.set(n.id, r);
+    }
+    if (MODO === "estilo") for (const g of gruposEstilo) { // nome do grupo de estilo, discreto, no meio das imagens dele
+      ctx.font = `600 ${12 / k}px system-ui`; ctx.fillStyle = COR.muted; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const lw = ctx.measureText(g.nome).width, gy = g.y - 26 * ESPACO; ctx.fillText(g.nome, g.x, gy); rotulosNoQuadro.push([g.x - lw / 2, gy - 8 / k, lw, 16 / k]);
     }
     if (!camadas) return;
     for (const [nome, r] of [[t("layers.elements"), 170], [t("layers.decisions"), 270], [t("layers.pieces"), 370]]) {
@@ -536,6 +586,7 @@ function desenhar(n, ctx, k) {
   // tela estreita: o mesmo mapa cabe em menos px, então os rótulos só entram com mais zoom (senão se atropelam e saem pela borda)
   const [l1, l2] = innerWidth < 600 ? [0.95, 1.6] : [0.55, 1.25];
   const mostra = visual === "sempre" || (visual && k > l1) || k > l2 || (f.size && f.has(n.id) && !apagado);
+  if (!mostra) { n.__rv = n.__ra = undefined; } // fora do zoom de rótulo: recomeça do zero quando voltar
   if (mostra && !(n.tipo === "peca" && !pronta(imgs[n.id]))) {
     const fs = (n.raiz || n.raizMarca ? 12.5 : 10.5) / k;
     ctx.font = `${n.raiz || n.raizMarca ? 600 : 450} ${fs}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "top";
@@ -544,9 +595,21 @@ function desenhar(n, ctx, k) {
     // rótulo que cairia em cima de outro já desenhado neste quadro fica de fora (como num mapa); o zoom traz de volta.
     // Marca, selecionado e foco sempre entram, e entram primeiro na disputa.
     const r = rotuloRet(ctx, n, t, k, h, fs), garantido = rotuloGarantido(n, f);
-    const bate = rotulosNoQuadro.some((o) => o !== reservados.get(n.id) && r[0] < o[0] + o[2] && o[0] < r[0] + r[2] && r[1] < o[1] + o[3] && o[1] < r[1] + r[3]);
-    if (garantido || !bate) {
-      if (!garantido) rotulosNoQuadro.push(r); ctx.fillText(t, n.x, n.y + h / 2 + 3 / k);
+    // sem piscar: com nós em movimento (arrasto, filtro, troca de visão) a disputa mudava a cada quadro e o rótulo acendia e
+    // apagava. Agora quem já está na tela tolera um pouco de sobreposição, quem está fora precisa de folga, a decisão vale
+    // por pelo menos 300ms, e o rótulo entra e sai com fade (~150ms).
+    const tem = n.__rv, d = tem ? 0.3 : -0.08, dx = r[2] * d / 2, dy = r[3] * d / 2, q = [r[0] + dx, r[1] + dy, r[2] - 2 * dx, r[3] - 2 * dy];
+    const bate = rotulosNoQuadro.some((o) => o !== reservados.get(n.id) && q[0] < o[0] + o[2] && o[0] < q[0] + q[2] && q[1] < o[1] + o[3] && o[1] < q[1] + q[3]);
+    const agora = performance.now(); let quer = garantido || !bate;
+    if (window.__semHist) n.__rt = 0;
+    if (tem !== undefined && quer !== tem && agora - (n.__rt || 0) < 300) quer = tem; else if (quer !== tem) n.__rt = agora;
+    n.__rv = quer;
+    const dt = Math.min(50, agora - (n.__rta || agora)); n.__rta = agora;
+    n.__ra = window.__semHist ? (quer ? 1 : 0) : n.__ra === undefined ? (quer ? 1 : 0) : quer ? Math.min(1, n.__ra + dt / 150) : Math.max(0, n.__ra - dt / 150);
+    if (n.__ra > 0 && n.__ra < 1) acordar(200);
+    if (n.__ra > 0.01) {
+      const a0 = ctx.globalAlpha; ctx.globalAlpha = a0 * n.__ra;
+      if (quer && !garantido) rotulosNoQuadro.push(r); ctx.fillText(t, n.x, n.y + h / 2 + 3 / k); ctx.globalAlpha = a0;
       // caderno: a decisão trocada fica riscada a lápis, nunca apagada
       if (TEMA === "caderno" && n.status === "substituida") { const lw = ctx.measureText(t).width, ly = n.y + h / 2 + 3 / k + fs * 0.55; ctx.beginPath(); ctx.moveTo(n.x - lw / 2 - 1 / k, ly + 0.6 / k); ctx.lineTo(n.x + lw / 2 + 1 / k, ly - 0.6 / k); ctx.strokeStyle = COR.muted; ctx.lineWidth = 1.1 / k; ctx.lineCap = "round"; ctx.stroke(); }
     }
@@ -1808,7 +1871,7 @@ if (!noGrafo()) trocarVisao(visao);
 document.body.classList.add("pronto"); // docks entram no lugar
 // o grafo aparece no 1º tick depois do aquecimento, já enquadrado: nada de nascer longe e pular pro enquadramento
 // quem já mexeu na câmera (zoom ou arrasto) antes do mapa aparecer não é reenquadrado: o enquadramento inicial só vale pra quem ainda não tocou nele
-let mexeu = false, reenquadrar = false; // reenquadrar: pedido explícito (espaçar, reorganizar) de enquadrar quando a física assentar
+let mexeu = false;
 /** Abre (f > 1) ou junta (f < 1) o mapa; a câmera reenquadra quando a física assentar. */
 function espacar(f) {
   ESPACO = Math.min(2.5, Math.max(0.5, Math.round(ESPACO * f * 100) / 100));
@@ -1924,4 +1987,4 @@ const camadas = iniciarCamadas({ // ganchos da paleta, do menu de contexto e da 
   novaNota, espacar, reorganizar, lerImagensIA, marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
 });
 lerMencoes();
-window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)
+window.__map = { G, modo: () => MODO, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)
