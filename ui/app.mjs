@@ -1545,19 +1545,20 @@ forcas();
 if (!noGrafo()) trocarVisao(visao);
 document.body.classList.add("pronto"); // docks entram no lugar
 // o grafo aparece no 1º tick depois do aquecimento, já enquadrado: nada de nascer longe e pular pro enquadramento
+// quem já mexeu na câmera (zoom ou arrasto) antes do mapa aparecer não é reenquadrado: o enquadramento inicial só vale pra quem ainda não tocou nele
+let mexeu = false;
+for (const ev of ["pointerdown", "wheel"]) $("grafo").addEventListener(ev, () => (mexeu = true), { passive: true, once: true });
 const revelar = (forcar) => {
   if (revelado) return;
   // o 1º tick pode vir antes do force-graph processar o graphData (é assíncrono): espera os nós terem posição
   if (forcar !== true && !G.graphData().nodes.every((n) => Number.isFinite(n.x))) return;
   revelado = performance.now();
-  if (visao !== "quadro") enquadrar(0, 110, (n) => emEscopo(n) && visivel(n));
+  if (visao !== "quadro" && !mexeu) enquadrar(0, 110, (n) => emEscopo(n) && visivel(n));
   requestAnimationFrame(() => document.body.classList.add("vivo"));
   const alvo = params.get("no"); if (alvo) setTimeout(() => irPara(alvo), 350);
 };
 G.onEngineTick(revelar); setTimeout(() => revelar(true), 1500);
 // quando a física assenta: se o grafo cresceu além da tela e ninguém mexeu na câmera, um ajuste suave (passagem, 600ms)
-let mexeu = false;
-for (const ev of ["pointerdown", "wheel"]) $("grafo").addEventListener(ev, () => (mexeu = true), { passive: true, once: true });
 G.onEngineStop(() => {
   if (mexeu || selecionado || focoNo || !noGrafo() || params.get("no")) return;
   const f = (n) => emEscopo(n) && visivel(n), bb = caixaUtil(f); if (!bb) return;
