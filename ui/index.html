@@ -297,6 +297,10 @@
   aside .cabeca h2 { margin: 2px 0 10px; } aside .cabeca .img { margin-bottom: 10px; max-height: 120px; object-fit: contain; }
   aside .cabeca .linksTopo { margin-bottom: 12px; }
   aside .corpo > [data-rail][hidden] { display: none !important; }
+  /* trocar de aba ou de item: a seção chega num fade curto com 4px de subida (consequência do clique, nunca no arrasto) */
+  aside .corpo > [data-rail]:not([hidden]) { animation: secEntra var(--dur-base) var(--ease-out); }
+  @keyframes secEntra { from { opacity: 0; transform: translateY(4px); } }
+  @media (prefers-reduced-motion: reduce) { aside .corpo > [data-rail]:not([hidden]) { animation: none; } }
   aside.com-trilho .corpo > .sec > h3:first-child { margin-top: 0; } /* o ícone não diz o nome: o título da seção fica */
   .trilho button { flex: none; position: relative; width: 34px; height: 34px; border: 0; border-radius: var(--r-in); background: none; display: grid; place-items: center; opacity: .5; cursor: pointer; transition: opacity var(--dur-fast) ease, background-color var(--dur-fast) ease; }
   .trilho button:hover { opacity: .85; background: var(--panel2); }
