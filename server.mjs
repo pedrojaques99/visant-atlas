@@ -19,6 +19,7 @@ import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPre
 import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.mjs";
 import { aplicarNotas, mudar as mudarNota, comentar, descomentar, chaveValida, marcaDaChave, mencoesDe } from "./scripts/notas.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
+import { pastaNotas, lerCerebro, arquivosDoCerebro, aplicarCerebro, gravarNota, apagarNota, idNota } from "./scripts/cerebro.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
 const PORTA = process.env.PORT ? Number(process.env.PORT) : 5208; // 0 = porta livre (testes)
@@ -517,7 +518,19 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       if (local) return entregar(req, res, pk);
       const b = board(); return json(res, 200, JSON.parse(pk.buf).filter((i) => i.slug === "agencia" || veMarca(q, i.slug, b)));
     }
-    if (p === "/api/mapa/agencia" && req.method === "GET") return servirMapa(cacheado("agencia", [...todosDados(), ws().configArq], () => aplicarNotas(agencia(), lerNotas(), "agencia")));
+    const notasDe = (s) => pastaNotas(ws().raiz, s); // segundo cérebro: as notas .md do projeto entram no mapa a cada leitura
+    if (p === "/api/mapa/agencia" && req.method === "GET") return servirMapa(cacheado("agencia", [...todosDados(), ws().configArq, ...arquivosDoCerebro(notasDe("agencia"))], () => aplicarNotas(aplicarCerebro(agencia(), lerCerebro(notasDe("agencia"))), lerNotas(), "agencia")));
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/nota(?:\/([^/]+))?$/)) && ["POST", "PATCH", "DELETE"].includes(req.method)) {
+      if (m[1] !== "agencia" && !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
+      const arquivo = m[2] ? decodeURIComponent(m[2]) : undefined, pasta = notasDe(m[1]);
+      if (req.method === "POST" && arquivo || req.method !== "POST" && !arquivo) return json(res, 400, { erro: "pedido inválido" });
+      conferir();
+      try {
+        if (req.method === "DELETE") { apagarNota(pasta, arquivo); return json(res, 200, { ok: true }); }
+        const d = await corpo(req), x = gravarNota(pasta, { ...d, arquivo });
+        return json(res, 200, { no: idNota(x.arquivo) });
+      } catch (e) { return json(res, e.status || 500, { erro: e.message }); }
+    }
     if ((m = p.match(/^\/api\/licao\/([\w-]+)$/)) && req.method === "PATCH") {
       const arq = join(ws().dados, "_licoes.json"); const d = JSON.parse(readFileSync(arq, "utf8"));
       const l = d.licoes.find((x) => x.id === m[1]); if (!l) return json(res, 404, { erro: "lição não existe" });
@@ -527,7 +540,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)$/)) && req.method === "GET") {
       if (!existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
       if (!veMarca(q, m[1], board())) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
-      return servirMapa(cacheado(`mapa:${m[1]}`, [arqMapa(m[1]), join(ws().dados, "_board.json"), arqNotas()], () => aplicarNotas(comDemandas(m[1], lerMapa(m[1])), lerNotas(), m[1])));
+      return servirMapa(cacheado(`mapa:${m[1]}`, [arqMapa(m[1]), join(ws().dados, "_board.json"), arqNotas(), ...arquivosDoCerebro(notasDe(m[1]))], () => aplicarNotas(aplicarCerebro(comDemandas(m[1], lerMapa(m[1])), lerCerebro(notasDe(m[1]))), lerNotas(), m[1])));
     }
 
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/decisao$/)) && req.method === "POST") {

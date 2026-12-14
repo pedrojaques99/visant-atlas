@@ -109,6 +109,10 @@ export const ACOES = [
   { id: "fundo.mostrarTudo", grupo: "mapa", alvos: ["fundo"], paleta: false, executar: (c) => c.app.mostrarTudo() },
   { id: "notas.verFavoritos", nota: true, grupo: "mapa", alvos: ["fundo"], paleta: false, quando: (c) => c.nos.some((n) => n.nota?.marcado), executar: (c) => c.app.abrirPaleta(c.t("acao.notas.marcado", { x: "" }).trim()) },
   { id: "notas.verOcultos", nota: true, grupo: "mapa", alvos: ["fundo"], paleta: false, permissao: "capturar", quando: (c) => (c.app.ocultos?.() || []).length > 0, executar: (c) => c.app.abrirPaleta(c.t("acao.notas.restaurar", { x: "" }).trim()) },
+  // ---- segundo cérebro: nota nova nasce aberta no editor; do menu de um item, já nasce ligada a ele ----
+  { id: "notas.nova", nota: true, grupo: "mapa", alvos: ["global", "fundo"], permissao: "capturar", executar: (c) => c.app.novaNota({ sub: "ideia" }) },
+  { id: "notas.hoje", nota: true, grupo: "mapa", alvos: ["global", "fundo"], permissao: "capturar", executar: (c) => c.app.novaNota({ sub: "diario" }) },
+  { id: "no.novaNota", nota: true, grupo: "item", alvos: ["grafo"], permissao: "capturar", quando: (c, n) => !!n?.id, executar: (c, n) => c.app.novaNota({ sub: "ideia", liga: n.id }) },
   { id: "fundo.soltarTodos", grupo: "mapa", alvos: ["fundo"], paleta: false, quando: (c) => c.noGrafo && c.app.temFixos(), executar: (c) => c.app.soltarTodos() },
 ];
 
@@ -136,12 +140,12 @@ export function itensDaPaleta(c) {
 // Seções do menu, nesta ordem: ir (abrir, focar, mapa), fora (Linear, board, link, copiar, compartilhar), mexer (nome, ícone, favorito, grifo,
 // comentário), filtrar, e por último o que tira o item de vista. Ícone discreto por linha (Phosphor regular), o rótulo continua mandando.
 const SECAO = { "no.abrir": 0, "no.focar": 0, "no.mapaMarca": 0, "no.linear": 1, "no.board": 1, "no.link": 1, "no.copiarLink": 1, "no.compartilhar": 1,
-  "no.renomear": 2, "no.icone": 2, "no.marcar": 2, "no.grifar": 2, "no.comentar": 2, "no.filtrarMarca": 3, "no.filtrarEstado": 3, "no.soltar": 4, "no.ocultar": 4, "fundo.buscar": 0, "fundo.mostrarTudo": 0, "notas.verFavoritos": 1, "notas.verOcultos": 1, "fundo.soltarTodos": 2 };
+  "no.renomear": 2, "no.icone": 2, "no.marcar": 2, "no.grifar": 2, "no.comentar": 2, "no.filtrarMarca": 3, "no.filtrarEstado": 3, "no.soltar": 4, "no.ocultar": 4, "fundo.buscar": 0, "fundo.mostrarTudo": 0, "notas.verFavoritos": 1, "notas.verOcultos": 1, "fundo.soltarTodos": 2, "notas.nova": 0, "notas.hoje": 0, "no.novaNota": 2 };
 const ICONE = { "no.abrir": "arrow-square-out", "no.focar": "crosshair", "no.mapaMarca": "graph", "no.linear": "kanban", "no.board": "squares-four",
   "no.link": "link-simple", "no.copiarLink": "link", "no.compartilhar": "share-network", "no.renomear": "pencil-simple", "no.icone": "shapes",
   "no.grifar": "highlighter", "no.comentar": "chat-circle", "no.filtrarMarca": "funnel-simple", "no.filtrarEstado": "funnel-simple",
   "no.soltar": "push-pin-slash", "no.ocultar": "archive", "fundo.buscar": "magnifying-glass", "fundo.mostrarTudo": "arrows-out", "notas.verFavoritos": "star",
-  "notas.verOcultos": "eye", "fundo.soltarTodos": "push-pin-slash" };
+  "notas.verOcultos": "eye", "fundo.soltarTodos": "push-pin-slash", "notas.nova": "note-pencil", "notas.hoje": "calendar-dots", "no.novaNota": "note-pencil" };
 export function acoesDoAlvo(c, no, onde) {
   return ACOES.filter((a) => (a.alvos || []).includes(onde) && a.executar && liberada(a, c, no, onde))
     .map((a, i) => ({ id: a.id, secao: SECAO[a.id] ?? 2, ordem: i, icone: (typeof a.icone === "function" ? a.icone(no) : a.icone) || ICONE[a.id] || null,
