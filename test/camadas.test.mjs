@@ -115,7 +115,7 @@ test("running an action calls the app, with the filter contract guarded", () => 
   const c = ctx({ filtros: true, filtrosApi: { aplicar: (f) => chamadas.push(["api", f]) }, app: new Proxy({}, { get: (_, k) => (k === "noNoMapa" ? () => true : k === "fixado" ? () => false : (...a) => chamadas.push([k, ...a])) }) });
   acoesDoAlvo(c, NOS[0], "demandas").find((a) => a.id === "no.filtrarMarca").executar();
   acoesDoAlvo(c, NOS[0], "demandas").find((a) => a.id === "no.filtrarEstado").executar();
-  assert.deepEqual(chamadas, [["api", { marca: "orla" }], ["api", { estado: "Em progresso" }]]);
+  assert.deepEqual(chamadas, [["api", { marca: ["orla"] }], ["api", { estado: ["Em progresso"] }]]);
   const sem = [], c2 = ctx({ app: new Proxy({}, { get: (_, k) => (k === "noNoMapa" ? () => true : k === "fixado" ? () => false : (...a) => sem.push([k, ...a])) }) });
   acoesDoAlvo(c2, NOS[0], "demandas").find((a) => a.id === "no.filtrarMarca").executar(); // sem window.atlasFiltros: cai no setMarca do app
   acoesDoAlvo(c2, NOS[0], "demandas").find((a) => a.id === "no.copiarLink").executar();
