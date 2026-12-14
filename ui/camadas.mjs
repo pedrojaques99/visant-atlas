@@ -22,6 +22,7 @@ export function iniciarCamadas(host) {
     alternarIdioma: () => [...host.$("idioma").querySelectorAll("button")].find((b) => b.getAttribute("aria-pressed") !== "true")?.click(),
     alternarFoco: () => (host.focoNo() ? host.sairFoco() : host.selecionado() && host.focar(host.selecionado().id)),
     abrirNo: (no) => host.abrir(no), trocarIcone: (no) => host.trocarIcone(no),
+    colab: (acao, no, arg) => host.colab(acao, no, arg), mencoes: () => host.mencoes?.() || [], ocultos: () => host.ocultos?.() || [],
     focarNo: (id) => { const n = host.mapa().nos.find((x) => x.id === id); if (n) { host.abrir(n); host.focar(id); } },
     noNoMapa: (id) => host.mapa().nos.some((n) => n.id === id),
     fixado: (id) => !!host.fixos()[id],

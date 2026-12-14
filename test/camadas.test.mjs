@@ -86,7 +86,7 @@ test("palette items come from the registry and respect who you are", () => {
 test("context menu: only what makes sense for this target and this person", () => {
   const ids = (no, onde, extra) => acoesDoAlvo(ctx(extra), no, onde).map((a) => a.id);
   const tarefa = NOS[0];
-  assert.deepEqual(ids(tarefa, "demandas"), ["no.abrir", "no.focar", "no.copiarLink", "no.filtrarMarca", "no.linear", "no.mapaMarca"]);
+  assert.deepEqual(ids(tarefa, "demandas"), ["no.abrir", "no.focar", "no.copiarLink", "no.filtrarMarca", "no.linear", "no.mapaMarca", "no.comentar", "no.compartilhar"]);
   assert.ok(ids(tarefa, "quadro", { filtros: true }).includes("no.filtrarEstado"), "estado só com o contrato de filtros presente");
   assert.ok(!ids(tarefa, "quadro").includes("no.filtrarEstado"));
   assert.ok(!ids(tarefa, "demandas", { noGrafo: false }).includes("no.focar"), "focar é do mapa");
@@ -104,6 +104,7 @@ test("context menu: only what makes sense for this target and this person", () =
 
 test("nothing in the registry changes the board (status, assignee) yet", () => {
   for (const a of ACOES) {
+    if (a.nota) { assert.ok(/^(no|notas)\./.test(a.id), a.id); assert.doesNotMatch(String(a.executar), /tasks_|moverTarefa|\/api\/board/, a.id); continue; } // notas do Atlas: não tocam o board
     assert.ok(!a.escreve, a.id);
     assert.ok(!/status\.|estado\.(mudar|set)|resp|atribu|mover|moverTarefa|comentar/i.test(a.id), a.id);
     assert.ok(!/moverTarefa|capturar|comentarLinear/.test(a.permissao || ""), a.id);
