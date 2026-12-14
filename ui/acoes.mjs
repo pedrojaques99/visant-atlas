@@ -104,6 +104,12 @@ export const ACOES = [
     expandir: (c) => (c.app.ocultos?.() || []).map((o) => ({ arg: `${o.chave}|${o.id}`, rotulo: c.t("acao.notas.restaurar", { x: o.titulo }) })),
     executar: (c, _n, v) => { const [k, id] = v.split("|"); c.app.colab("restaurar", k, id); } },
   { id: "no.soltar", grupo: "no", alvos: ["grafo"], quando: (c, n) => c.app.fixado(n.id), executar: (c, n) => c.app.soltar(n) },
+  // ---- botão direito no fundo do mapa: o que vale pro mapa inteiro ----
+  { id: "fundo.buscar", grupo: "mapa", alvos: ["fundo"], paleta: false, executar: (c) => c.app.abrirPaleta() },
+  { id: "fundo.mostrarTudo", grupo: "mapa", alvos: ["fundo"], paleta: false, executar: (c) => c.app.mostrarTudo() },
+  { id: "notas.verFavoritos", nota: true, grupo: "mapa", alvos: ["fundo"], paleta: false, quando: (c) => c.nos.some((n) => n.nota?.marcado), executar: (c) => c.app.abrirPaleta(c.t("acao.notas.marcado", { x: "" }).trim()) },
+  { id: "notas.verOcultos", nota: true, grupo: "mapa", alvos: ["fundo"], paleta: false, permissao: "capturar", quando: (c) => (c.app.ocultos?.() || []).length > 0, executar: (c) => c.app.abrirPaleta(c.t("acao.notas.restaurar", { x: "" }).trim()) },
+  { id: "fundo.soltarTodos", grupo: "mapa", alvos: ["fundo"], paleta: false, quando: (c) => c.noGrafo && c.app.temFixos(), executar: (c) => c.app.soltarTodos() },
 ];
 
 const global = (a) => (a.alvos ?? ["global"]).includes("global");
@@ -130,11 +136,12 @@ export function itensDaPaleta(c) {
 // Seções do menu, nesta ordem: ir (abrir, focar, mapa), fora (Linear, board, link, copiar, compartilhar), mexer (nome, ícone, favorito, grifo,
 // comentário), filtrar, e por último o que tira o item de vista. Ícone discreto por linha (Phosphor regular), o rótulo continua mandando.
 const SECAO = { "no.abrir": 0, "no.focar": 0, "no.mapaMarca": 0, "no.linear": 1, "no.board": 1, "no.link": 1, "no.copiarLink": 1, "no.compartilhar": 1,
-  "no.renomear": 2, "no.icone": 2, "no.marcar": 2, "no.grifar": 2, "no.comentar": 2, "no.filtrarMarca": 3, "no.filtrarEstado": 3, "no.soltar": 4, "no.ocultar": 4 };
+  "no.renomear": 2, "no.icone": 2, "no.marcar": 2, "no.grifar": 2, "no.comentar": 2, "no.filtrarMarca": 3, "no.filtrarEstado": 3, "no.soltar": 4, "no.ocultar": 4, "fundo.buscar": 0, "fundo.mostrarTudo": 0, "notas.verFavoritos": 1, "notas.verOcultos": 1, "fundo.soltarTodos": 2 };
 const ICONE = { "no.abrir": "arrow-square-out", "no.focar": "crosshair", "no.mapaMarca": "graph", "no.linear": "kanban", "no.board": "squares-four",
   "no.link": "link-simple", "no.copiarLink": "link", "no.compartilhar": "share-network", "no.renomear": "pencil-simple", "no.icone": "shapes",
   "no.grifar": "highlighter", "no.comentar": "chat-circle", "no.filtrarMarca": "funnel-simple", "no.filtrarEstado": "funnel-simple",
-  "no.soltar": "push-pin-slash", "no.ocultar": "archive" };
+  "no.soltar": "push-pin-slash", "no.ocultar": "archive", "fundo.buscar": "magnifying-glass", "fundo.mostrarTudo": "arrows-out", "notas.verFavoritos": "star",
+  "notas.verOcultos": "eye", "fundo.soltarTodos": "push-pin-slash" };
 export function acoesDoAlvo(c, no, onde) {
   return ACOES.filter((a) => (a.alvos || []).includes(onde) && a.executar && liberada(a, c, no, onde))
     .map((a, i) => ({ id: a.id, secao: SECAO[a.id] ?? 2, ordem: i, icone: (typeof a.icone === "function" ? a.icone(no) : a.icone) || ICONE[a.id] || null,

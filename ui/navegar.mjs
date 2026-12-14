@@ -4,11 +4,12 @@
 //  · Espaço segurado + arrastar = mover (cursor de mão)
 //  · trackpad: dois dedos movem o mapa, pinça (ctrl+roda) dá zoom no ponto do cursor
 //  · Shift+roda = mover na horizontal; Ctrl+roda = zoom no cursor (mouse também)
+//  · toque: segurar o dedo parado abre o menu do item (ou do mapa, no vazio)
 //  · teclado com o mapa em foco: setas movem (Shift = passo maior), + e − dão zoom no centro
 // A roda comum do mouse segue sendo zoom (padrão de mapa); só o trackpad vira "mover".
 const ehCampo = (e) => !!e.target?.closest?.("input, textarea, select, [contenteditable=''], [contenteditable=true], [contenteditable=plaintext-only], dialog[open], [popover]:popover-open");
 
-export function ligarNavegacao(G, el, { ativo = () => true, minZoom = 0.06, maxZoom = 12 } = {}) {
+export function ligarNavegacao(G, el, { ativo = () => true, segurar = null, minZoom = 0.06, maxZoom = 12 } = {}) {
   const centro = () => { const r = el.getBoundingClientRect(); return G.screen2GraphCoords(r.width / 2, r.height / 2); };
   const mover = (dx, dy) => { const k = G.zoom(), c = centro(); G.centerAt(c.x - dx / k, c.y - dy / k); };
   const zoomEm = (fator, sx, sy, ms = 0) => {
@@ -46,6 +47,18 @@ export function ligarNavegacao(G, el, { ativo = () => true, minZoom = 0.06, maxZ
   el.addEventListener("pointercancel", soltar, { capture: true });
   // o clique que encerra um arrasto com Espaço não abre o nó embaixo
   el.addEventListener("click", (e) => { if (espaco) { e.stopPropagation(); e.preventDefault(); } }, { capture: true });
+
+  // ---- toque: segurar o dedo parado ~½s abre o menu (o botão direito de quem não tem mouse) ----
+  let toque = null, engoleClique = false;
+  el.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch" || !segurar || !ativo()) return;
+    clearTimeout(toque?.t);
+    toque = { x: e.clientX, y: e.clientY, t: setTimeout(() => { engoleClique = true; navigator.vibrate?.(8); const r = el.getBoundingClientRect(); segurar({ clientX: toque.x, clientY: toque.y, preventDefault() {} }, toque.x - r.left, toque.y - r.top); toque = null; }, 520) };
+  }, { capture: true });
+  el.addEventListener("pointermove", (e) => { if (toque && Math.hypot(e.clientX - toque.x, e.clientY - toque.y) > 8) { clearTimeout(toque.t); toque = null; } }, { capture: true });
+  for (const tipo of ["pointerup", "pointercancel"]) el.addEventListener(tipo, () => { if (toque) { clearTimeout(toque.t); toque = null; } }, { capture: true });
+  el.addEventListener("click", (e) => { if (engoleClique) { engoleClique = false; e.stopPropagation(); e.preventDefault(); } }, { capture: true });
+  el.addEventListener("contextmenu", (e) => { if (engoleClique) e.preventDefault(); }, { capture: true });
 
   // ---- roda e trackpad ----
   el.addEventListener("wheel", (e) => {

@@ -15,7 +15,7 @@ const digitando = (e) => !!e.target.closest?.("input, textarea, select, [content
 /** host: { t, EU, slug, $, mapa(), AG(), visao(), selecionado(), marcaUnica(), focoNo(), noGrafo(), marcas(), nos(), glifo, rotuloTipo, irPrevia, G, fixos(), … } */
 export function iniciarCamadas(host) {
   const app = {
-    abrirPaleta: () => paleta.abrir(), abrirAjuda: () => ajuda.abrir(),
+    abrirPaleta: (texto) => paleta.abrir(texto), abrirAjuda: () => ajuda.abrir(),
     dialogoAberto: () => host.$("dlg").open || document.querySelector("dialog.camada[open]") !== null,
     trocarVisao: host.trocarVisao, setMarca: host.setMarca, mostrarTudo: host.mostrarTudo, irPrevia: host.irPrevia, irPara: host.irPara, toast: host.toast,
     alternarTema: () => host.$("btnTema")?.click(), // o botão de tema mora no dock do perfil (topo)
@@ -26,6 +26,8 @@ export function iniciarCamadas(host) {
     focarNo: (id) => { const n = host.mapa().nos.find((x) => x.id === id); if (n) { host.abrir(n); host.focar(id); } },
     noNoMapa: (id) => host.mapa().nos.some((n) => n.id === id),
     fixado: (id) => !!host.fixos()[id],
+    temFixos: () => Object.keys(host.fixos()).length > 0,
+    soltarTodos: () => { for (const id of Object.keys(host.fixos())) { const n = host.G.graphData().nodes.find((x) => x.id === id); if (n) host.liberar(n); } },
     soltar: (no) => host.liberar(host.G.graphData().nodes.find((x) => x.id === no.id) || no),
     abrirUrl: (url) => window.open(url, "_blank", "noopener"),
     abrirMapa: (slug) => { location.search = `?mapa=${encodeURIComponent(slug)}`; },
@@ -64,5 +66,5 @@ export function iniciarCamadas(host) {
   }
   tinykeys(window, mapaDeTeclas, { ignore: (e) => e.repeat || e.isComposing });
 
-  return { menuNo: (n, ev) => menu.abrirNoGrafo(n, ev), paleta, ajuda };
+  return { menuNo: (n, ev) => menu.abrirNoGrafo(n, ev), menuFundo: (ev) => menu.abrirNoFundo(ev), paleta, ajuda };
 }

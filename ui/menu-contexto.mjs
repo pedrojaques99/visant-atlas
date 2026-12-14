@@ -18,7 +18,7 @@ export function criarMenu({ contexto, resolver, posicaoDoSelecionado }) {
     if (!itens.length) return false;
     fechar(); pop?.remove();
     gatilho = g || document.activeElement;
-    pop = el("div", { class: "menuCtx", popover: "auto", role: "menu", "aria-label": c.t("menu.rotulo", { x: no.titulo || "" }) },
+    pop = el("div", { class: "menuCtx", popover: "auto", role: "menu", "aria-label": c.t("menu.rotulo", { x: no.titulo || c.t("menu.mapa") }) },
       itens.map((it) => el("button", { type: "button", role: "menuitem", tabindex: "-1", "data-id": it.id, texto: it.rotulo })));
     const botoes = [...pop.children];
     // ícone como máscara (herda a cor do texto, meio apagado) e um fio entre seções
@@ -65,6 +65,8 @@ export function criarMenu({ contexto, resolver, posicaoDoSelecionado }) {
   return {
     /** Botão direito num nó do grafo (force-graph entrega o nó e o evento). */
     abrirNoGrafo(no, ev) { if (abrir({ no, onde: "grafo", x: ev.clientX, y: ev.clientY, gatilho: document.activeElement })) ev.preventDefault(); },
+    /** Botão direito no fundo do mapa: ações do mapa inteiro (buscar, mostrar tudo, favoritos, restaurar, soltar posições). */
+    abrirNoFundo(ev) { if (abrir({ no: { titulo: "" }, onde: "fundo", x: ev.clientX, y: ev.clientY, gatilho: document.activeElement })) ev.preventDefault(); },
     fechar,
   };
 }
