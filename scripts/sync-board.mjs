@@ -14,20 +14,26 @@ const FECHADO = /^(done|feito|concluíd|cancel|arquiv)/i;
 const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/@.*/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 /** Junta o retrato atual com o que veio do board. Pura: dá pra testar sem rede. */
-/** Equipe de um cliente a partir dos integrantes que o board devolve (client_context.membros). Sem o campo, fica a equipe que já havia. */
+/** Equipe de um cliente = os Responsáveis das tasks do projeto no board (client_context.membros). O board manda: o Atlas espelha.
+ *  Campo ausente = leitura falhou ou cliente sem projeto: fica a equipe que havia. [] = projeto sem responsável: esvazia.
+ *  A pessoa casa pelo e-mail (chave estável entre os apps); o nome é só exibição e reserva pra quem ainda não tem e-mail. */
 export function equipeDoBoard(membros, pessoaId, atual) {
   if (!Array.isArray(membros)) return atual;
-  const ids = membros.map((m) => pessoaId(typeof m === "string" ? m : m?.nome || m?.email)).filter(Boolean);
+  const ids = membros.map((m) => (typeof m === "string" ? pessoaId(m) : pessoaId(m?.nome || m?.email, m?.email))).filter(Boolean);
   return [...new Set(ids)];
 }
 
 export function montar(atual, { agenda, porCliente, jobs }) {
   const pessoas = atual.pessoas.map((p) => ({ ...p }));
-  const pessoa = (nome) => {
-    if (!nome) return null;
-    const p = pessoas.find((p) => (p.casa || [p.nome]).some((c) => nome.toLowerCase().includes(c.toLowerCase())));
-    if (p) return p.id;
-    const novo = { id: slug(nome) || "sem-nome", nome: nome.replace(/@.*/, ""), papel: "freelancer", casa: [nome] };
+  const pessoa = (nome, email) => {
+    if (!nome && !email) return null;
+    const em = email?.trim().toLowerCase();
+    const porEmail = em && pessoas.find((p) => (p.emails || []).includes(em));
+    if (porEmail) return porEmail.id;
+    const p = nome && pessoas.find((p) => (p.casa || [p.nome]).some((c) => nome.toLowerCase().includes(c.toLowerCase())));
+    if (p) { if (em) p.emails = [...(p.emails || []), em]; return p.id; } // aprende o e-mail (uma pessoa pode ter mais de uma conta no board); daí em diante casa por ele
+    nome ||= email;
+    const novo = { id: slug(nome) || "sem-nome", nome: nome.replace(/@.*/, ""), papel: "freelancer", casa: [nome], ...(em ? { emails: [em] } : {}) };
     pessoas.push(novo); return novo.id;
   };
   const ligaAntiga = Object.fromEntries(atual.tarefas.filter((t) => t.liga).map((t) => [t.id, t.liga]));

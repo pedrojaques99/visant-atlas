@@ -231,7 +231,7 @@ ${recusadas}`;
 }
 
 /** Ficha do board (cadastro, comercial, contratos, links) do cliente ligado a este mapa. */
-const equipeDe = (slug) => { try { return lerBoard().clientes.find((c) => c.mapa === slug || c.id === slug)?.equipe || []; } catch { return []; } }; // integrantes fixos do projeto (à mão no _board.json), além de quem tem tarefa
+const equipeDe = (slug) => { try { return lerBoard().clientes.find((c) => c.mapa === slug || c.id === slug)?.equipe || []; } catch { return []; } }; // equipe do projeto = Responsáveis das tasks no board (sync-board); o Atlas só espelha, não edita
 const fichaDe = (slug) => { try { return lerBoard().clientes.find((c) => c.mapa === slug || c.id === slug)?.ficha; } catch { return undefined; } };
 const marcas = () => readdirSync(ws().dados).filter((f) => f.endsWith(".json") && !f.startsWith("_")).map((f) => f.slice(0, -5));
 
