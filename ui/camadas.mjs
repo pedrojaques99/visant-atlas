@@ -31,7 +31,7 @@ export function iniciarCamadas(host) {
     soltar: (no) => host.liberar(host.G.graphData().nodes.find((x) => x.id === no.id) || no),
     abrirUrl: (url) => window.open(url, "_blank", "noopener"),
     novaNota: (d) => host.novaNota(d),
-    espacar: (f) => host.espacar(f), reorganizar: () => host.reorganizar(),
+    espacar: (f) => host.espacar(f), reorganizar: () => host.reorganizar(), lerImagens: () => host.lerImagensIA(),
     abrirMapa: (slug) => { location.search = `?mapa=${encodeURIComponent(slug)}`; },
     copiar: async (url) => { try { await navigator.clipboard.writeText(url); host.toast(host.t("acao.copiado")); } catch { host.toast(url); } },
     temZip: () => !!host.$("btnZip"), exportar: () => host.$("btnZip")?.click(), importar: () => host.$("btnImportar")?.click(),

@@ -55,7 +55,7 @@ const VALORES = {
 };
 export const valoresDe = (n, dim, ctx = {}) => VALORES[dim](n, ctx);
 const _texto = new WeakMap(); // normalizar o texto inteiro a cada tecla e a cada palavra custa caro: uma vez por nó
-export const textoDe = (n) => { let v = _texto.get(n); if (v === undefined) _texto.set(n, (v = dobra(`${n.titulo || ""} ${n.id || ""} ${n.oque || ""} ${n.texto || ""} ${n.porque || ""} ${n.marcaNome || ""} ${n.respNome || ""}`))); return v; };
+export const textoDe = (n) => { let v = _texto.get(n); if (v === undefined) _texto.set(n, (v = dobra(`${n.titulo || ""} ${n.id || ""} ${n.oque || ""} ${n.texto || ""} ${n.porque || ""} ${n.marcaNome || ""} ${n.respNome || ""} ${n.imgDescricao || ""} ${Object.values(n.imgTags || {}).flat().join(" ")}`))); return v; };
 export const casaTexto = (n, q) => !q || dobra(q).split(" ").every((w) => textoDe(n).includes(w));
 
 /** Uma dimensão só. Tipo vazio vale o padrão do mapa (ctx.tipoPadrao: na agência nascem ligados só alguns tipos). */

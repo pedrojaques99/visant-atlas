@@ -1312,6 +1312,22 @@ function clientesCom(tipo, valor) {
 }
 
 // ---------- painel ----------
+/** O que a leitura da imagem achou: as cores da peça e as tags por eixo; tag clicada vira busca no mapa. */
+function imagemHTML(no) {
+  const cores = (no.imgCores || []).map((c) => `<button class="cor" data-cor-img="${esc(c)}" style="background:${corCss(c)}" title="${esc(c)}"></button>`).join("");
+  const eixos = Object.entries(no.imgTags || {}).filter(([, v]) => v?.length).map(([k, v]) => `<div class="eixo"><dt>${esc(t(`img.tag.${k}`))}</dt><dd>${v.map((x) => `<button class="chip tg" data-tag="${esc(x)}">${esc(x)}</button>`).join("")}</dd></div>`).join("");
+  return `<div class="imgLida">${cores ? `<div class="paleta">${cru(cores)}</div>` : ""}${no.imgDescricao ? `<p class="desc">${esc(no.imgDescricao)}</p>` : ""}${eixos ? `<dl>${cru(eixos)}</dl>` : ""}</div>`;
+}
+/** Ler as imagens do mapa: paleta local + tags pela IA da Visant, na conta de quem pede. */
+async function lerImagensIA() {
+  toast(t("img.reading"));
+  const r = await fetch(`/api/mapa/${encodeURIComponent(slug)}/imagens/ler`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) return toast(t("img.needLogin"));
+  if (r.status === 402) return toast(t("img.noCredits"));
+  if (!r.ok) return toast(t("img.fail"));
+  toast(t("img.done", { n: d.lidas, x: d.faltam })); recarregar();
+}
 const campo = (t, v) => (v ? `<dl class="campo">${t ? `<dt>${esc(t)}</dt>` : ""}<dd>${esc(v)}</dd></dl>` : "");
 function abrir(n) {
   selecionado = G.graphData().nodes.find((x) => x.id === n.id) || n;
@@ -1323,6 +1339,7 @@ function abrir(n) {
   if (srcImg(no.img)) { const im = imgs[no.id]; h += `<img class="img fade" src="${srcImg(no.img)}" alt="" decoding="async"${pronta(im) ? ` style="aspect-ratio:${esc(im.naturalWidth)}/${esc(im.naturalHeight)}"` : ""} />`; }
   else if (srcImg(logoDe(no))) h += `<img class="img logo fade" src="${srcImg(logoDe(no))}" alt="${esc(t("panel.logo", { x: no.titulo }))}" decoding="async" />`;
   if (no.ficha) h += fichaHTML(no.ficha, no.equipe, no.nota?.fichaOculta);
+  if (no.imgTags || no.imgCores) h += imagemHTML(no);
   if (Array.isArray(no.cores)) h += `<div class="swatches">${no.cores.map((c) => `<span style="background:${corCss(c)}" title="${esc(c)}"></span>`).join("")}</div>`;
   const chips = [];
   if (no.tipo === "decisao") {
@@ -1372,6 +1389,8 @@ function abrir(n) {
   const ligs = mapa.arestas.filter((a) => a.de === no.id || a.para === no.id).map((a) => ({ a, outro: mapa.nos.find((x) => x.id === (a.de === no.id ? a.para : a.de)) })).filter((x) => x.outro && emEscopo(x.outro));
   if (ligs.length) h += `<div class="ligacoes sec" data-rail="git-fork" data-rotulo="${t("panel.links")}" data-n="${ligs.length}"><h3>${t("panel.links")} <b>${ligs.length}</b></h3><div class="segL" id="segL"></div><div id="ligs"></div></div>`;
   $("pCorpo").innerHTML = `<div data-rail="info" data-rotulo="${t("panel.summary")}">${cru(h)}</div>`;
+  $("pCorpo").querySelectorAll("[data-tag]").forEach((b) => (b.onclick = () => { $("busca").value = b.dataset.tag; F.aplicar({ q: b.dataset.tag }); toast(t("img.searching", { x: b.dataset.tag })); }));
+  $("pCorpo").querySelectorAll("[data-cor-img]").forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.corImg); toast(t("acao.copiado")); } catch {} }));
   // o resumo é o primeiro bloco do corpo; as seções que estavam dentro dele sobem a irmãs pra rolagem achar cada uma
   const resumo = $("pCorpo").firstElementChild; for (const el of [...resumo.querySelectorAll(":scope > [data-rail], :scope > .ficha > [data-rail]")]) $("pCorpo").append(el);
   if (no.tipo === "nota") resumo.append(painelNota(no, ctxNota(no)));
@@ -1901,7 +1920,7 @@ const camadas = iniciarCamadas({ // ganchos da paleta, do menu de contexto e da 
   $, t, EU, slug, G, glifo: glifoHTML, rotuloTipo, trocarVisao, setMarca, mostrarTudo, irPrevia, irPara, toast, abrir, focar, sairFoco, liberar, noGrafo: () => noGrafo(),
   mapa: () => mapa, AG: () => AG, visao: () => visao, selecionado: () => selecionado, marcaUnica: () => (F.f.marca.length === 1 ? F.f.marca[0] : null), focoNo: () => focoNo, fixos: () => fixos,
   nos: () => mapa.nos.filter((n) => emEscopo(n)), trocarIcone: (n) => escolherIcone({ id: `no:${n.id}`, nome: n.titulo }), colab: (acao, n, arg) => C().acoes[acao](n, arg), mencoes: () => MENCOES, ocultos: () => mapa.ocultos || [],
-  novaNota, espacar, reorganizar, marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
+  novaNota, espacar, reorganizar, lerImagensIA, marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
 });
 lerMencoes();
 window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)

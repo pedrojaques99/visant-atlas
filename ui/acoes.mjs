@@ -116,6 +116,7 @@ export const ACOES = [
   { id: "vista.reorganizar", grupo: "mapa", alvos: ["global", "fundo"], atalhos: ["Shift+R"], mostrar: [["Shift", "R"]], quando: (c) => c.noGrafo, executar: (c) => c.app.reorganizar() },
   { id: "vista.espacar", grupo: "mapa", alvos: ["global", "fundo"], atalhos: ["]"], mostrar: [["]"]], quando: (c) => c.noGrafo, executar: (c) => c.app.espacar(1.25) },
   { id: "vista.juntar", grupo: "mapa", alvos: ["global", "fundo"], atalhos: ["["], mostrar: [["["]], quando: (c) => c.noGrafo, executar: (c) => c.app.espacar(0.8) },
+  { id: "notas.lerImagens", nota: true, grupo: "acoes", alvos: ["global", "fundo"], permissao: "capturar", quando: (c) => c.nos.some((n) => n.img), executar: (c) => c.app.lerImagens() },
   { id: "fundo.soltarTodos", grupo: "mapa", alvos: ["fundo"], paleta: false, quando: (c) => c.noGrafo && c.app.temFixos(), executar: (c) => c.app.soltarTodos() },
 ];
 
@@ -143,12 +144,12 @@ export function itensDaPaleta(c) {
 // Seções do menu, nesta ordem: ir (abrir, focar, mapa), fora (Linear, board, link, copiar, compartilhar), mexer (nome, ícone, favorito, grifo,
 // comentário), filtrar, e por último o que tira o item de vista. Ícone discreto por linha (Phosphor regular), o rótulo continua mandando.
 const SECAO = { "no.abrir": 0, "no.focar": 0, "no.mapaMarca": 0, "no.linear": 1, "no.board": 1, "no.link": 1, "no.copiarLink": 1, "no.compartilhar": 1,
-  "no.renomear": 2, "no.icone": 2, "no.marcar": 2, "no.grifar": 2, "no.comentar": 2, "no.filtrarMarca": 3, "no.filtrarEstado": 3, "no.soltar": 4, "no.ocultar": 4, "fundo.buscar": 0, "fundo.mostrarTudo": 0, "notas.verFavoritos": 1, "notas.verOcultos": 1, "fundo.soltarTodos": 2, "vista.reorganizar": 2, "vista.espacar": 2, "vista.juntar": 2, "notas.nova": 0, "notas.hoje": 0, "no.novaNota": 2 };
+  "no.renomear": 2, "no.icone": 2, "no.marcar": 2, "no.grifar": 2, "no.comentar": 2, "no.filtrarMarca": 3, "no.filtrarEstado": 3, "no.soltar": 4, "no.ocultar": 4, "fundo.buscar": 0, "fundo.mostrarTudo": 0, "notas.verFavoritos": 1, "notas.verOcultos": 1, "fundo.soltarTodos": 2, "vista.reorganizar": 2, "vista.espacar": 2, "vista.juntar": 2, "notas.lerImagens": 2, "notas.nova": 0, "notas.hoje": 0, "no.novaNota": 2 };
 const ICONE = { "no.abrir": "arrow-square-out", "no.focar": "crosshair", "no.mapaMarca": "graph", "no.linear": "kanban", "no.board": "squares-four",
   "no.link": "link-simple", "no.copiarLink": "link", "no.compartilhar": "share-network", "no.renomear": "pencil-simple", "no.icone": "shapes",
   "no.grifar": "highlighter", "no.comentar": "chat-circle", "no.filtrarMarca": "funnel-simple", "no.filtrarEstado": "funnel-simple",
   "no.soltar": "push-pin-slash", "no.ocultar": "archive", "fundo.buscar": "magnifying-glass", "fundo.mostrarTudo": "arrows-out", "notas.verFavoritos": "star",
-  "notas.verOcultos": "eye", "fundo.soltarTodos": "push-pin-slash", "vista.reorganizar": "shuffle", "vista.espacar": "arrows-out-cardinal", "vista.juntar": "arrows-in-cardinal", "notas.nova": "note-pencil", "notas.hoje": "calendar-dots", "no.novaNota": "note-pencil" };
+  "notas.verOcultos": "eye", "fundo.soltarTodos": "push-pin-slash", "vista.reorganizar": "shuffle", "vista.espacar": "arrows-out-cardinal", "vista.juntar": "arrows-in-cardinal", "notas.lerImagens": "sparkle", "notas.nova": "note-pencil", "notas.hoje": "calendar-dots", "no.novaNota": "note-pencil" };
 export function acoesDoAlvo(c, no, onde) {
   return ACOES.filter((a) => (a.alvos || []).includes(onde) && a.executar && liberada(a, c, no, onde))
     .map((a, i) => ({ id: a.id, secao: SECAO[a.id] ?? 2, ordem: i, icone: (typeof a.icone === "function" ? a.icone(no) : a.icone) || ICONE[a.id] || null,
