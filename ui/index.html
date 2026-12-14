@@ -168,10 +168,7 @@
   .legenda .abas button { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 4px 6px; border-radius: var(--r-control); }
   .legenda .abas button[aria-pressed="true"] { background: var(--panel3); color: var(--text); }
   /* idioma: mesmo segmentado das abas, discreto, colado no "ocultar" */
-  .legenda .cab .idioma { margin-left: auto; margin-right: 0; }
-  .legenda .cab .idioma button { margin: 0; padding: 4px 5px; font-size: 11px; font-weight: 600; letter-spacing: .04em; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out); }
-  .legenda .cab .idioma button:hover { color: var(--text); }
-  .legenda .cab .idioma + button { margin-left: 0; }
+  .legenda .cab #legToggle { margin-left: auto; }
   .marcaItem { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: var(--r-in); padding: 6px 8px; text-align: left; font-size: 13px; }
   .marcaItem:hover { background: var(--panel2); }
   .marcaItem[aria-current="true"] { background: var(--panel3); }
@@ -563,7 +560,16 @@
   @keyframes dEspera { 50% { opacity: .45; } }
   @media (prefers-reduced-motion: reduce) { .folha.esperando .skeleton { animation: none; } }
   .ramo.lacunas h3 { color: var(--muted); font-weight: 500; }
-  .dMarcas { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dMarcas { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .cMarca { display: grid; align-content: start; gap: 8px; padding: 10px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); color: var(--text); text-decoration: none; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+  .cMarca:hover, .cMarca:focus-visible { background: var(--panel3); border-color: var(--dim); }
+  .cMarca .topo { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .cMarca .topo > div { display: grid; min-width: 0; flex: 1; } .cMarca b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cMarca small { color: var(--muted); font-size: 11px; }
+  .cMarca .lg { width: 28px; height: 28px; flex: none; display: grid; place-items: center; } .cMarca .lg canvas { width: 28px; height: 28px; }
+  .cMarca .seta { width: 14px; height: 14px; opacity: .5; }
+  .cMarca .pal { display: flex; height: 6px; border-radius: 3px; overflow: hidden; } .cMarca .pal i { flex: 1; }
+  .cMarca .th { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; } .cMarca .th img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--panel3); }
+  .conta .lg { font-size: 11px; font-weight: 700; letter-spacing: .04em; }
   @media (max-width: 560px) { .direcao .dRaiz { flex-direction: column; } }
   /* foco: botão no painel e a faixa que diz em quem o mapa está focado */
   #pFoco { margin-left: auto; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: var(--r-control); background: none; color: var(--muted); transition: background-color var(--dur-fast) var(--ease-out); }
@@ -651,7 +657,7 @@
     header:not(:has(#direita > :not(.sync))) .busca { flex: 1; } header:not(:has(#direita > :not(.sync))) .busca input { width: 100%; } /* sem botões de ação, a busca ocupa a linha */
     .seg button span, .btn .rot { display: none; }
     .marca .sel > button { max-width: 150px; }
-    .legenda { width: auto; right: 14px; top: auto; bottom: 14px; max-height: 62vh; }
+    .legenda { width: auto; right: 14px; top: auto; bottom: calc(64px + var(--h-dock) + 8px); max-height: 62vh; /* acima da barra de baixo, não por cima */ }
     .legenda.fechada { bottom: 14px; }
     .sync { display: none; }
     #conta { position: absolute; top: 0; right: 0; } #conta .nm { display: none; } /* canto da 1ª linha, ao lado da marca: no fluxo ele caía sozinho numa linha no meio da tela */
@@ -679,7 +685,7 @@
   <div class="direita" id="direita"></div>
   <div id="conta"></div>
 </header>
-<section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button><button data-a="tempo" value="tempo" data-i18n="side.time"></button><button data-a="direcao" value="direcao" data-i18n="side.direction"></button></visant-segmented><visant-segmented class="abas idioma" id="idioma" data-i18n-aria="lang.aria"><button data-l="en" value="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" value="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
+<section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button><button data-a="tempo" value="tempo" data-i18n="side.time"></button><button data-a="direcao" value="direcao" data-i18n="side.direction"></button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
 <div class="dock rapido" id="rapido" role="toolbar" data-i18n-aria="quick.aria"></div>
 <div class="dock" id="filtrosBarra" hidden></div>
 <div class="dock previa" id="previa"></div>

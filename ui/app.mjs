@@ -39,10 +39,7 @@ const rot = (ns, v) => MSG[`${ns}.${v}`] ?? v;
 document.querySelectorAll("[data-i18n]").forEach((el) => (el.textContent = t(el.dataset.i18n)));
 for (const [d, attr] of [["i18nTitle", "title"], ["i18nPlaceholder", "placeholder"], ["i18nAria", "aria-label"]])
   document.querySelectorAll(`[data-${d.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}]`).forEach((el) => el.setAttribute(attr, t(el.dataset[d])));
-$("idioma").querySelectorAll("button").forEach((b) => {
-  b.setAttribute("aria-pressed", String(b.dataset.l === LANG));
-  b.onclick = () => { if (b.dataset.l === LANG) return; try { localStorage.setItem("atlas.lang", b.dataset.l); } catch {} const u = new URLSearchParams(location.search); u.set("lang", b.dataset.l); location.search = u; };
-});
+function trocarIdioma(l) { if (l === LANG) return; try { localStorage.setItem("atlas.lang", l); } catch {} const u = new URLSearchParams(location.search); u.set("lang", l); location.search = u; }
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const COR = Object.fromEntries(["gosto", "fonte", "aberta", "atraso", "elemento", "ref", "text", "muted", "dim", "bg", "panel", "panel2", "panel3", "licao", "tinta", "rotulo", "grafo-bg"].map((k) => [k, css(`--${k}`)]));
 const TEMA = document.documentElement.dataset.tema || "padrao";
@@ -302,7 +299,7 @@ function caixa(n, semImg = false) {
   if (n.tipo === "tarefa") return { w: 32, h: 11 };
   if (n.tipo === "licao") return { w: 20, h: 20 };
   if (n.tipo === "nota") return { w: 13, h: 15 };
-  if (n.tipo === "pessoa") return { w: 14, h: 14 };
+  if (n.tipo === "pessoa") return { w: 18, h: 18 }; // mesmo tamanho do projeto: gente e projeto pesam igual no mapa
   return { w: 13, h: 13 };
 }
 const lum = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
@@ -360,10 +357,10 @@ function glifo(ctx, n, x, y, mini = false, semImg = false) {
     if (precisaRevisar(n)) badge(x + 5, y - 5, COR.aberta, "↻");
   } else if (n.tipo === "pessoa") { // avatar: a foto do Linear; sem foto, iniciais na cor da pessoa; bot é um robô, não gente
     const ft = n.foto && carregar(fotos, n.foto, n.foto);
-    ctx.beginPath(); ctx.arc(x, y, 7, 0, 7);
-    if (n.bot) { ctx.fillStyle = COR.panel3; ctx.fill(); ctx.lineWidth = 0.8; ctx.strokeStyle = COR.dim; ctx.stroke(); icon("bot", COR.muted, 8.5); }
-    else if (pronta(ft)) { ctx.save(); ctx.clip(); ctx.drawImage(ft, x - 7, y - 7, 14, 14); ctx.restore(); }
-    else { ctx.fillStyle = pessoaCor(n.titulo); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "700 5.4px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(iniciais(n.titulo), x, y + 0.3); }
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, 7);
+    if (n.bot) { ctx.fillStyle = COR.panel3; ctx.fill(); ctx.lineWidth = 0.8; ctx.strokeStyle = COR.dim; ctx.stroke(); icon("bot", COR.muted, 11); }
+    else if (pronta(ft)) { ctx.save(); ctx.clip(); ctx.drawImage(ft, x - 9, y - 9, 18, 18); ctx.restore(); }
+    else { ctx.fillStyle = pessoaCor(n.titulo); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "700 7px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(iniciais(n.titulo), x, y + 0.3); }
   } else if (n.tipo === "tarefa" && mini) { // em miniatura o ticket vira selo: cor do estado + ícone
     icon(ICONES_CAT[`no:${n.id}`] ? iconeDe(n) : "ticket", ESTADO_TAREFA[n.estado] || COR.muted, 12); // sem moldura: o ícone na cor do estado já diz o estado
     if (n.atrasada) badge(x + 6, y - 6, COR.atraso, "!");
@@ -455,15 +452,18 @@ acordar = (ms = 400) => { G.autoPauseRedraw(false); clearTimeout(dormir); dormir
 for (const ev of ["pointermove", "pointerdown", "wheel", "keydown", "input"]) document.addEventListener(ev, () => acordar(), { capture: true, passive: true });
 // reaplica filtros: limpa o memo de visibilidade e repinta (o fade por nó faz a transição)
 function reaplicar() { visMemo.clear(); G.nodeVisibility((n) => alfa(n) > 0); acordar(); }
-G.d3Force("collide", forceCollide((n) => (n.raizMarca ? (mapa?.agencia ? 110 : 46) : Math.max(caixa(n).w, caixa(n).h) / 2 + 3))); // marcas com folga pro rótulo
+// espaçamento do mapa: um fator só (0,5×–2,5×) que abre ou junta tudo junto: repulsão, ligação e folga entre nós; fica salvo no aparelho
+let ESPACO = (() => { try { const v = Number(localStorage.getItem("atlas.espaco")); return v >= 0.5 && v <= 2.5 ? v : 1; } catch { return 1; } })();
+G.d3Force("collide", forceCollide((n) => (n.raizMarca ? (mapa?.agencia ? 110 : 46) * ESPACO : Math.max(caixa(n).w, caixa(n).h) / 2 + 3 + (ESPACO - 1) * 10))); // marcas com folga pro rótulo
 document.addEventListener("pointermove", (e) => { const p = $("previa"); p.style.left = Math.min(e.clientX + 16, innerWidth - 290) + "px"; p.style.top = Math.min(e.clientY + 16, innerHeight - 90) + "px"; });
 
 function forcas() {
   const camadas = visao === "camadas";
   for (const n of G.graphData().nodes || []) if (fixos[n.id]) { if (camadas) { n.fx = undefined; n.fy = undefined; } else { [n.fx, n.fy] = fixos[n.id]; } }
   const anel = { marca: 0, projeto: 90, licao: 120, elemento: 170, gosto: 270, fonte: 270, tarefa: 330, peca: 370, referencia: 370, pessoa: 430 };
-  G.d3Force("charge").strength((n) => (camadas ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200)); // na agência as marcas se afastam umas das outras
-  G.d3Force("link").distance((l) => (l.tipo === "cliente" ? 170 : l.tipo === "marca da casa" ? 120 : l.tipo === "de" || l.tipo === "define" ? 56 : 40)).strength(camadas ? 0.05 : 0.6);
+  G.d3Force("charge").strength((n) => (camadas ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200) * ESPACO); // na agência as marcas se afastam umas das outras
+  G.d3Force("link").distance((l) => (l.tipo === "cliente" ? 170 : l.tipo === "marca da casa" ? 120 : l.tipo === "de" || l.tipo === "define" ? 56 : 40) * ESPACO).strength(camadas ? 0.05 : 0.6);
+  G.d3Force("collide").radius(G.d3Force("collide").radius()); // relê o raio com o ESPACO atual
   // tela larga, grafo alto: uma gravidade só vertical, na medida do formato da tela, deixa a constelação no formato de onde ela vai morar
   const largura = Math.max(0, innerWidth / Math.max(1, innerHeight - 140) - 1);
   G.d3Force("aspecto", camadas || !largura ? null : forceY(0).strength(Math.min(0.08, 0.05 * largura)));
@@ -1170,12 +1170,29 @@ function tempoCorpo(box, { base, testes, virou, substitui }) {
 
 // ---------- direção de arte: a árvore da marca por eixo (ui/direcao.mjs), com as sugestões esperando aceite ----------
 let sugerindo = null; // eixo pedindo sugestão agora ("*" = todos)
+/** Cartão de marca no deck: logo, nome, a paleta como faixa e até 3 peças da identidade como miniatura. */
+function cartaoMarca(n) {
+  const daqui = mapa.nos.filter((x) => x.marca === n.marca && !x.raizMarca);
+  const thumbs = daqui.filter((x) => srcImg(x.img)).sort((a, b) => (b.tipo === "peca") - (a.tipo === "peca")).slice(0, 3);
+  const dec = daqui.filter((x) => x.tipo === "decisao").length;
+  const logo = `<span class="lg" data-glifo="${esc(n.id)}"></span>`; // o mesmo selo da marca no mapa (logo com o fundo certo)
+  const cores = (n.coresMarca || []).slice(0, 6).map((c) => `<i style="background:${corCss(c)}"></i>`).join("");
+  return `<a class="cMarca" href="?mapa=${esc(qMapa(n.marca))}&lado=direcao">
+    <div class="topo">${cru(logo)}<div><b>${esc(n.titulo)}</b><small>${esc(t("dir.decisions", { n: dec }))}</small></div><img class="seta" data-icon="ph:caret-right" alt="" /></div>
+    ${cores ? `<div class="pal">${cru(cores)}</div>` : ""}
+    ${thumbs.length ? `<div class="th">${thumbs.map((x) => `<img src="${srcImg(x.img)}" alt="${esc(x.titulo)}" loading="lazy" />`).join("")}</div>` : ""}
+  </a>`;
+}
 function direcaoLista(dest = $("quadro")) {
   const box = document.createElement("div"); box.className = "dem direcao";
   const fim = () => { dest.innerHTML = ""; dest.append(box); iconesEm(dest); surgir(dest); };
   if (mapa.agencia) { // a direção é de cada marca: na agência, a porta pra cada uma
     const marcas = mapa.nos.filter((n) => n.raizMarca);
-    box.innerHTML = `<p class="dica">${t("dir.pickBrand")}</p><div class="dMarcas">${marcas.map((n) => `<a class="btn sec" href="?mapa=${esc(qMapa(n.marca))}&lado=direcao">${esc(n.titulo)}</a>`).join("")}</div>`;
+    const peso = (n) => mapa.nos.filter((x) => x.marca === n.marca && x.tipo === "decisao").length;
+    marcas.sort((a, b) => peso(b) - peso(a) || a.titulo.localeCompare(b.titulo)); // quem tem direção escrita vem primeiro
+    box.innerHTML = `<p class="dica">${t("dir.pickBrand")}</p><div class="dMarcas">${cru(marcas.map(cartaoMarca).join(""))}</div>`;
+    const por = new Map(marcas.map((n) => [n.id, n]));
+    for (const el of box.querySelectorAll("[data-glifo]")) el.append(glifoHTML(por.get(el.dataset.glifo), 28));
     return fim();
   }
   const a = arvore(mapa), escreve = pode("capturar");
@@ -1771,7 +1788,23 @@ if (!noGrafo()) trocarVisao(visao);
 document.body.classList.add("pronto"); // docks entram no lugar
 // o grafo aparece no 1º tick depois do aquecimento, já enquadrado: nada de nascer longe e pular pro enquadramento
 // quem já mexeu na câmera (zoom ou arrasto) antes do mapa aparecer não é reenquadrado: o enquadramento inicial só vale pra quem ainda não tocou nele
-let mexeu = false;
+let mexeu = false, reenquadrar = false; // reenquadrar: pedido explícito (espaçar, reorganizar) de enquadrar quando a física assentar
+/** Abre (f > 1) ou junta (f < 1) o mapa; a câmera reenquadra quando a física assentar. */
+function espacar(f) {
+  ESPACO = Math.min(2.5, Math.max(0.5, Math.round(ESPACO * f * 100) / 100));
+  try { localStorage.setItem("atlas.espaco", ESPACO); } catch {}
+  reenquadrar = true; forcas(); toast(t("view.spacing", { x: Math.round(ESPACO * 100) }));
+}
+/** Recomeça a arrumação: cada nó solto volta pra perto da sua marca e a física arruma de novo; o que foi fixado à mão fica. */
+function reorganizar() {
+  const nos = G.graphData().nodes, raiz = new Map(nos.filter((n) => n.raizMarca || n.raiz).map((n) => [n.marca || "", n]));
+  for (const n of nos) {
+    if (fixos[n.id] || n.raiz || (n.raizMarca && !mapa.agencia)) continue;
+    const r = !n.raizMarca && raiz.get(n.marca || ""), a = Math.random() * 6.3, d = 8 + Math.random() * 24;
+    n.x = (r?.x ?? 0) + Math.cos(a) * d; n.y = (r?.y ?? 0) + Math.sin(a) * d; n.vx = n.vy = 0;
+  }
+  reenquadrar = true; G.d3ReheatSimulation(); acordar(1200); toast(t("view.reorganized"));
+}
 for (const ev of ["pointerdown", "wheel"]) $("grafo").addEventListener(ev, () => (mexeu = true), { passive: true, once: true });
 const revelar = (forcar) => {
   if (revelado) return;
@@ -1785,6 +1818,7 @@ const revelar = (forcar) => {
 G.onEngineTick(revelar); setTimeout(() => revelar(true), 1500);
 // quando a física assenta: se o grafo cresceu além da tela e ninguém mexeu na câmera, um ajuste suave (passagem, 600ms)
 G.onEngineStop(() => {
+  if (reenquadrar) { reenquadrar = false; if (noGrafo()) enquadrar(600, 110, (n) => emEscopo(n) && visivel(n)); return; }
   if (mexeu || selecionado || focoNo || !noGrafo() || params.get("no")) return;
   const f = (n) => emEscopo(n) && visivel(n), bb = caixaUtil(f); if (!bb) return;
   const a = G.graph2ScreenCoords(bb.x[0], bb.y[0]), b = G.graph2ScreenCoords(bb.x[1], bb.y[1]);
@@ -1806,8 +1840,11 @@ G.onEngineStop(() => {
     dono ? item("btnZip", "ph:download-simple", t("account.zip")) : "",
     dono ? item("btnImportar", "ph:upload-simple", t("account.import")) : "",
     fora ? item("btnMeu", "ph:house", t("account.mine")) : "",
+    r?.conta ? item("btnIdioma", "ph:translate", LANG === "en" ? t("lang.pt") : t("lang.en")) : "",
     r?.conta ? item("btnSair", "ph:sign-out", t("account.signOut")) : "",
   ].join("");
+  // sem conta não há menu: o idioma fica como botãozinho ao lado do tema
+  const langBtn = r?.conta ? "" : `<button type="button" class="tema" id="btnIdioma" aria-label="${esc(LANG === "en" ? t("lang.pt") : t("lang.en"))}" title="${esc(LANG === "en" ? t("lang.pt") : t("lang.en"))}"><span class="lg">${LANG === "en" ? "PT" : "EN"}</span></button>`;
   // botão 2: o tema, que mostra pra onde vai (o outro)
   const outro = TEMA === "caderno" ? "padrao" : "caderno";
   const temaBtn = `<button type="button" class="tema" id="btnTema" aria-label="${esc(t("theme." + outro))}" title="${esc(t("theme." + outro))}"><img data-icon="${outro === "caderno" ? "ph:notebook" : "ph:moon"}" alt="" /></button>`;
@@ -1824,9 +1861,10 @@ G.onEngineStop(() => {
   const menu = itens && r?.conta !== undefined ? `<div class="dock menuConta" id="menuConta" role="menu" hidden>${cru(itens)}${dono ? `<input type="file" id="arqImportar" accept=".zip,application/zip" hidden />` : ""}</div>` : "";
   // quem entra com o link dentro do dock não ganha um dock dentro de outro: o "Entrar" fica ao lado
   const ehLink = um.startsWith("<a ");
-  el.innerHTML = `${cru(ehLink ? um : "")}<div class="dock conta">${cru(ehLink ? "" : um)}${cru(temaBtn)}</div>${cru(menu)}`;
+  el.innerHTML = `${cru(ehLink ? um : "")}<div class="dock conta">${cru(ehLink ? "" : um)}${cru(langBtn)}${cru(temaBtn)}</div>${cru(menu)}`;
   el.style.display = "flex"; el.style.gap = "8px"; el.style.alignItems = "center";
 
+  $("btnIdioma").onclick = () => trocarIdioma(LANG === "en" ? "pt-BR" : "en");
   $("btnTema").onclick = () => { try { localStorage.setItem("atlas.tema", outro); } catch {} const u = new URLSearchParams(location.search); u.set("tema", outro); location.search = u; };
 
   const gatilho = $("btnPerfil"), painel = $("menuConta");
@@ -1863,7 +1901,7 @@ const camadas = iniciarCamadas({ // ganchos da paleta, do menu de contexto e da 
   $, t, EU, slug, G, glifo: glifoHTML, rotuloTipo, trocarVisao, setMarca, mostrarTudo, irPrevia, irPara, toast, abrir, focar, sairFoco, liberar, noGrafo: () => noGrafo(),
   mapa: () => mapa, AG: () => AG, visao: () => visao, selecionado: () => selecionado, marcaUnica: () => (F.f.marca.length === 1 ? F.f.marca[0] : null), focoNo: () => focoNo, fixos: () => fixos,
   nos: () => mapa.nos.filter((n) => emEscopo(n)), trocarIcone: (n) => escolherIcone({ id: `no:${n.id}`, nome: n.titulo }), colab: (acao, n, arg) => C().acoes[acao](n, arg), mencoes: () => MENCOES, ocultos: () => mapa.ocultos || [],
-  novaNota, marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
+  novaNota, espacar, reorganizar, marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
 });
 lerMencoes();
 window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)

@@ -19,7 +19,7 @@ export function iniciarCamadas(host) {
     dialogoAberto: () => host.$("dlg").open || document.querySelector("dialog.camada[open]") !== null,
     trocarVisao: host.trocarVisao, setMarca: host.setMarca, mostrarTudo: host.mostrarTudo, irPrevia: host.irPrevia, irPara: host.irPara, toast: host.toast,
     alternarTema: () => host.$("btnTema")?.click(), // o botão de tema mora no dock do perfil (topo)
-    alternarIdioma: () => [...host.$("idioma").querySelectorAll("button")].find((b) => b.getAttribute("aria-pressed") !== "true")?.click(),
+    alternarIdioma: () => host.$("btnIdioma")?.click(),
     alternarFoco: () => (host.focoNo() ? host.sairFoco() : host.selecionado() && host.focar(host.selecionado().id)),
     abrirNo: (no) => host.abrir(no), trocarIcone: (no) => host.trocarIcone(no),
     colab: (acao, no, arg) => host.colab(acao, no, arg), mencoes: () => host.mencoes?.() || [], ocultos: () => host.ocultos?.() || [],
@@ -31,6 +31,7 @@ export function iniciarCamadas(host) {
     soltar: (no) => host.liberar(host.G.graphData().nodes.find((x) => x.id === no.id) || no),
     abrirUrl: (url) => window.open(url, "_blank", "noopener"),
     novaNota: (d) => host.novaNota(d),
+    espacar: (f) => host.espacar(f), reorganizar: () => host.reorganizar(),
     abrirMapa: (slug) => { location.search = `?mapa=${encodeURIComponent(slug)}`; },
     copiar: async (url) => { try { await navigator.clipboard.writeText(url); host.toast(host.t("acao.copiado")); } catch { host.toast(url); } },
     temZip: () => !!host.$("btnZip"), exportar: () => host.$("btnZip")?.click(), importar: () => host.$("btnImportar")?.click(),
