@@ -8,7 +8,7 @@
 // Segurança: a URL da nuvem vem só do ambiente (ATLAS_URL), nunca de um pedido. O Bearer (login do MCP, mcp-sessao)
 // só vai pra essa origem, com https (ou localhost); redirecionamento é recusado (nunca segue pra outra origem).
 // O zip baixado passa por lerZip: os mesmos limites e regras de caminho da importação.
-import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync, copyFileSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync, copyFileSync, rmSync , realpathSync } from "node:fs";
 import { join, dirname, basename, normalize, sep } from "node:path";
 import { manifestoDoWorkspace, lerZip, caminhoSeguro, classificar, sha256 } from "./pacote-workspace.mjs";
 
@@ -65,7 +65,7 @@ export function criarNuvemLocal({ url, sessao, raiz, cota, fetch = globalThis.fe
   async function pedir(caminho, opts = {}) {
     const alvo = new URL(caminho, ORIGEM + "/");
     if (alvo.origin !== ORIGEM) throw erro("Endereço fora da nuvem configurada.");
-    const r = await sessao.pedir(alvo.href, { ...opts, redirect: "manual", signal: AbortSignal.timeout(20000) });
+    const r = await sessao.pedir(alvo.href, { ...opts, redirect: "manual", signal: AbortSignal.timeout(/zip/.test(alvo.pathname) ? 120000 : 20000) }); // o zip pode ser grande; o manifesto não
     if (r.status >= 300 && r.status < 400 && r.status !== 304) { r.body?.cancel?.().catch(() => {}); throw erro("A nuvem tentou redirecionar o pedido; recusado.", 502, "redirecionou"); }
     if (r.status === 401) { r.body?.cancel?.().catch(() => {}); throw erro("A nuvem pede login da Visant. Rode: npm run mcp:entrar", 401, "semSessao"); }
     return r;
@@ -152,7 +152,7 @@ export function criarNuvemLocal({ url, sessao, raiz, cota, fetch = globalThis.fe
     for (const rel of p.atualizacoes) alvo(rel); // todos os caminhos conferidos antes de tocar em qualquer arquivo
     for (const rel of p.atualizacoes) {
       const f = alvo(rel); guardar(rel);
-      if (rel in arqs) { mkdirSync(dirname(f), { recursive: true }); const tmp = f + ".tmp"; writeFileSync(tmp, arqs[rel]); renameSync(tmp, f); atualizadas++; }
+      if (rel in arqs) { mkdirSync(dirname(f), { recursive: true }); const rd = realpathSync(dirname(f)), rr = realpathSync(R); if (rd !== rr && !rd.startsWith(rr + sep)) throw erro(`Caminho recusado: ${rel}`, 400); const tmp = f + ".tmp"; writeFileSync(tmp, arqs[rel]); renameSync(tmp, f); atualizadas++; }
       else { rmSync(f, { force: true }); removidas++; }
     }
     // a base avança nos arquivos que ficaram iguais à nuvem; conflitos e edições locais mantêm o valor antigo (seguem contados)

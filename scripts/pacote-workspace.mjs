@@ -59,6 +59,7 @@ function percorre(raiz, fn, fora = []) {
   const anda = (d) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const f = join(d, e.name), rel = relative(raiz, f).split(sep).join("/");
+      if (e.isSymbolicLink()) continue; // atalho/junção: não segue (EISDIR no hash e escrita fora do workspace)
       if (e.isDirectory()) { if (!PULA(rel + "/x")) anda(f); continue; }
       const c = classificar(rel);
       if (c === "entra") fn(rel, f); else if (c !== "pula") fora.push(rel);
