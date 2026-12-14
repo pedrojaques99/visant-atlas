@@ -14,6 +14,13 @@ const FECHADO = /^(done|feito|concluíd|cancel|arquiv)/i;
 const slug = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/@.*/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 /** Junta o retrato atual com o que veio do board. Pura: dá pra testar sem rede. */
+/** Equipe de um cliente a partir dos integrantes que o board devolve (client_context.membros). Sem o campo, fica a equipe que já havia. */
+export function equipeDoBoard(membros, pessoaId, atual) {
+  if (!Array.isArray(membros)) return atual;
+  const ids = membros.map((m) => pessoaId(typeof m === "string" ? m : m?.nome || m?.email)).filter(Boolean);
+  return [...new Set(ids)];
+}
+
 export function montar(atual, { agenda, porCliente, jobs }) {
   const pessoas = atual.pessoas.map((p) => ({ ...p }));
   const pessoa = (nome) => {
@@ -37,7 +44,7 @@ export function montar(atual, { agenda, porCliente, jobs }) {
   for (const t of [...(agenda.atrasadas || []), ...(agenda.vencem_hoje || []), ...(agenda.proximos_dias || [])]) add(t, clienteDeJob(t.title));
   const jobsOut = (jobs || []).filter((j) => ["Iniciar", "Doing"].includes(j.status) && (clienteDeJob(j.cliente_nome) || clienteDeJob(j.job)))
     .map((j) => ({ id: `job-${j.id.slice(0, 8)}`, cliente: clienteDeJob(j.cliente_nome) || clienteDeJob(j.job), titulo: j.job, status: j.status, data: j.data_job }));
-  return { ...atual, sincronizado: new Date().toISOString().slice(0, 10), pessoas, jobs: jobsOut, tarefas: [...tarefas.values()] };
+  return { ...atual, sincronizado: new Date().toISOString().slice(0, 10), pessoas, jobs: jobsOut, tarefas: [...tarefas.values()], _pessoa: pessoa };
 }
 
 // Endereço do board pros links: a origem da URL do conector "board" (receita visant-board).
@@ -105,7 +112,10 @@ export async function sincronizar({ antesDeGravar } = {}) {
   for (const c of novo.clientes) {
     const ctx = await chamar("client_context", { search: c.busca?.[0] || c.nome.replace(/®/g, ""), include_tasks: false }).catch(() => null);
     c.ficha = ficha(c, { ctx, deals, jobs: todosJobs, propostas: Array.isArray(propostas) ? propostas : [] });
+    const eq = equipeDoBoard(ctx?.membros, novo._pessoa, c.equipe); // integrantes do projeto vêm do board; sem o campo, fica o que havia
+    if (eq?.length) c.equipe = eq; else delete c.equipe;
   }
+  delete novo._pessoa;
   antesDeGravar?.();
   writeFileSync(ARQ + ".tmp", JSON.stringify(novo, null, 2)); renameSync(ARQ + ".tmp", ARQ);
   return { tarefas: novo.tarefas.length, jobs: novo.jobs.length, sincronizado: novo.sincronizado };
