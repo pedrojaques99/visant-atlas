@@ -111,7 +111,7 @@
   .btn { background: var(--text); color: var(--bg); border: 0; border-radius: var(--r); padding: 0 14px; height: 40px; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
   .btn img { width: 15px; }
   .btn.sec { background: var(--vidro); backdrop-filter: blur(14px) saturate(1.2); color: var(--text); border: 0; box-shadow: var(--contorno), var(--e-raised); font-weight: 500; }
-  .n.atraso { background: var(--atraso); color: #fff; }
+  .n.atraso { background: var(--panel3); color: var(--text); } /* contagem de atrasadas: o aviso vive no ponto de cada linha, a aba só conta */
   .n { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: var(--r-in); background: var(--aberta); color: #000; font-size: 11px; font-weight: 700; padding: 0 5px; }
   .sync { font-size: 12px; color: var(--muted); padding: 0 12px; height: 40px; display: flex; align-items: center; gap: 6px; }
   /* Entrar com Visant (opcional): botão discreto ou quem está logado + sair */
@@ -142,14 +142,14 @@
   /* legenda viva = filtro: o desenho é o mesmo do mapa */
   .legenda { position: fixed; left: var(--g); top: var(--topoE, var(--topo)); max-height: calc(100dvh - var(--topoE, var(--topo)) - var(--g) - var(--h-dock) - var(--g)); z-index: 4; width: 256px; display: flex; flex-direction: column; }
   .legenda .abas { display: flex; gap: 2px; background: var(--panel2); border-radius: var(--r-in); padding: 2px; --seg-inset: 2px; --seg-thumb-radius: var(--r-control); }
-  .legenda .abas button { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 4px 9px; border-radius: var(--r-control); }
+  .legenda .abas button { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 4px 6px; border-radius: var(--r-control); }
   .legenda .abas button[aria-pressed="true"] { background: var(--panel3); color: var(--text); }
   /* idioma: mesmo segmentado das abas, discreto, colado no "ocultar" */
-  .legenda .cab .idioma { margin-left: auto; margin-right: 4px; }
-  .legenda .cab .idioma button { margin: 0; padding: 4px 7px; font-size: 11px; font-weight: 600; letter-spacing: .04em; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out); }
+  .legenda .cab .idioma { margin-left: auto; margin-right: 0; }
+  .legenda .cab .idioma button { margin: 0; padding: 4px 5px; font-size: 11px; font-weight: 600; letter-spacing: .04em; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out); }
   .legenda .cab .idioma button:hover { color: var(--text); }
   .legenda .cab .idioma.tema { margin-left: 0; }
-  .legenda .cab .tema button { display: grid; place-items: center; padding: 4px 6px; }
+  .legenda .cab .tema button { display: grid; place-items: center; padding: 4px 5px; }
   .legenda .cab .tema img { width: 14px; height: 14px; display: block; }
   .legenda .cab .idioma + button { margin-left: 0; }
   .marcaItem { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: var(--r-in); padding: 6px 8px; text-align: left; font-size: 13px; }
@@ -160,14 +160,10 @@
   .marcaItem small { display: flex; gap: 4px; margin: 3px 0 0 -5px; font-size: 11px; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
   .marcaItem small i { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; border-radius: var(--r-control); }
   .marcaItem small i img { width: 12px; height: 12px; }
-  .marcaItem small .atr { background: color-mix(in srgb, var(--atraso) 12%, transparent); }
-  .marcaItem small .ab { background: color-mix(in srgb, var(--aberta) 12%, transparent); }
   .marcaItem small i { font-style: normal; } /* Manrope não tem itálico: inclinar à força borra o número */
-  .marcaItem small .atr { color: var(--atraso); }
-  .marcaItem small .ab { color: var(--aberta); }
-  .legenda .cab { display: flex; align-items: center; gap: 2px; padding: 8px 8px 6px 6px; font-size: 12px; color: var(--muted); }
+  .legenda .cab { display: flex; align-items: center; gap: 2px; padding: 8px 6px 6px 6px; font-size: 12px; color: var(--muted); }
   .legenda .cab button { margin-left: auto; background: none; border: 0; color: var(--muted); font-size: 12px; }
-  .legenda .cab .legTg { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: var(--r-control); transition: background-color var(--dur-fast) ease; }
+  .legenda .cab .legTg { display: grid; place-items: center; width: 26px; height: 28px; padding: 0; border-radius: var(--r-control); transition: background-color var(--dur-fast) ease; }
   .legenda .cab .legTg:hover { background: var(--panel2); }
   .legenda .cab .legTg img { width: 16px; height: 16px; opacity: .7; }
   .legenda .grupos { overflow: auto; min-height: 0; padding: 0 6px 8px; }
@@ -270,7 +266,11 @@
   .chip.forte { color: var(--text); }
   /* estado em tom translúcido + texto na cor: lê como estado sem virar parede de alerta; o sólido fica só no selo de contagem (.n) */
   .chip.aberta, .chip.revisar { color: var(--aberta); background: color-mix(in srgb, var(--aberta) 14%, transparent); }
-  .chip.atrasada { color: var(--atraso); background: color-mix(in srgb, var(--atraso) 14%, transparent); }
+  /* atraso: chip neutro e um ponto; a cor sobe com os dias (g1 até 7 = âmbar, g2 até 30 = laranja, g3 = vermelho). Vermelho em tudo deixa de avisar. */
+  .chip.atrasada::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--aberta); margin-left: -2px; }
+  .chip.atrasada.g2::before { background: color-mix(in srgb, var(--aberta) 45%, var(--atraso)); }
+  .chip.atrasada.g3 { color: color-mix(in srgb, var(--atraso) 45%, var(--text)); }
+  .chip.atrasada.g3::before { background: var(--atraso); }
   .swatches { display: flex; gap: 4px; margin-bottom: 12px; }
   .swatches span { flex: 1; height: 36px; border-radius: var(--r-control); }
   /* diretrizes visuais da marca: paleta com o porquê + galeria de referências, tudo clicável até o nó */

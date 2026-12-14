@@ -45,6 +45,9 @@ const REVISAR_DIAS = 180;
 const hoje = new Date().toISOString().slice(0, 10);
 const dias = (d) => (Date.now() - new Date(d).getTime()) / 864e5;
 const fmtData = (d) => (d ? new Date(d + (d.length === 10 ? "T12:00" : "")).toLocaleDateString(LANG) : "");
+const diasDeAtraso = (d) => { if (!d) return null; const p = new Date(d.length === 10 ? d + "T00:00" : d); if (isNaN(p)) return null; p.setHours(0, 0, 0, 0); const h = new Date(); h.setHours(0, 0, 0, 0); return Math.max(1, Math.round((h - p) / 864e5)); };
+/** Atraso: chip neutro + ponto cuja cor sobe com a gravidade (até 7 dias âmbar, até 30 laranja, depois vermelho). A data exata fica no title. */
+const chipAtraso = (prazo, comData = false) => { const d = diasDeAtraso(prazo); const g = d == null || d <= 7 ? "g1" : d <= 30 ? "g2" : "g3"; const txt = d == null ? t("task.late") : t("task.lateDays", { n: d }); return `<span class="chip atrasada ${esc(g)}" title="${esc(fmtData(prazo))}">${esc(txt)}${comData && prazo ? ` · ${esc(fmtData(prazo))}` : ""}</span>`; };
 let toastT = 0;
 // acao = { rotulo, fazer }: o toast ganha um botão (desfazer) e fica mais tempo
 const toast = (txt, acao) => {
@@ -587,7 +590,7 @@ function trilho() {
     // avisos compactos: ícone + número, o texto inteiro fica no title e no aria-label
     const sinal = (n, cls, icone, cor, rotulo) => (n ? `<i class="${esc(cls)}" title="${esc(rotulo)}" aria-label="${esc(rotulo)}"><img data-icon="${esc(icone)}" data-cor="${esc(cor)}" alt="" />${esc(n)}</i>` : "");
     const sub = c ? [sinal(c.t, "", "ph:ticket", "#8a8a8a", t("side.tasks", { n: c.t })), sinal(c.atr, "atr", "ph:alarm", "#ff5c5c", t("side.late", { n: c.atr })), sinal(c.ab, "ab", "ph:seal-question", "#ffb020", t("side.open", { n: c.ab }))].join("") : "";
-    b.insertAdjacentHTML("beforeend", `<span>${esc(nome)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>`);
+    b.insertAdjacentHTML("beforeend", `<span>${esc(nome)}${sub ? `<small>${cru(sub)}</small>` : ""}</span>`);
     iconesEm(b);
     b.onclick = ir; g.append(b);
     return b;
@@ -791,7 +794,7 @@ function quadro() {
       const chips = [];
       if (n.marca && mapa.agencia) { const m = chipMarca(n.marca); if (m) chips.push(m.html); }
       if (n.tipo === "licao") for (const s of n.marcas || []) { const m = chipMarca(s); if (m) chips.push(m.html); }
-      if (n.tipo === "tarefa") { chips.push(`<span class="chip ${n.atrasada ? "atrasada" : ""}">${n.atrasada ? t("task.lateDate", { d: fmtData(n.prazo) }) : fmtData(n.prazo)}</span>`); const p = mapa.nos.find((x) => x.id === `p:${n.resp}`); if (p) chips.push(`<span class="chip forte" data-marca="${esc(p.id)}">${esc(p.titulo)}</span>`); }
+      if (n.tipo === "tarefa") { chips.push(`${cru(n.atrasada ? chipAtraso(n.prazo) : `<span class="chip">${esc(fmtData(n.prazo))}</span>`)}`); const p = mapa.nos.find((x) => x.id === `p:${n.resp}`); if (p) chips.push(`<span class="chip forte" data-marca="${esc(p.id)}">${esc(p.titulo)}</span>`); }
       if (precisaRevisar(n)) chips.push(`<span class="chip revisar">${t("chip.review")}</span>`);
       if (n.tipo === "decisao" && n.quem) chips.push(`<span class="chip">${esc(quemNome(n.quem))}</span>`);
       c.innerHTML = `${srcImg(n.img) ? `<img class="th fade" src="${srcImg(n.img)}" alt="" loading="lazy" decoding="async" />` : ""}<div class="cb"><div><div class="tt">${esc(n.titulo)}</div>${n.oque || n.texto ? `<div class="ln">${esc(n.oque || n.texto)}</div>` : ""}${chips.length ? `<div class="chips">${cru(chips.join(""))}</div>` : ""}</div></div>`;
@@ -924,7 +927,7 @@ function demandasCorpo(box, base) {
       r.append(glifoHTML(n, 13));
       r.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div><div class="sub">${esc(n.id)}${dec ? ` · ${t("dem.executes", { x: esc(dec.titulo) })}` : ""}</div></div>
         <span class="chip est"><i style="background:${cru(ESTADO_TAREFA[n.estado] || COR.muted)}"></i>${esc(rot("taskState", n.estado))}</span>
-        <span class="chip ${n.atrasada ? "atrasada" : ""}">${n.atrasada ? t("task.lateDate", { d: fmtData(n.prazo) }) : fmtData(n.prazo)}</span>
+        ${cru(n.atrasada ? chipAtraso(n.prazo) : `<span class="chip">${esc(fmtData(n.prazo))}</span>`)}
         <span class="av"></span><a href="${hrefLink(n.url)}" target="_blank" rel="noopener" title="${t("common.openLinear")}" aria-label="${t("common.openLinear")}"><img data-icon="linear" alt="" /></a>`);
       if (n.respNome) { r.querySelector(".av").append(glifoHTML({ tipo: "pessoa", titulo: n.respNome, foto: n.respFoto }, 11)); r.querySelector(".av").insertAdjacentHTML("beforeend", esc(n.respNome)); }
       r.querySelector("a").onclick = (e) => e.stopPropagation();
@@ -1180,7 +1183,7 @@ function abrir(n) {
     chips.push(`<span class="chip">${t(no.forca === "restricao" ? "force.restricao" : "force.preferencia")}</span>`, `<span class="chip">${t(no.alcance === "projeto" ? "scope.projeto" : "scope.marca")}</span>`);
     if (precisaRevisar(no)) chips.push(`<span class="chip revisar">${t("chip.review")}</span>`);
   }
-  if (no.tipo === "tarefa") { const p = mapa.nos.find((x) => x.id === `p:${no.resp}`); chips.push(`<span class="chip forte">${esc(rot("taskState", no.estado))}</span>`, `<span class="chip ${no.atrasada ? "atrasada" : ""}">${t(no.atrasada ? "task.dueLate" : "task.due", { d: fmtData(no.prazo) })}</span>`); if (p) chips.push(`<span class="chip forte" data-marca="${esc(p.id)}">${esc(p.titulo)}</span>`); }
+  if (no.tipo === "tarefa") { const p = mapa.nos.find((x) => x.id === `p:${no.resp}`); chips.push(`<span class="chip forte">${esc(rot("taskState", no.estado))}</span>`, (no.atrasada ? chipAtraso(no.prazo, true) : `<span class="chip">${esc(t("task.due", { d: fmtData(no.prazo) }))}</span>`)); if (p) chips.push(`<span class="chip forte" data-marca="${esc(p.id)}">${esc(p.titulo)}</span>`); }
   if (no.tipo === "licao") { chips.push(`<span class="chip ${no.status === "proposta" ? "aberta" : "forte"}">${esc(rot("status", no.status))}</span>`); for (const s of no.marcas || []) { const m = chipMarca(s); if (m) chips.push(m.html); } }
   if (no.tipo === "peca" && no.status) chips.push(`<span class="chip ${no.status === "finalista" ? "forte" : ""}">${esc(rot("status", no.status))}</span>`);
   if (no.marca && mapa.agencia && !no.raizMarca && no.tipo !== "licao") { const m = chipMarca(no.marca); if (m) chips.unshift(m.html); }
