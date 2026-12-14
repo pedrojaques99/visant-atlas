@@ -751,6 +751,42 @@ $("legToggle").onclick = () => { const l = $("legenda"); l.classList.toggle("fec
 if (matchMedia("(max-width: 820px)").matches) $("legenda").classList.add("fechada");
 rotLeg();
 
+// ---------- aviso da nuvem (só no Atlas local, com o login do MCP; o servidor responde 404 na nuvem) ----------
+// O servidor só consulta a nuvem quando uma tela pergunta: com a aba fechada ou oculta, nada é consultado.
+let NUV = null, geracaoVista = null;
+function desenharNuvem() {
+  const el = $("nuvemAviso"), n = NUV?.atualizacoes || 0, rotulo = t("cloud.updates", { n });
+  if (!el) return;
+  const html = !NUV?.configurada ? "" : !NUV.vinculada
+    ? `<button class="dock nuvem calmo" id="btnNuvem" data-acao="vincular" title="${esc(t("cloud.linkTitle"))}"><img data-icon="ph:cloud" alt="" />${t("cloud.link")}</button>`
+    : n > 0 ? `<button class="dock nuvem" id="btnNuvem" data-acao="atualizar" title="${esc(t("cloud.updateTitle"))}"><i class="pt"></i>${esc(rotulo)}</button>` : "";
+  if (el.innerHTML === html) return;
+  el.innerHTML = html; iconesEm(el);
+  $("btnNuvem") && ($("btnNuvem").onclick = () => ($("btnNuvem").dataset.acao === "vincular" ? vincularNuvem() : atualizarNuvem()));
+}
+async function checarNuvem() {
+  if (EU.nuvem || !EU.local || EU.previa || document.hidden) return;
+  const r = await fetch("/api/nuvem/estado").then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  if (!r) return;
+  if (geracaoVista === null) geracaoVista = r.geracao; else if (r.geracao !== geracaoVista) return location.reload(); // outra aba atualizou
+  NUV = r; desenharNuvem();
+}
+async function vincularNuvem() {
+  if (!confirm(t("cloud.linkConfirm"))) return;
+  try { await post("/api/nuvem/vincular", {}); toast(t("cloud.linked")); await checarNuvem(); } catch (e) { toast(e.message); }
+}
+async function atualizarNuvem() {
+  const b = $("btnNuvem"), n = NUV.atualizacoes, c = NUV.conflitos;
+  if (!confirm(t("cloud.confirm", { n }) + (c ? "\n\n" + t("cloud.confirmConflicts", { n: c }) : ""))) return;
+  b.disabled = true;
+  try {
+    const r = await post("/api/nuvem/atualizar", {});
+    toast(t("cloud.done", { n: r.atualizadas + r.removidas }) + (r.conflitos ? " " + t("cloud.doneConflicts", { n: r.conflitos }) : ""));
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) { b.disabled = false; toast(e.message); }
+}
+checarNuvem(); setInterval(checarNuvem, 30000); document.addEventListener("visibilitychange", () => !document.hidden && checarNuvem());
+
 // ---------- topo ----------
 const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["tempo", "ph:clock-counter-clockwise"], ["direcao", "ph:tree-structure"], ["quadro", "kanban"], ["demandas", "list-checks"]].map(([id, ic]) => [id, ic, t(`view.${id}`)]);
 function topo() {

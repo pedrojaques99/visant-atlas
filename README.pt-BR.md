@@ -153,6 +153,18 @@ docker build -t visant-atlas .
 docker run -p 5208:5208 -v atlas-data:/data -e ATLAS_URL_PUBLICA=https://atlas.example.com -e ATLAS_SEGREDO=... visant-atlas
 ```
 
+## Nuvem ↔ local
+
+Trabalha nos dois? O Atlas local avisa o que mudou na nuvem e traz com um clique. Ponha `ATLAS_URL=https://atlas.visantlabs.com` no `.env` e rode `npm run mcp:entrar` uma vez (o mesmo login do MCP). Aparece um chip quieto no canto superior direito: "↓ 3 atualizações da nuvem".
+
+- **Ligue primeiro.** Na primeira vez o chip diz "Ligar à nuvem": a nuvem de hoje vira o ponto de partida (`workspace/.nuvem-base.json`, um retrato dos hashes dos arquivos). Ninguém adivinha qual lado é mais novo; as diferenças que existem nesse momento não contam como atualização.
+- **Três tipos de mudança.** *Atualização*: mudou na nuvem, intocado aqui. *Edição local*: mudou só aqui (fica, não conta). *Conflito*: mudou nos dois lados com conteúdo diferente; é listado e nunca sobrescrito.
+- **O clique** baixa o zip da nuvem, confere com as mesmas regras da importação (zip bomb, path traversal, nomes reservados, cota), troca só as atualizações e guarda a versão anterior de cada arquivo trocado em `<workspace>.nuvem-anterior/<data>/`. As telas abertas recarregam.
+- **Segurança.** A URL da nuvem vem só do `ATLAS_URL`, nunca de um pedido. O Bearer só vai pra essa origem (https, ou localhost) e redirecionamento é recusado. O servidor local só pergunta à nuvem enquanto há uma tela aberta e visível (a cada ~30 s, com `If-None-Match`; recua quando dá erro).
+- `GET /api/nuvem/estado` (só local; na nuvem é 404) devolve `{ configurada, atualizacoes, conflitos, locais, ultimaChecagem }`; do lado da nuvem entra `GET /api/workspace/versao` (`{ arquivos: { caminho: sha256 } }`, só o dono).
+
+Local → nuvem ainda não é automático: exporte com `npm run exportar` e importe o zip.
+
 ## Comandos
 
 | Comando | O que faz |

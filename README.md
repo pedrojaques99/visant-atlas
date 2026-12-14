@@ -153,6 +153,18 @@ docker build -t visant-atlas .
 docker run -p 5208:5208 -v atlas-data:/data -e ATLAS_URL_PUBLICA=https://atlas.example.com -e ATLAS_SEGREDO=... visant-atlas
 ```
 
+## Cloud ↔ local
+
+Working in both? The local Atlas can tell you what changed in the cloud and bring it in with one click. Set `ATLAS_URL=https://atlas.visantlabs.com` in `.env` and run `npm run mcp:entrar` once (the same login the MCP uses). A quiet chip then appears at the top right: "↓ 3 updates from the cloud".
+
+- **Link first.** The first time, the chip reads "Link to the cloud": the cloud as it is today becomes the starting point (`workspace/.nuvem-base.json`, a snapshot of file hashes). Nothing is guessed about which side is newer; differences that exist at that moment are not counted as updates.
+- **Three kinds of change.** *Update*: changed in the cloud, untouched here. *Local edit*: changed only here (stays, not counted). *Conflict*: changed on both sides with different content; it is listed and never overwritten.
+- **The click** downloads the cloud zip, checks it with the same rules as an import (zip bomb, path traversal, reserved names, quota), replaces only the updates, and keeps the previous version of each replaced file in `<workspace>.nuvem-anterior/<date>/`. Open screens reload.
+- **Safety.** The cloud URL comes only from `ATLAS_URL`, never from a request. The Bearer goes only to that origin (https, or localhost), and a redirect is refused. The local server only asks the cloud while a screen is open and visible (about every 30 s, with `If-None-Match`; it backs off on errors).
+- `GET /api/nuvem/estado` (local only; 404 in the cloud) returns `{ configurada, atualizacoes, conflitos, locais, ultimaChecagem }`; the cloud side adds `GET /api/workspace/versao` (`{ arquivos: { path: sha256 } }`, owner only).
+
+Local → cloud is not automatic yet: export with `npm run exportar` and import the zip.
+
 ## Scripts
 
 | Command | What it does |

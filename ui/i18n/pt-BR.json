@@ -482,5 +482,20 @@
   "ajuda.grupo.geral": "Geral",
   "ajuda.grupo.mapa": "No mapa",
   "ajuda.grupo.menu": "Menus",
-  "ajuda.ou": "ou"
+  "ajuda.ou": "ou",
+  "cloud.updates_one": "↓ {n} atualização da nuvem",
+  "cloud.updates_other": "↓ {n} atualizações da nuvem",
+  "cloud.updateTitle": "Trazer as mudanças da nuvem pra este workspace",
+  "cloud.confirm_one": "Atualizar {n} arquivo com o da nuvem? A versão anterior fica numa pasta de backup ao lado do workspace.",
+  "cloud.confirm_other": "Atualizar {n} arquivos com os da nuvem? As versões anteriores ficam numa pasta de backup ao lado do workspace.",
+  "cloud.confirmConflicts_one": "{n} arquivo mudou aqui e na nuvem. Ele não será mexido.",
+  "cloud.confirmConflicts_other": "{n} arquivos mudaram aqui e na nuvem. Eles não serão mexidos.",
+  "cloud.done_one": "{n} arquivo atualizado com o da nuvem.",
+  "cloud.done_other": "{n} arquivos atualizados com os da nuvem.",
+  "cloud.doneConflicts_one": "{n} conflito deixado como está.",
+  "cloud.doneConflicts_other": "{n} conflitos deixados como estão.",
+  "cloud.link": "Ligar à nuvem",
+  "cloud.linkTitle": "Começar a acompanhar o workspace da nuvem",
+  "cloud.linkConfirm": "Ligar este workspace à nuvem? A partir de agora, o que mudar na nuvem aparece aqui. As diferenças que já existem hoje não contam como atualização.",
+  "cloud.linked": "Ligado à nuvem."
 }
