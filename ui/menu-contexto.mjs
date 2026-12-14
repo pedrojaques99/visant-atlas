@@ -29,7 +29,7 @@ export function criarMenu({ contexto, resolver, posicaoDoSelecionado }) {
       else if (e.key === "Tab") { e.preventDefault(); fechar(); }
       e.stopPropagation(); // o Esc do app.mjs fecharia o painel; as letras acionariam os atalhos do mapa
     });
-    pop.addEventListener("toggle", (e) => { if (e.newState === "closed") { pop?.remove(); const g = gatilho; gatilho = null; pop = null; if (g?.isConnected) g.focus({ preventScroll: true }); } });
+    const meu = pop; pop.addEventListener("toggle", (e) => { if (e.newState === "closed" && pop === meu) { pop?.remove(); const g = gatilho; gatilho = null; pop = null; if (g?.isConnected) g.focus({ preventScroll: true }); } });
     document.body.append(pop);
     pop.showPopover();
     const r = pop.getBoundingClientRect(), m = 8;

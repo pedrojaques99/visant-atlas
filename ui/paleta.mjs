@@ -12,7 +12,7 @@ export function criarPaleta({ contexto, glifo }) {
 
   function montar() {
     const t = (k, v) => c.t(k, v);
-    const campo = el("input", { class: "pCampo", type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "paleta-lista", "aria-autocomplete": "list", "aria-label": t("paleta.rotulo"), placeholder: t("paleta.placeholder"), autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "go" });
+    const campo = el("input", { class: "pCampo", type: "text", maxlength: "100", role: "combobox", "aria-expanded": "true", "aria-controls": "paleta-lista", "aria-autocomplete": "list", "aria-label": t("paleta.rotulo"), placeholder: t("paleta.placeholder"), autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "go" });
     const lista = el("div", { class: "pLista", id: "paleta-lista", role: "listbox", "aria-label": t("paleta.resultados") });
     const aviso = el("div", { class: "pAviso", role: "status", "aria-live": "polite" });
     const fechar = el("button", { class: "pFecha", type: "button", "aria-label": t("common.close") }, el("kbd", { texto: "Esc" }));

@@ -10,7 +10,7 @@ export { lerNoDaUrl };
 
 const MAC = /Mac|iPod|iPhone|iPad/.test(globalThis.navigator?.platform || "");
 // teclas sem modificador não valem enquanto a pessoa digita (a busca do topo, um campo do painel, um formulário)
-const digitando = (e) => !!e.target.closest?.("input, textarea, select, [contenteditable=''], [contenteditable=true]");
+const digitando = (e) => !!e.target.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox]") || !!e.target.isContentEditable;
 
 /** host: { t, EU, slug, $, mapa(), AG(), visao(), selecionado(), filtroMarca(), focoNo(), noGrafo(), marcas(), nos(), glifo, rotuloTipo, irPrevia, G, fixos(), … } */
 export function iniciarCamadas(host) {
