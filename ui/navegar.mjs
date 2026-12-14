@@ -59,7 +59,7 @@ export function ligarNavegacao(G, el, { ativo = () => true, segurar = null, minZ
   // ---- inércia do arrasto do fundo (o do force-graph): lê a mão pelo onZoom, solta com a velocidade dos últimos ~80ms ----
   let amostras = [], mao = false;
   el.addEventListener("pointerdown", () => { mao = true; parar(); amostras = []; }, { capture: true });
-  addEventListener("pointerup", () => { mao = false; }, { capture: true });
+  addEventListener("pointerup", () => { mao = false; if (!arrasto) el.classList.remove("segurando"); }, { capture: true });
   const lancar = () => {
     const agora = performance.now(), rec = amostras.filter((a) => agora - a.t < 90); amostras = [];
     if (reduzido() || rec.length < 2 || agora - rec.at(-1).t > 40) return; // parou antes de soltar: não corre
@@ -69,7 +69,7 @@ export function ligarNavegacao(G, el, { ativo = () => true, segurar = null, minZ
     inercia = { vx: Math.max(-2.5, Math.min(2.5, vx)), vy: Math.max(-2.5, Math.min(2.5, vy)) }; rodar();
   };
   const anotar = (cx, cy) => { const t = performance.now(); amostras.push({ t, cx, cy }); if (amostras.length > 12) amostras.shift(); };
-  G.onZoom((c) => { if (!proprio && mao) anotar(c.x, c.y); }); // o force-graph entrega o centro junto da transformação
+  G.onZoom((c) => { if (!proprio && mao) { anotar(c.x, c.y); el.classList.add("segurando"); } }); // o force-graph entrega o centro junto da transformação; arrastando o fundo, mão fechada
   G.onZoomEnd(() => { if (!proprio && !arrasto) lancar(); });
 
   // ---- arrastar com o botão do meio ou com Espaço ----

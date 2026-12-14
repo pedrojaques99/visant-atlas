@@ -11,12 +11,23 @@ export function criarColaborar(h) {
   const icone = (nome, w = 14) => el("img", { alt: "" }, null), ic = (nome) => { const i = icone(nome); i.dataset.icon = nome; return i; };
   const quando = (iso) => { try { return new Date(iso).toLocaleString(document.documentElement.lang || "pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }); } catch { return iso; } };
 
+  // otimista: o que muda só a nota (favorito, grifo) aparece na hora; se o servidor recusar, volta e avisa
+  const pendente = new Set();
+  function local(no, mud) {
+    no.nota = { ...(no.nota || {}) };
+    if ("marcado" in mud) no.nota.marcado = !!mud.marcado;
+    if ("grifo" in mud) { if (mud.grifo) no.nota.grifo = mud.grifo; else delete no.nota.grifo; }
+    const atual = document.getElementById("pColab"); if (atual) { const nova = barra(no); nova.id = "pColab"; atual.replaceWith(nova); }
+  }
   async function mudar(no, mud, msg, desfazer) {
+    const k = chave(no), otimista = !("oculto" in mud) && !("nome" in mud), antes = otimista ? { marcado: !!no.nota?.marcado, grifo: no.nota?.grifo || null } : null;
+    if (otimista) { if (pendente.has(k)) return; pendente.add(k); local(no, mud); }
     try {
       await h.post(api(no), mud, "PATCH");
       await h.recarregar(mud.oculto ? null : no.id);
       h.toast(msg, desfazer ? { rotulo: h.t("colab.undo"), fazer: async () => { await h.post(api(no), desfazer, "PATCH"); await h.recarregar(no.id); } } : undefined);
-    } catch (e) { h.toast(e.message); }
+    } catch (e) { if (otimista) local(no, antes); h.toast(e.message); }
+    finally { pendente.delete(k); }
   }
 
   const acoes = {
@@ -44,7 +55,12 @@ export function criarColaborar(h) {
     const botao = (nome, rotulo, fn, ativo) => { const x = el("button", { type: "button", title: rotulo, ariaLabel: rotulo }, ic(nome)); if (ativo != null) x.setAttribute("aria-pressed", String(!!ativo)); x.onclick = fn; return x; };
     if (h.pode("capturar")) {
       b.append(botao(no.nota?.marcado ? "ph:star-fill" : "ph:star", h.t(no.nota?.marcado ? "colab.unmark" : "colab.mark"), () => acoes.marcar(no), no.nota?.marcado));
-      const gb = botao("ph:highlighter", h.t("colab.highlight"), () => { menu.hidden = !menu.hidden; gb.setAttribute("aria-expanded", String(!menu.hidden)); }, null);
+      // a paleta de cores fecha no Esc (só ela, não o painel), no clique fora e ao escolher
+      const mostrar = (on) => {
+        menu.hidden = !on; gb.setAttribute("aria-expanded", String(on));
+        if (on) { const fora = (e) => { if (!e.target.closest?.(".grifoCx")) { mostrar(false); document.removeEventListener("pointerdown", fora, true); } }; document.addEventListener("pointerdown", fora, true); menu.querySelector('[aria-pressed="true"]')?.focus(); }
+      };
+      const gb = botao("ph:highlighter", h.t("colab.highlight"), () => mostrar(menu.hidden), null);
       gb.setAttribute("aria-haspopup", "true"); gb.setAttribute("aria-expanded", "false");
       if (no.nota?.grifo) gb.style.setProperty("--grifo", COR_GRIFO[no.nota.grifo]), gb.classList.add("comGrifo");
       const menu = el("span", { className: "grifos", hidden: true });
@@ -52,10 +68,12 @@ export function criarColaborar(h) {
         const s = el("button", { type: "button", title: h.t(g ? `colab.color.${g}` : "colab.noHighlight"), ariaLabel: h.t(g ? `colab.color.${g}` : "colab.noHighlight") });
         if (g) s.style.setProperty("--grifo", COR_GRIFO[g]); else s.classList.add("nenhum");
         s.setAttribute("aria-pressed", String((no.nota?.grifo || null) === g));
-        s.onclick = () => { menu.hidden = true; acoes.grifar(no, g); };
+        s.onclick = () => { mostrar(false); acoes.grifar(no, g); };
         menu.append(s);
       }
-      b.append(el("span", { className: "grifoCx" }, gb, menu));
+      const cx = el("span", { className: "grifoCx" }, gb, menu);
+      cx.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { e.stopPropagation(); mostrar(false); gb.focus(); } });
+      b.append(cx);
     }
     b.append(botao("ph:share-network", h.t("colab.share"), () => acoes.compartilhar(no)));
     if (h.pode("capturar") && !no.raiz && no.id !== "agencia" && (!no.raizMarca || h.slug === "agencia")) b.append(botao(no.raizMarca ? "ph:archive" : "ph:eye-slash", h.t(no.raizMarca ? "acao.no.arquivarMarca" : "colab.hide"), () => acoes.ocultar(no)));
@@ -102,10 +120,11 @@ export function criarColaborar(h) {
     // caixa: @ abre a lista de pessoas; clicar (ou Enter) completa
     const ta = el("textarea", { id: "comTexto", rows: 2, placeholder: h.t("colab.commentPh"), maxLength: 4000 });
     const sug = el("div", { className: "sugMencao", role: "listbox", hidden: true });
-    const enviar = el("button", { type: "button", className: "btn" }, h.t("colab.send"));
+    const enviar = el("button", { type: "button", className: "btn", disabled: true }, h.t("colab.send"));
     const termo = () => { const m = ta.value.slice(0, ta.selectionStart).match(/(^|\s)@([\p{L}\w.-]*)$/u); return m ? m[2] : null; };
     const completar = (p) => { const pos = ta.selectionStart, ini = ta.value.slice(0, pos).lastIndexOf("@"); ta.value = ta.value.slice(0, ini) + "@" + p.nome + " " + ta.value.slice(pos); sug.hidden = true; ta.focus(); };
     ta.oninput = () => {
+      enviar.disabled = !ta.value.trim();
       const q = termo(); sug.replaceChildren();
       if (q == null) { sug.hidden = true; return; }
       const sem = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");

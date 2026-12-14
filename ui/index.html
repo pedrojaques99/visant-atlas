@@ -156,6 +156,14 @@
 
   /* legenda viva = filtro: o desenho é o mesmo do mapa */
   .legenda { position: fixed; left: var(--g); top: var(--topoE, var(--topo)); max-height: calc(100dvh - var(--topoE, var(--topo)) - var(--g) - var(--h-dock) - var(--g)); z-index: 4; width: 256px; display: flex; flex-direction: column; }
+  /* Tempo e Direção no deck: o painel alarga (o mapa continua do lado) e as listas viram a versão compacta */
+  .legenda.larga { width: min(360px, calc(100vw - 2 * var(--g))); }
+  .legenda .dem { max-width: none; padding: 2px 8px 10px; } .legenda .dem .filtros { margin: 2px 0 12px; } .legenda .dem .filtros button { font-size: 12px; padding: 5px 9px; }
+  .legenda .tempo .dia { padding-left: 20px; } .legenda .tempo .dia > h3 { font-size: 12px; } .legenda .tempo .dia > h3::before { left: -18px; } .legenda .tempo .dia::before { left: 4px; }
+  .legenda .linhaT { grid-template-columns: 22px 1fr; gap: 8px; padding: 8px 10px; background: var(--panel2); } .legenda .linhaT > .av { display: none; } .legenda .linhaT > canvas { width: 20px; height: 20px; }
+  .legenda .direcao .dRaiz { flex-direction: column; gap: 8px; margin: 2px 0 12px; } .legenda .direcao .dRaiz h2 { font-size: 15px; } .legenda .direcao .dRaiz p { font-size: 12px; }
+  .legenda .direcao .tronco { padding-left: 18px; } .legenda .ramo { display: block; padding-bottom: 14px; } .legenda .ramo::before { left: -14px; width: 10px; } .legenda .ramo h3 { font-size: 13px; margin: 0 0 8px; flex-wrap: nowrap; } .legenda .ramo h3 .mais { flex-basis: auto; margin-left: auto; width: auto; }
+  .legenda .folhas { grid-template-columns: 1fr; gap: 6px; } .legenda .dMarcas .btn { height: 32px; font-size: 12px; }
   .legenda .abas { display: flex; gap: 2px; background: var(--panel2); border-radius: var(--r-in); padding: 2px; --seg-inset: 2px; --seg-thumb-radius: var(--r-control); }
   .legenda .abas button { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 4px 6px; border-radius: var(--r-control); }
   .legenda .abas button[aria-pressed="true"] { background: var(--panel3); color: var(--text); }
@@ -319,6 +327,11 @@
   .grifoCx { position: relative; display: flex; }
   .grifos { position: absolute; top: calc(100% + 6px); right: 0; display: flex; gap: 6px; padding: 8px; border-radius: var(--r-in); background: var(--panel); box-shadow: var(--contorno), var(--e-dock); z-index: 3; }
   .grifos[hidden] { display: none; }
+  .grifos:not([hidden]) { animation: camadaEntra var(--dur-fast) var(--ease-out); transform-origin: top right; }
+  aside.refaz .corpo > [data-rail] { animation: none !important; } /* re-render depois de salvar: nada re-entra */
+  [data-ir] { cursor: pointer; }
+  .lig, .chip[data-ir], .reg[data-ir], .ficha .chip[data-tipo] { transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out); }
+  .caixaCom .btn:disabled { opacity: .45; cursor: default; }
   .grifos button { width: 20px; height: 20px; border-radius: 50%; background: var(--grifo); opacity: 1; }
   .grifos button.nenhum { background: none; box-shadow: inset 0 0 0 1px var(--muted); }
   .grifos button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--text); }
@@ -648,7 +661,7 @@
   <div class="direita" id="direita"></div>
   <div id="conta"></div>
 </header>
-<section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button></visant-segmented><visant-segmented class="abas idioma" id="idioma" data-i18n-aria="lang.aria"><button data-l="en" value="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" value="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
+<section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button><button data-a="tempo" value="tempo" data-i18n="side.time"></button><button data-a="direcao" value="direcao" data-i18n="side.direction"></button></visant-segmented><visant-segmented class="abas idioma" id="idioma" data-i18n-aria="lang.aria"><button data-l="en" value="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" value="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
 <div class="dock rapido" id="rapido" role="toolbar" data-i18n-aria="quick.aria"></div>
 <div class="dock" id="filtrosBarra" hidden></div>
 <div class="dock previa" id="previa"></div>

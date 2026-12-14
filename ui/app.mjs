@@ -174,8 +174,8 @@ const ESTADOS = [
 ].map((e) => ({ ...e, nome: t(`state.${e.id}.name`), sub: t(`state.${e.id}.sub`, { dias: REVISAR_DIAS }) }));
 
 // ---------- estado ----------
-let mapa, selecionado = null, hover = null, visao = params.get("visao") || "constelacao", lente = params.get("lente") || "";
-let AG = null, abaLat = "marcas"; // marca, estado, tipo, resp, prazo, texto, agrupar e ordenar moram num lugar só: F (ui/filtros-ui.mjs)
+let mapa, selecionado = null, hover = null, visao = ["tempo", "direcao"].includes(params.get("visao")) ? "constelacao" : params.get("visao") || "constelacao", lente = params.get("lente") || "";
+let AG = null, abaLat = ["tempo", "direcao", "legenda"].includes(params.get("lado")) ? params.get("lado") : ["tempo", "direcao"].includes(params.get("visao")) ? params.get("visao") : "marcas"; // marca, estado, tipo, resp, prazo, texto, agrupar e ordenar moram num lugar só: F (ui/filtros-ui.mjs)
 const imgs = {}, logos = {}, fotos = {};
 let revelado = 0; // instante em que o grafo apareceu (antes disso, imagem que chega não precisa de crossfade)
 // Na agência o mapa nasce operacional: marcas, projetos, tarefas, gente e lições. O resto (gosto, fontes, peças…) liga no filtro rápido.
@@ -625,7 +625,10 @@ function legendaTipos() {
   }
 }
 function legenda() {
-  $("abasLat").querySelectorAll("button").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.a === abaLat); b.onclick = () => { abaLat = b.dataset.a; $("legenda").classList.remove("fechada"); legenda(); }; });
+  $("abasLat").querySelectorAll("button").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.a === abaLat); b.onclick = () => { abaLat = b.dataset.a; urlSet(); $("legenda").classList.remove("fechada"); legenda(); }; });
+  $("legenda").classList.toggle("larga", DECKS.has(abaLat));
+  if (abaLat === "tempo") return tempoLista($("legGrupos"));
+  if (abaLat === "direcao") return direcaoLista($("legGrupos"));
   abaLat === "marcas" ? trilho() : legendaTipos();
 }
 /** Marcas: logo, tarefas, atrasadas e decisões em aberto. Clique filtra (agência) ou abre o mapa (marca). */
@@ -795,7 +798,7 @@ async function atualizarNuvem() {
 checarNuvem(); setInterval(checarNuvem, 30000); document.addEventListener("visibilitychange", () => !document.hidden && checarNuvem());
 
 // ---------- topo ----------
-const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["tempo", "ph:clock-counter-clockwise"], ["direcao", "ph:tree-structure"], ["quadro", "kanban"], ["demandas", "list-checks"]].map(([id, ic]) => [id, ic, t(`view.${id}`)]);
+const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["quadro", "kanban"], ["demandas", "list-checks"]] // Tempo e Direção moram no painel da esquerda (decks), ao lado do mapa.map(([id, ic]) => [id, ic, t(`view.${id}`)]);
 function topo() {
   const atr = mapa.nos.filter((n) => n.tipo === "tarefa" && n.atrasada && emEscopo(n) && daMarca(n)).length;
   $("visoes").innerHTML = VISOES.map(([id, ic, nome]) => `<button data-v="${esc(id)}" value="${esc(id)}" aria-pressed="${esc(visao === id)}" title="${esc(nome)}"><img data-icon="${esc(ic)}" alt="" /><span>${esc(nome)}</span>${id === "demandas" && atr ? num("atr", atr, "span", "n atraso") : ""}</button>`).join("");
@@ -833,8 +836,11 @@ function topo() {
     seletor($("lente"), { grupos, valor: comoAgora ? `como:${comoAgora}` : lente, rotulo: t("lens.label"), aoMudar: (v) => { if (v.startsWith("como:")) return irPrevia(v.slice(5)); lente = v; ESC = escopo(); urlSet(); legenda(); rapido(); quadro(); fechar(); if (visao !== "quadro") setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n) && visivel(n)), 80); } });
   }
 }
-function urlSet() { const u = new URLSearchParams(location.search); u.set("mapa", slug); visao !== "constelacao" ? u.set("visao", visao) : u.delete("visao"); lente ? u.set("lente", lente) : u.delete("lente"); F.paraUrl(u); history.replaceState(null, "", "?" + u); }
-function trocarVisao(v) { visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", !noGrafo(v)); $("quadro").classList.toggle("lista", v === "demandas" || v === "tempo" || v === "direcao"); barraFoco(); if (noGrafo(v)) { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } filtrosVista(); quadro(); }
+function urlSet() { const u = new URLSearchParams(location.search); u.set("mapa", slug); visao !== "constelacao" ? u.set("visao", visao) : u.delete("visao"); abaLat !== "marcas" ? u.set("lado", abaLat) : u.delete("lado"); lente ? u.set("lente", lente) : u.delete("lente"); F.paraUrl(u); history.replaceState(null, "", "?" + u); }
+const DECKS = new Set(["tempo", "direcao"]);
+/** Tempo e Direção são leituras dos mesmos itens: abrem no painel da esquerda e o mapa fica (o "ir pra" da paleta e o ?visao= antigo caem aqui). */
+function abrirDeck(v) { abaLat = v; const l = $("legenda"); if (l.classList.contains("fechada")) { l.classList.remove("fechada"); l.classList.add("aberta-mobile"); rotLeg(); } urlSet(); legenda(); }
+function trocarVisao(v) { if (DECKS.has(v)) { abrirDeck(v); if (noGrafo()) return urlSet(); v = "constelacao"; } visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", !noGrafo(v)); $("quadro").classList.toggle("lista", v === "demandas" || v === "tempo" || v === "direcao"); barraFoco(); if (noGrafo(v)) { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } filtrosVista(); quadro(); }
 /** Filtros valem no mapa e nas Demandas (o menu e a barra do mapa somem nas outras visões, que só usam marca e busca). */
 function filtrosVista() { $("filtroDock").hidden = !(noGrafo() || visao === "demandas"); $("filtrosBarra").classList.toggle("fora", !noGrafo()); F.atualizar(); }
 $("busca").oninput = (e) => F.aplicar({ q: e.target.value });
@@ -844,8 +850,7 @@ $("busca").oninput = (e) => F.aplicar({ q: e.target.value });
 const quemNome = (q) => String(q).replace(/[a-z0-9-]+/g, (w) => (AG || mapa)?.nos.find((x) => x.raizMarca && x.marca === w)?.titulo || w);
 function quadro() {
   if (visao === "demandas") return demandasLista();
-  if (visao === "tempo") return tempoLista();
-  if (visao === "direcao") return direcaoLista();
+  if (DECKS.has(abaLat)) legenda(); // o deck aberto acompanha filtro, busca e dados novos
   if (visao !== "quadro") return;
   const vale = (n) => emEscopo(n) && daMarca(n) && casaTexto(n, F.f.q) /* camadas do grafo não valem aqui: na agência as decisões vêm desligadas e a coluna "esperando" ficava sempre vazia */;
   const T = (estado) => ({ tipo: "tarefa", id: "T", estado, titulo: "x" });
@@ -1094,7 +1099,14 @@ function haQuanto(d) {
   const dias = Math.round((Date.now() - new Date(d + "T12:00")) / 864e5), rt = new Intl.RelativeTimeFormat(LANG, { numeric: "auto" });
   return Math.abs(dias) < 45 ? rt.format(-dias, "day") : Math.abs(dias) < 540 ? rt.format(-Math.round(dias / 30), "month") : rt.format(-Math.round(dias / 365), "year");
 }
-function tempoLista() {
+// no deck, a linha conversa com o mapa: passar o mouse acende o item lá, clicar leva a câmera e abre o painel
+function ligarAoMapa(el, n) {
+  el.onmouseenter = () => { if (!noGrafo()) return; hover = G.graphData().nodes.find((x) => x.id === n.id) || null; acordar(); };
+  el.onmouseleave = () => { hover = null; acordar(); };
+  const ir = () => { const g = G.graphData().nodes.find((x) => x.id === n.id); g && noGrafo() && alfa(g) > 0 ? irPara(n.id) : abrir(n); }; // escondido no mapa (tipo desligado): só abre, a câmera não vai pro vazio
+  el.onclick = ir; el.onkeydown = (e) => e.key === "Enter" && e.target === el && ir();
+}
+function tempoLista(dest = $("quadro")) {
   const virou = new Map(), substitui = new Map();
   for (const a of mapa.arestas) if (a.tipo === "substitui") { virou.set(a.para, a.de); substitui.set(a.de, a.para); }
   const base = mapa.nos.filter((n) => n.tipo === "decisao" && n.quando && emEscopo(n) && daMarca(n) && casaTexto(n, F.f.q));
@@ -1115,7 +1127,7 @@ function tempoLista() {
     el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     el.classList.remove("pisca"); void el.offsetWidth; el.classList.add("pisca"); el.focus({ preventScroll: true });
   };
-  $("quadro").innerHTML = ""; $("quadro").append(box); iconesEm($("quadro")); surgir($("quadro"));
+  dest.innerHTML = ""; dest.append(box); iconesEm(dest); surgir(dest);
 }
 function tempoCorpo(box, { base, testes, virou, substitui }) {
   box.innerHTML = "";
@@ -1137,8 +1149,8 @@ function tempoCorpo(box, { base, testes, virou, substitui }) {
       const av = r.querySelector(".av");
       if (marca) { av.append(glifoHTML(marca, 11)); av.title = marca.titulo; } // na agência o nome se repetia em toda linha: fica o selo, o nome no title
       else if (n.quem) av.textContent = quemNome(n.quem);
-      r.querySelectorAll(".troca").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); $("quadro").querySelector(".tempo").__irPara(b.dataset.ir); }));
-      r.onclick = () => abrir(n); r.onkeydown = (e) => e.key === "Enter" && e.target === r && abrir(n);
+      r.querySelectorAll(".troca").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); b.closest(".tempo").__irPara(b.dataset.ir); }));
+      ligarAoMapa(r, n);
       sec.append(r);
     }
     box.append(sec);
@@ -1147,12 +1159,12 @@ function tempoCorpo(box, { base, testes, virou, substitui }) {
 
 // ---------- direção de arte: a árvore da marca por eixo (ui/direcao.mjs), com as sugestões esperando aceite ----------
 let sugerindo = null; // eixo pedindo sugestão agora ("*" = todos)
-function direcaoLista() {
+function direcaoLista(dest = $("quadro")) {
   const box = document.createElement("div"); box.className = "dem direcao";
-  const fim = () => { $("quadro").innerHTML = ""; $("quadro").append(box); iconesEm($("quadro")); surgir($("quadro")); };
+  const fim = () => { dest.innerHTML = ""; dest.append(box); iconesEm(dest); surgir(dest); };
   if (mapa.agencia) { // a direção é de cada marca: na agência, a porta pra cada uma
     const marcas = mapa.nos.filter((n) => n.raizMarca);
-    box.innerHTML = `<p class="dica">${t("dir.pickBrand")}</p><div class="dMarcas">${marcas.map((n) => `<a class="btn sec" href="?mapa=${esc(qMapa(n.marca))}&visao=direcao">${esc(n.titulo)}</a>`).join("")}</div>`;
+    box.innerHTML = `<p class="dica">${t("dir.pickBrand")}</p><div class="dMarcas">${marcas.map((n) => `<a class="btn sec" href="?mapa=${esc(qMapa(n.marca))}&lado=direcao">${esc(n.titulo)}</a>`).join("")}</div>`;
     return fim();
   }
   const a = arvore(mapa), escreve = pode("capturar");
@@ -1178,7 +1190,7 @@ function direcaoLista() {
       el.append(glifoHTML(n, 13));
       const tag = { regra: t("dir.rule"), aberta: t("dir.open"), ref: t("dir.ref") }[k];
       el.insertAdjacentHTML("beforeend", `<div><div class="tt">${esc(n.titulo)}</div>${n.oque || n.texto ? `<div class="sub">${esc(n.oque || n.texto)}</div>` : ""}${tag ? `<span class="tag">${esc(tag)}</span>` : ""}</div>`);
-      el.onclick = () => abrir(n); el.onkeydown = (e) => e.key === "Enter" && abrir(n);
+      ligarAoMapa(el, n);
       grade.append(el);
     }
     for (const s of sugs) {
@@ -1349,7 +1361,10 @@ function abrir(n) {
     b.append(glifoHTML(outro, 12)); b.insertAdjacentHTML("beforeend", `<span><em>${esc(rot("link", a.tipo))}${outro.marcaNome && mapa.agencia && !outro.raizMarca ? ` · ${esc(outro.marcaNome)}` : ""}</em>${esc(outro.titulo)}</span>`);
     b.onclick = () => irPara(outro.id); $("ligs").append(b);
   }
-  for (const el of $("pCorpo").querySelectorAll("[data-ir]")) el.onclick = (e) => { if (!e.target.closest("a")) irPara(el.dataset.ir); };
+  for (const el of $("pCorpo").querySelectorAll("[data-ir]")) {
+    el.onclick = (e) => { if (!e.target.closest("a")) irPara(el.dataset.ir); };
+    if (!el.matches("button, a")) { el.tabIndex = 0; el.setAttribute("role", "link"); el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); irPara(el.dataset.ir); } }; } // chip que leva a algum lugar também é alcançável no teclado
+  }
   for (const el of $("pCorpo").querySelectorAll(".ficha [data-tipo]")) el.onclick = () => {
     const outros = clientesCom(el.dataset.tipo, el.dataset.valor).filter((n) => n.id !== no.id);
     $("pCorpo").querySelector(".mesmos")?.remove(); const alvo = el.closest(".chips");
@@ -1451,7 +1466,15 @@ let colab; const C = () => (colab ||= criarColaborar({ t, EU, slug, toast, post:
 let MENCOES = []; const lerMencoes = () => fetch("/api/mencoes").then((r) => (r.ok ? r.json() : { mencoes: [] })).then((d) => (MENCOES = d.mencoes || [])).catch(() => {});
 async function recarregar(id, aba) {
   const r = await fetch(`/api/mapa/${slug}`, { cache: "no-store" }).then((x) => x.json()); atualizar(r); lerMencoes();
-  if (id && mapa.nos.some((n) => n.id === id)) { irPara(id); if (aba) requestAnimationFrame(() => $("pTrilho").querySelector(`[aria-label="${CSS.escape(aba)}"]`)?.click()); }
+  // salvar algo no item não mexe na câmera nem no painel: mesma aba, mesma rolagem, sem a seção re-entrar
+  const abaAtual = aba || $("pTrilho").querySelector('[aria-selected="true"]')?.getAttribute("aria-label"), rolagem = $("pCorpo").scrollTop, mesmo = selecionado?.id === id;
+  if (id && mapa.nos.some((n) => n.id === id)) {
+    const n = G.graphData().nodes.find((x) => x.id === id);
+    if (!mesmo || !n) { irPara(id); if (aba) requestAnimationFrame(() => $("pTrilho").querySelector(`[aria-label="${CSS.escape(aba)}"]`)?.click()); return; }
+    $("painel").classList.add("refaz"); abrir(n);
+    if (abaAtual) $("pTrilho").querySelector(`[aria-label="${CSS.escape(abaAtual)}"]`)?.click();
+    $("pCorpo").scrollTop = rolagem; requestAnimationFrame(() => requestAnimationFrame(() => $("painel").classList.remove("refaz")));
+  }
   else if (!id) fechar();
 }
 function atualizar(novo) {
@@ -1544,7 +1567,7 @@ function caixaUtil(filtro) {
 function enquadrar(ms = 700, pad = 90, filtro = () => true) {
   const bb = caixaUtil(filtro); if (!bb) return;
   pad = Math.min(pad, innerWidth * 0.06);
-  const el = $("grafo"), esq = $("legenda") && !$("legenda").classList.contains("fechada") && innerWidth > 720 ? 280 : 0, dir = document.body.classList.contains("com-painel") ? 416 : 0;
+  const el = $("grafo"), esq = $("legenda") && !$("legenda").classList.contains("fechada") && innerWidth > 720 ? Math.round($("legenda").getBoundingClientRect().right) : 0, dir = document.body.classList.contains("com-painel") ? 416 : 0;
   const W = el.clientWidth - esq - dir - pad * 2, H = el.clientHeight - 140 - pad * 2;
   const bw = Math.max(1, bb.x[1] - bb.x[0]), bh = Math.max(1, bb.y[1] - bb.y[0]);
   const k = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min(W / bw, H / bh)));
