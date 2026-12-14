@@ -24,6 +24,7 @@
     --gosto: #e8ff3a; --fonte: #6ad1ff; --aberta: #ffb020; --atraso: #ff5c5c; --elemento: #d9d4cc; --ref: #c4a7ff; --licao: #ffffff;
     --veu: color-mix(in srgb, #000 62%, transparent); --vidro: color-mix(in srgb, var(--panel) 86%, transparent);
     --r: 10px; --r-in: 7px; --r-control: 6px; /* superfície · dentro de um dock (concêntrico ao padding de 3px) · controle pequeno */
+    --e-dock: 0 1px 2px rgb(0 0 0 / .5), 0 8px 24px rgb(0 0 0 / .5), 0 24px 48px rgb(0 0 0 / .28); /* decks flutuantes: a sombra separa do mapa; o contorno de 1px não basta no escuro */
     --e-raised: 0 1px 2px rgb(0 0 0 / .35), 0 6px 16px rgb(0 0 0 / .32);
     --e-overlay: 0 2px 6px rgb(0 0 0 / .4), 0 12px 32px rgb(0 0 0 / .45);
     --e-modal: 0 8px 40px rgb(0 0 0 / .6);
@@ -40,6 +41,7 @@
     --bg: #f7f5ef; --panel: #fdfcf8; --panel2: #f1eee6; --panel3: #e8e4d9; --line: rgb(28 27 25 / .1); --hair: rgb(28 27 25 / .09); --text: #1c1b19; --muted: #6b675e; --dim: #a39e92;
     --gosto: #7a8c00; --fonte: #0b6fa4; --aberta: #b86e00; --atraso: #c62828; --elemento: #6b655c; --ref: #6d4fc4; --licao: #1c1b19;
     --veu: color-mix(in srgb, #f7f5ef 70%, transparent);
+    --e-dock: 0 1px 2px rgb(28 27 25 / .1), 0 8px 24px rgb(28 27 25 / .12);
     --e-raised: 0 1px 2px rgb(28 27 25 / .08), 0 6px 16px rgb(28 27 25 / .08);
     --e-overlay: 0 2px 6px rgb(28 27 25 / .1), 0 12px 32px rgb(28 27 25 / .12);
     --e-modal: 0 8px 40px rgb(28 27 25 / .18);
@@ -60,7 +62,7 @@
 
   /* docks flutuantes: o mapa ocupa tudo, os controles boiam por cima */
   /* EXCEPTION to noise/backdrop-blur: os docks boiam sobre o grafo, que corre e dá zoom por baixo deles */
-  .dock { background: var(--vidro); backdrop-filter: blur(14px) saturate(1.2); border: 0; border-radius: var(--r); box-shadow: var(--contorno), var(--e-raised); }
+  .dock { background: var(--vidro); backdrop-filter: blur(14px) saturate(1.2); border: 0; border-radius: var(--r); box-shadow: var(--contorno), var(--e-dock); }
   header { position: fixed; top: var(--g); left: var(--g); right: var(--g); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; pointer-events: none; z-index: 4; }
   header > * { pointer-events: auto; }
   header :is(.marca, .seg, .busca, .lente, .btn, .dock.sync) { height: var(--h-dock); box-sizing: border-box; } /* uma régua: bases alinhadas */
@@ -129,14 +131,22 @@
   .convidar { background: none; border: 0; padding: 7px; border-radius: var(--r-in); display: grid; cursor: pointer; } .convidar img { width: 15px; opacity: .7; } .convidar:hover img { opacity: 1; }
   .convites { display: grid; gap: 6px; } .convites .linha { display: flex; align-items: center; gap: 8px; } .convites .linha .nm { flex: 1; min-width: 0; } .convites .linha small { color: var(--muted); }
   .convites .novo { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; } .convites .link { display: flex; gap: 8px; }
-  #conta { position: fixed; right: calc(var(--dir) + var(--g)); bottom: var(--g); z-index: 4; } #conta:empty { display: none; } /* canto de baixo à direita: o topo já está cheio */
-  #conta .btn { height: var(--h-dock); } #conta { display: flex; gap: 8px; }
+  #conta { position: relative; flex: none; z-index: 5; } #conta:empty { display: none; } /* perfil no topo, à direita: só 2 botões (menu da conta e tema) */
+  #conta .btn { height: var(--h-dock); }
   .conta { display: flex; align-items: center; gap: 8px; height: var(--h-dock); box-sizing: border-box; padding: 0 4px 0 8px; font-size: 13px; }
   .conta .av { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; flex: none; background: var(--panel3); }
   .conta .av.ini { display: grid; place-items: center; font-weight: 600; font-size: 12px; color: #0c0c0c; background: var(--gosto); }
   .conta .nm { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .conta button { background: none; border: 0; padding: 7px; border-radius: var(--r-in); display: grid; cursor: pointer; }
   .conta button img { width: 15px; opacity: .7; } .conta button:hover img { opacity: 1; }
+  .conta .perfil { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; }
+  .conta .perfil .seta { width: 12px; opacity: .55; transition: transform var(--dur-fast) var(--ease-out); }
+  .conta .perfil[aria-expanded="true"] .seta { transform: rotate(180deg); }
+  .menuConta { position: absolute; right: 0; top: calc(100% + 8px); z-index: 8; min-width: 230px; padding: 4px; display: flex; flex-direction: column; gap: 1px; box-shadow: var(--contorno), var(--e-overlay); }
+  .menuConta[hidden] { display: none; }
+  .menuConta > :is(button, a) { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; text-decoration: none; border-radius: var(--r-in); cursor: pointer; }
+  .menuConta > :is(button, a):hover, .menuConta > :is(button, a):focus-visible { background: var(--panel3); outline: none; }
+  .menuConta img { width: 15px; opacity: .75; flex: none; }
   .sync i { width: 7px; height: 7px; border-radius: 50%; background: #5fd38d; }
 
   /* legenda viva = filtro: o desenho é o mesmo do mapa */
@@ -148,9 +158,6 @@
   .legenda .cab .idioma { margin-left: auto; margin-right: 0; }
   .legenda .cab .idioma button { margin: 0; padding: 4px 5px; font-size: 11px; font-weight: 600; letter-spacing: .04em; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out); }
   .legenda .cab .idioma button:hover { color: var(--text); }
-  .legenda .cab .idioma.tema { margin-left: 0; }
-  .legenda .cab .tema button { display: grid; place-items: center; padding: 4px 5px; }
-  .legenda .cab .tema img { width: 14px; height: 14px; display: block; }
   .legenda .cab .idioma + button { margin-left: 0; }
   .marcaItem { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: var(--r-in); padding: 6px 8px; text-align: left; font-size: 13px; }
   .marcaItem:hover { background: var(--panel2); }
@@ -548,9 +555,9 @@
   <label class="dock busca"><img data-icon="search" alt="" /><input id="busca" data-i18n-placeholder="search.placeholder" /></label>
   <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div><button class="convidar" id="btnConvites" hidden data-i18n-aria="invite.open" data-i18n-title="invite.open"><img data-icon="ph:user-plus" alt="" /></button></div>
   <div class="direita" id="direita"></div>
+  <div id="conta"></div>
 </header>
-<div id="conta"></div>
-<section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button></visant-segmented><visant-segmented class="abas idioma" id="idioma" data-i18n-aria="lang.aria"><button data-l="en" value="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" value="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></visant-segmented><visant-segmented class="abas idioma tema" id="tema" data-i18n-aria="theme.aria"><button data-t="padrao" value="padrao" data-i18n-title="theme.padrao" data-i18n-aria="theme.padrao"><img data-icon="ph:moon" alt="" /></button><button data-t="caderno" value="caderno" data-i18n-title="theme.caderno" data-i18n-aria="theme.caderno"><img data-icon="ph:notebook" alt="" /></button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
+<section class="dock legenda" id="legenda"><div class="cab"><visant-segmented class="abas" id="abasLat"><button data-a="marcas" value="marcas" data-i18n="side.brands"></button><button data-a="legenda" value="legenda" data-i18n="side.legend"></button></visant-segmented><visant-segmented class="abas idioma" id="idioma" data-i18n-aria="lang.aria"><button data-l="en" value="en" lang="en" data-i18n-title="lang.en">EN</button><button data-l="pt-BR" value="pt-BR" lang="pt-BR" data-i18n-title="lang.pt">PT</button></visant-segmented><button id="legToggle" class="legTg" data-i18n-aria="side.hide" data-i18n-title="side.hide"><img data-icon="ph:sidebar-simple" alt="" /></button></div><div class="grupos" id="legGrupos"></div></section>
 <div class="dock rapido" id="rapido" role="toolbar" data-i18n-aria="quick.aria"></div>
 <div class="dock previa" id="previa"></div>
 <aside class="dock" id="painel"><div class="topo"><canvas id="pGlifo" width="44" height="44"></canvas><span class="tipo" id="pTipo"></span><button id="pFoco" aria-pressed="false" data-i18n-aria="focus.toggle" data-i18n-title="focus.toggle"><img data-icon="ph:crosshair-simple" alt="" /></button><button class="fechar" id="pFechar" data-i18n-aria="common.close">×</button></div><nav class="trilho" id="pTrilho" data-i18n-aria="panel.sections"></nav><div class="corpo" id="pCorpo"></div></aside>
