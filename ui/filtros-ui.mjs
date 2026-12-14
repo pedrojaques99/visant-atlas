@@ -118,7 +118,6 @@ export function criarFiltros(deps) {
     const { n, total } = deps.contagem();
     const txt = t("filter.count", { n, total });
     b.contagem.textContent = lista.length ? txt : "";
-    b.aviso.textContent = lista.length ? txt : t("filter.cleared");
   }
   /** Monta a barra dentro de `el` (a mesma peça no mapa e nas Demandas). */
   function barra(el, { aoLimpar } = {}) {
@@ -128,15 +127,23 @@ export function criarFiltros(deps) {
     const limpar = document.createElement("button"); limpar.type = "button"; limpar.className = "fclear"; limpar.textContent = t("filter.clearAll");
     limpar.onclick = () => { limparTudo(); aoLimpar?.(); menu?.raiz.querySelector("button")?.focus(); };
     const contagem = document.createElement("span"); contagem.className = "fcount";
-    const aviso = document.createElement("span"); aviso.className = "sr"; aviso.setAttribute("role", "status"); aviso.setAttribute("aria-live", "polite");
-    el.append(chips, limpar, contagem, aviso);
-    const b = { el, chips, limpar, contagem, aviso };
+    el.append(chips, limpar, contagem);
+    const b = { el, chips, limpar, contagem };
     barras.add(b); pintarChips(b);
     return b;
   }
+  // um anúncio só pra tela inteira, fora da barra (que some quando os filtros acabam) e sem falar a cada tecla
+  let aviso = null, tAviso = 0;
+  const anunciar = () => {
+    if (typeof document === "undefined") return; // testes em node: sem tela, sem anúncio
+    if (!aviso) { aviso = document.createElement("span"); aviso.className = "sr"; aviso.setAttribute("role", "status"); aviso.setAttribute("aria-live", "polite"); document.body.append(aviso); }
+    clearTimeout(tAviso);
+    tAviso = setTimeout(() => { const { n, total } = deps.contagem(); aviso.textContent = ativo(f) ? t("filter.count", { n, total }) : t("filter.cleared"); }, 450);
+  };
   function atualizar() {
     menu?.raiz.closest(".filtroDock")?.classList.toggle("com", ativo(f));
     for (const b of barras) { if (!b.el.isConnected) { barras.delete(b); continue; } pintarChips(b); }
+    anunciar();
     menu?.raiz.__atualizar?.(menu.gerar());
   }
 

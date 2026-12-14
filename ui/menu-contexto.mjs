@@ -51,7 +51,7 @@ export function criarMenu({ contexto, resolver, posicaoDoSelecionado }) {
       return;
     }
     // tecla de menu com o foco solto: vale pro nó aberto no painel, no ponto onde ele está no mapa
-    if (e.button === 0 && !e.ctrlKey && e.detail === 0) { const s = posicaoDoSelecionado(); if (s && abrir({ no: s.no, onde: "grafo", x: s.x, y: s.y })) e.preventDefault(); }
+    if (e.button === 0 && !e.ctrlKey && e.detail === 0 && (e.target === document.body || e.target.closest?.("#grafo, #painel"))) { const s = posicaoDoSelecionado(); if (s && abrir({ no: s.no, onde: "grafo", x: s.x, y: s.y })) e.preventDefault(); }
   });
 
   return {
