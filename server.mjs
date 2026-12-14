@@ -302,7 +302,8 @@ createServer(async (req, res) => {
   } catch (e) {
     if (!e.status) console.error(e);
     if (e.cortar && !res.headersSent) { res.writeHead(413, { "content-type": "application/json; charset=utf-8", connection: "close" }); return res.end(JSON.stringify({ erro: e.message }), () => req.destroy()); }
-    if (!res.headersSent) json(res, e.status || 500, { erro: String(e.message || e), ...(e.codigo && { codigo: e.codigo }), ...(e.planos && { planos: e.planos }) }); else res.end();
+    const disco = !e.status && typeof e.code === "string" && /^E[A-Z]+$/.test(e.code); // erro do sistema de arquivos: sem caminho absoluto na resposta
+    if (!res.headersSent) json(res, e.status || 500, { erro: disco ? `Erro de disco (${e.code}).` : String(e.message || e), ...(e.codigo && { codigo: e.codigo }), ...(e.planos && { planos: e.planos }) }); else res.end();
   }
 }).on("error", (e) => {
   if (e.code !== "EADDRINUSE") throw e;

@@ -1248,12 +1248,12 @@ function fichaHTML(f) {
   const props = (f.propostas || []).map((p) => `<div class="reg"><div class="tt">${t("file.proposal", { v: esc(p.versao) })}${p.link ? `<a href="${hrefLink(p.link)}" target="_blank" rel="noopener"><img data-icon="external-link" alt="${t("common.open")}" /></a>` : ""}</div><div class="chips">${dinheiro(p.valor) ? `<span class="chip forte">${dinheiro(p.valor)}</span>` : ""}<span class="chip">${t("file.opens", { n: esc(p.aberturas) })}</span><span class="chip ${p.respondeu ? "ganho" : ""}">${p.respondeu ? t("file.replied") : t("file.noReply")}</span>${p.valida ? `<span class="chip">${t("file.validUntil", { d: fmtData(p.valida) })}</span>` : ""}</div></div>`).join("");
   const pecas = (f.pecas || []).map((p) => `<a class="lig" href="${hrefLink(p.url)}" target="_blank" rel="noopener"><img data-icon="figma" alt="" style="width:14px" /><span><em>${esc(p.formato || t("file.piece"))} · ${fmtData(p.em)}</em>${esc(p.nome)}</span></a>`).join("");
   const kv = [[t("file.onBoardAs"), f.nome], [t("file.folder"), f.drive]].filter(([, v]) => v).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
-  return `<div class="ficha">${topo.length ? `<div class="chips">${cru(topo.join(""))}</div>` : ""}`
+  const linksTopo = f.links?.length ? `<div class="links linksTopo" aria-label="${esc(t("file.links"))}">${cru(f.links.map(linkMini).join(""))}</div>` : ""; // Drive, Figma, Linear…: sempre à mão, sob o logo
+  return `<div class="ficha">${cru(linksTopo)}${topo.length ? `<div class="chips">${cru(topo.join(""))}</div>` : ""}`
     + sec(t("file.commercial"), f.deals?.length || null, deals, "handshake")
     + sec(t("file.contracts"), f.contratos?.length || null, contratos, "file-pen-line")
     + sec(t("file.proposals"), f.propostas?.length || null, props, "file-text")
     + sec(t("file.delivered"), f.pecas?.length || null, pecas, "shapes")
-    + sec(t("file.links"), f.links?.length || null, f.links?.length ? `<div class="links">${cru(f.links.map(linkMini).join(""))}</div>` : "", "link")
     + (kv ? `<dl class="kv">${cru(kv)}</dl>` : "") + `</div>`;
 }
 /** Chip de categoria/área/origem: lista os outros clientes com o mesmo valor (só na agência). */
@@ -1313,7 +1313,6 @@ function abrir(n) {
   // o resumo é o primeiro bloco do corpo; as seções que estavam dentro dele sobem a irmãs pra rolagem achar cada uma
   const resumo = $("pCorpo").firstElementChild; for (const el of [...resumo.querySelectorAll(":scope > [data-rail], :scope > .ficha > [data-rail]")]) $("pCorpo").append(el);
   pintarChipsMarca($("pCorpo"));
-  quickView();
   const grupos = Object.groupBy ? Object.groupBy(ligs, (x) => x.a.tipo) : ligs.reduce((g, x) => ((g[x.a.tipo] ||= []).push(x), g), {});
   const tiposLig = Object.keys(grupos);
   if (tiposLig.length > 1) {
@@ -1364,42 +1363,31 @@ function diretrizesHTML() {
     return `<button class="refV" data-ir="${esc(n.id)}" title="${esc(faz.join(" · "))}"><img class="fade" src="${srcImg(n.img)}" alt="" loading="lazy" decoding="async" /><span><b>${esc(n.titulo)}</b><small>${esc(sub)}</small></span></button>`; }).join(""))}</div></div>`;
   return h;
 }
-/** Trilho do painel: um ícone por seção, com contagem; clicar rola até ela, rolar acende o ícone dela. */
-// Resumo clicável no topo da ficha (marca): um cartão por seção que tem itens, com a contagem; clicar rola até ela.
-function quickView() {
-  const corpo = $("pCorpo"), resumo = corpo.firstElementChild;
-  if (!resumo?.querySelector(".ficha")) return;
-  const secs = [...corpo.querySelectorAll(":scope > [data-rail][data-n]")].filter((el) => Number(el.dataset.n) > 0);
-  if (secs.length < 2) return;
-  const q = document.createElement("div"); q.className = "quick"; q.setAttribute("role", "group"); q.setAttribute("aria-label", t("quick.label"));
-  for (const el of secs) {
-    const b = document.createElement("button"); b.type = "button";
-    const im = document.createElement("img"); im.dataset.icon = el.dataset.rail; im.alt = "";
-    const n = document.createElement("b"); n.textContent = el.dataset.n;
-    const r = document.createElement("span"); r.textContent = el.dataset.rotulo;
-    b.append(im, n, r);
-    b.onclick = () => { corpo.scrollTo({ top: el.offsetTop - corpo.offsetTop - 6, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); el.querySelector("h3")?.focus?.({ preventScroll: true }); };
-    q.append(b);
-  }
-  resumo.querySelector(".ficha").prepend(q);
-  iconesEm(q);
-}
+/** Painel em abas: uma seção por vez (Resumo, Comercial, Contratos…), cada aba com a contagem. Título, logo e links ficam fixos no alto. */
 function trilhoPainel() {
-  const corpo = $("pCorpo"), nav = $("pTrilho"), secs = [...corpo.querySelectorAll(":scope > [data-rail]")];
-  $("painel").classList.toggle("com-trilho", secs.length >= 3);
-  corpo.scrollTop = 0;
-  if (secs.length < 3) { nav.innerHTML = ""; corpo.onscroll = null; return; }
-  nav.innerHTML = `<span class="marcador"></span>` + secs.map((el, i) => `<button data-i="${esc(i)}" title="${esc(el.dataset.rotulo)}" aria-label="${esc(el.dataset.rotulo)}"><img data-icon="${esc(el.dataset.rail)}" alt="" />${el.dataset.n ? `<b>${esc(el.dataset.n)}</b>` : ""}</button>`).join("");
-  iconesEm(nav);
-  const bts = [...nav.querySelectorAll("button")], marc = nav.querySelector(".marcador");
-  const acender = (i) => { bts.forEach((b, j) => b.setAttribute("aria-current", String(j === i))); marc.style.transform = `translateY(${bts[i].offsetTop - 6}px)`; };
-  bts.forEach((b, i) => (b.onclick = () => { corpo.scrollTo({ top: secs[i].offsetTop - corpo.offsetTop - 6 }); acender(i); }));
-  corpo.onscroll = () => {
-    const y = corpo.scrollTop + 24, fim = corpo.scrollTop + corpo.clientHeight >= corpo.scrollHeight - 4;
-    let i = 0; secs.forEach((el, j) => { if (el.offsetTop - corpo.offsetTop <= y) i = j; });
-    acender(fim ? secs.length - 1 : i);
+  const corpo = $("pCorpo"), nav = $("pTrilho"), cab = $("pCabeca"), secs = [...corpo.querySelectorAll(":scope > [data-rail]")];
+  cab.replaceChildren(); nav.removeAttribute("role"); corpo.onscroll = null; corpo.scrollTop = 0;
+  const abas = secs.length >= 2;
+  $("painel").classList.toggle("com-trilho", abas);
+  if (!abas) { nav.innerHTML = ""; for (const el of secs) { el.hidden = false; el.removeAttribute("role"); } return; }
+  for (const el of secs[0].querySelectorAll(":scope > h2, :scope > .img.logo, :scope > .ficha > .linksTopo")) cab.append(el);
+  nav.setAttribute("role", "tablist");
+  nav.innerHTML = secs.map((el, i) => `<button type="button" role="tab" data-i="${esc(i)}" aria-selected="false" tabindex="-1">${esc(el.dataset.rotulo)}${el.dataset.n ? `<b>${esc(el.dataset.n)}</b>` : ""}</button>`).join("");
+  const bts = [...nav.querySelectorAll("button")];
+  const ir = (i, foco) => {
+    secs.forEach((el, j) => { el.hidden = j !== i; el.setAttribute("role", "tabpanel"); });
+    bts.forEach((b, j) => { b.setAttribute("aria-selected", String(j === i)); b.tabIndex = j === i ? 0 : -1; });
+    corpo.scrollTop = 0; if (foco) bts[i].focus();
   };
-  acender(0);
+  bts.forEach((b, i) => {
+    b.onclick = () => ir(i);
+    b.onkeydown = (e) => {
+      const n = bts.length, k = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+      if (k === undefined) return;
+      e.preventDefault(); ir(k, true);
+    };
+  });
+  ir(0);
 }
 function fechar() { selecionado = null; $("painel").classList.remove("aberto"); document.body.classList.remove("com-painel"); }
 function irPara(id) { const n = G.graphData().nodes.find((x) => x.id === id); if (!n) return; abrir(n); if (focoNo && noGrafo()) return focar(n.id); if (noGrafo()) { const z = Math.max(G.zoom(), 1.6); if (z !== G.zoom()) G.zoom(z, 600); G.centerAt(n.x + 200 / z, n.y, 600); } }

@@ -74,14 +74,14 @@ export function arquivosDoWorkspace(raiz, fora = []) {
   return arqs;
 }
 export const sha256 = (b) => createHash("sha256").update(b).digest("hex");
-const hashes = new Map(); // caminho → { m: mtimeMs, t: tamanho, h }: só relê o arquivo que mudou
+const hashes = new Map(); // caminho → { m: mtimeMs, c: ctimeMs, t: tamanho, h }: só relê o arquivo que mudou
 /** { rel: sha256 } do mesmo conjunto de arquivos do zip. Barato: só lê o arquivo cujo mtime ou tamanho mudou. */
 export function manifestoDoWorkspace(raiz) {
   const out = {};
   percorre(raiz, (rel, f) => {
     const st = statSync(f), m = hashes.get(f);
-    if (m && m.m === st.mtimeMs && m.t === st.size) return void (out[rel] = m.h);
-    const h = sha256(readFileSync(f)); hashes.set(f, { m: st.mtimeMs, t: st.size, h }); out[rel] = h;
+    if (m && m.m === st.mtimeMs && m.c === st.ctimeMs && m.t === st.size) return void (out[rel] = m.h);
+    const h = sha256(readFileSync(f)); hashes.set(f, { m: st.mtimeMs, c: st.ctimeMs, t: st.size, h }); out[rel] = h;
   });
   return out;
 }

@@ -8,9 +8,10 @@
 // Segurança: a URL da nuvem vem só do ambiente (ATLAS_URL), nunca de um pedido. O Bearer (login do MCP, mcp-sessao)
 // só vai pra essa origem, com https (ou localhost); redirecionamento é recusado (nunca segue pra outra origem).
 // O zip baixado passa por lerZip: os mesmos limites e regras de caminho da importação.
-import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync, copyFileSync, rmSync , realpathSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync, copyFileSync, rmSync, realpathSync, readdirSync } from "node:fs";
 import { join, dirname, basename, normalize, sep } from "node:path";
 import { manifestoDoWorkspace, lerZip, caminhoSeguro, classificar, sha256 } from "./pacote-workspace.mjs";
+const GUARDAR = 10; // cópias de antes de cada atualização que ficam em <workspace>.nuvem-anterior/
 
 const MAX_ARQUIVOS = 20000, SHA = /^[0-9a-f]{64}$/;
 const origem = (u) => new URL(u).origin;
@@ -160,6 +161,7 @@ export function criarNuvemLocal({ url, sessao, raiz, cota, fetch = globalThis.fe
     for (const rel of [...p.atualizacoes, ...p.iguais]) { if (rel in nuvem) nova[rel] = nuvem[rel]; else delete nova[rel]; }
     gravarBase(nova);
     ultimo = { manifesto: nuvem, etag: null, quando: agora(), falhas: 0, proxima: agora() + intervalo, erro: null };
+    try { const velhos = readdirSync(pasta).sort().slice(0, -GUARDAR); for (const v of velhos) rmSync(join(pasta, v), { recursive: true, force: true }); } catch {} // só as últimas GUARDAR cópias
     return { atualizadas, removidas, conflitos: p.conflitos.length, locais: p.locais.length, backup: atualizadas + removidas ? `${basename(pasta)}/${basename(bak)}` : null, lista: { conflitos: nomes(p.conflitos) } };
   }
 
