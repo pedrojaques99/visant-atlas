@@ -2,7 +2,7 @@
 //  · botão do meio (roda clicada) arrastando = mover o mapa, de qualquer ponto, até em cima de um nó
 //  · Espaço segurado + arrastar = mover (cursor de mão)
 //  · roda do mouse = zoom suave, preso no ponto do cursor (os degraus viram um deslizar curto)
-//  · trackpad: dois dedos movem o mapa, pinça (ctrl+roda) dá zoom no cursor
+//  · trackpad: dois dedos e pinça dão zoom no cursor (pra mover: arrastar, ou Shift+rolar)
 //  · Shift+roda = mover na horizontal; Ctrl+roda = zoom no cursor (mouse também)
 //  · toque: segurar o dedo parado abre o menu do item (ou do mapa, no vazio)
 //  · teclado com o mapa em foco: setas movem (Shift = passo maior), + e − dão zoom no centro
@@ -122,8 +122,7 @@ export function ligarNavegacao(G, el, { ativo = () => true, segurar = null, minZ
     const mouse = e.deltaMode !== 0 || (dx === 0 && Math.abs(dy) >= 50 && Number.isInteger(dy)); // roda de mouse: degraus grandes e inteiros
     if (e.ctrlKey || e.metaKey) zoomEm(Math.exp(-dy * (mouse ? 0.0022 : 0.012)), sx, sy, mouse); // pinça do trackpad chega como ctrl+roda: segue o dedo
     else if (e.shiftKey) mouse ? deslizar(-(dx || dy), 0) : mover(-(dx || dy), 0);
-    else if (!mouse) mover(-dx, -dy); // dois dedos no trackpad: mover, colado no dedo (o sistema já dá a inércia)
-    else zoomEm(Math.exp(-dy * 0.0022), sx, sy); // degrau da roda: ~25% por clique, deslizando
+    else zoomEm(Math.exp(-dy * (mouse ? 0.0022 : 0.012)), sx, sy, mouse); // sem tecla, roda e trackpad são zoom no cursor (o degrau da roda desliza; o trackpad segue o dedo)
   }, { capture: true, passive: false });
 
   // ---- teclado (só com o mapa em foco ou nada focado) ----
