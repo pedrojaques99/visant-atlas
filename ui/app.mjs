@@ -1323,7 +1323,8 @@ async function lerImagensIA() {
   toast(t("img.reading"));
   const r = await fetch(`/api/mapa/${encodeURIComponent(slug)}/imagens/ler`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   const d = await r.json().catch(() => ({}));
-  if (r.status === 401) return toast(t("img.needLogin"));
+  if (r.status === 424) return toast(t("img.needClaude"));
+  if (r.status === 401) return toast(t(EU.nuvem ? "img.needLogin" : "img.needClaude"));
   if (r.status === 402) return toast(t("img.noCredits"));
   if (!r.ok) return toast(t("img.fail"));
   toast(t("img.done", { n: d.lidas, x: d.faltam })); recarregar();

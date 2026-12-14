@@ -312,6 +312,7 @@
   "img.tag.clima": "Mood",
   "img.tag.tecnica": "Technique",
   "img.searching": "Showing what is “{x}”",
+  "img.needClaude": "To read locally, install and sign in to Claude Code (the claude command): it uses your subscription, no API",
   "img.reading": "Reading the images… this can take a few minutes",
   "img.needLogin": "Sign in with your Visant account to read images with AI",
   "img.noCredits": "No credits left on your Visant account",

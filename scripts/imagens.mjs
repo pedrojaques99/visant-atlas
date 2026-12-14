@@ -2,7 +2,8 @@
 // Tudo fica em dados/_imagens.json, por caminho da imagem (/midia/...), junto da impressão digital do arquivo:
 // a imagem trocada é lida de novo, a mesma nunca é lida (nem cobrada) duas vezes. O arquivo da imagem não é tocado.
 //   npm run imagens            → paletas de todas as imagens que faltam
-//   POST /api/imagens/ler      → descrição e tags com a IA da Visant (crédito de quem pede), as que faltam
+//   npm run imagens -- --tags  → descrição e tags com o Claude Code da máquina (a assinatura de quem usa, sem API)
+//   POST /api/mapa/<slug>/imagens/ler → o mesmo pelo Atlas: local usa o Claude Code; na nuvem, a IA da Visant (crédito da conta)
 import * as fs from "node:fs";
 import { readFileSync, writeFileSync, existsSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -63,32 +64,64 @@ const SCHEMA = {
 };
 const limpa = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((s) => String(s).toLowerCase().trim()).filter((s) => s && s.length < 40).slice(0, 5);
 
+/** Leitor pela IA da Visant (nuvem): describe-image + /api/ai/json com o token da conta (crédito de quem pede). */
+export function leitorVisant(token, { api = process.env.VISANT_API || "https://api.visantlabs.com" } = {}) {
+  const base = api.replace(/\/$/, "");
+  return async (it, buf) => {
+    const auth = { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${await token()}` };
+    const r1 = await fetch(`${base}/api/ai/describe-image`, { method: "POST", headers: auth, body: JSON.stringify({ image: { base64: buf.toString("base64"), mimeType: "image/jpeg" } }) });
+    if (r1.status === 401 || r1.status === 403) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" });
+    if (r1.status === 402) throw Object.assign(new Error("sem créditos"), { codigo: "semCreditos" });
+    if (!r1.ok) throw Object.assign(new Error(`describe ${r1.status}`), { codigo: `describe ${r1.status}` });
+    const { description = "" } = await r1.json();
+    const prompt = `Classifique esta imagem de um projeto de branding pelas palavras da descrição. Responda em português, palavras curtas e minúsculas.\nNo mapa ela se chama "${it.titulo}" (${it.tipo}).\nDescrição: ${String(description).slice(0, 4000)}`;
+    const r2 = await fetch(`${base}/api/ai/json`, { method: "POST", headers: auth, body: JSON.stringify({ prompt, schema: SCHEMA, temperature: 0.2 }) });
+    if (r2.status === 402) throw Object.assign(new Error("sem créditos"), { codigo: "semCreditos" });
+    if (!r2.ok) throw Object.assign(new Error(`json ${r2.status}`), { codigo: `json ${r2.status}` });
+    return (await r2.json()).json || {};
+  };
+}
+
 /**
- * Descreve e classifica as imagens que ainda não têm tags, com a IA da Visant e o token de quem pediu.
- * `token()`: o Bearer da conta (escopo generate). Para no primeiro erro de crédito/sessão; devolve { lidas, faltam, erro? }.
+ * Leitor pelo Claude Code da máquina (local): gasta a assinatura de quem usa (o login do `claude`), sem chave de API.
+ * Roda `claude -p` numa pasta temporária só com a cópia reduzida da imagem, sem MCP, skills nem configurações,
+ * com a ferramenta Read e nada mais, e pede a resposta no schema (--json-schema).
  */
-export async function lerTags(lista, token, { api = process.env.VISANT_API || "https://api.visantlabs.com", limite = 60 } = {}) {
-  const base = api.replace(/\/$/, ""), d = lerImagens(); let lidas = 0;
+export function leitorClaude({ bin = process.env.ATLAS_CLAUDE || "claude", modelo = process.env.ATLAS_CLAUDE_MODELO || "sonnet" } = {}) {
+  return async (it, buf) => {
+    const { mkdtempSync, rmSync } = fs, { tmpdir } = await import("node:os"), { execFile } = await import("node:child_process");
+    const dir = mkdtempSync(join(tmpdir(), "atlas-img-"));
+    try {
+      writeFileSync(join(dir, "imagem.jpg"), buf);
+      const prompt = `Leia a imagem imagem.jpg e classifique-a. No mapa ela se chama "${String(it.titulo).replace(/"/g, "'")}" (${it.tipo}). Responda em português, palavras curtas e minúsculas.`;
+      const args = ["-p", prompt, "--json-schema", JSON.stringify(SCHEMA), "--output-format", "json", "--tools", "Read", "--allowedTools", "Read",
+        "--model", modelo, "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "", "--system-prompt", "Você classifica imagens de projetos de branding."];
+      const saida = await new Promise((ok, erro) => execFile(bin, args, { cwd: dir, timeout: 180000, maxBuffer: 8 << 20, windowsHide: true } /* sem shell: os argumentos vão inteiros, sem aspas pra escapar */,
+        (e, out) => (e && !out ? erro(Object.assign(new Error(e.code === "ENOENT" ? "Claude Code não encontrado" : e.message), { codigo: e.code === "ENOENT" ? "semClaude" : "claude" })) : ok(out))));
+      const j = JSON.parse(saida);
+      if (j.is_error) throw Object.assign(new Error(String(j.result || "erro do Claude").slice(0, 200)), { codigo: /log ?in|auth/i.test(j.result || "") ? "semSessao" : "claude" });
+      return j.structured_output || JSON.parse(j.result || "{}");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+}
+
+/**
+ * Descreve e classifica as imagens que ainda não têm tags com o `leitor` (leitorVisant ou leitorClaude).
+ * Grava uma a uma (parar no meio não perde o que já foi lido); para no primeiro erro; devolve { lidas, faltam, erro? }.
+ */
+export async function lerTags(lista, leitor, { limite = 60, aoLer } = {}) {
+  const d = lerImagens(); let lidas = 0;
   const pendentes = lista.filter(({ img }) => { const x = d[img]; return !(x?.tags && x.digital === digital(arquivoDe(img))); });
   const { default: sharp } = await import("sharp");
   for (const it of pendentes.slice(0, limite)) {
     const f = arquivoDe(it.img), h = digital(f);
     const buf = await sharp(f).resize(1024, 1024, { fit: "inside" }).jpeg({ quality: 82 }).toBuffer();
-    const auth = { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${await token()}` };
-    const r1 = await fetch(`${base}/api/ai/describe-image`, { method: "POST", headers: auth, body: JSON.stringify({ image: { base64: buf.toString("base64"), mimeType: "image/jpeg" } }) });
-    if (r1.status === 401 || r1.status === 403) return { lidas, faltam: pendentes.length - lidas, erro: "semSessao" };
-    if (r1.status === 402) return { lidas, faltam: pendentes.length - lidas, erro: "semCreditos" };
-    if (!r1.ok) return { lidas, faltam: pendentes.length - lidas, erro: `describe ${r1.status}` };
-    const { description = "" } = await r1.json();
-    const prompt = `Classifique esta imagem de um projeto de branding pelas palavras da descrição. Responda em português, palavras curtas e minúsculas.\nNo mapa ela se chama "${it.titulo}" (${it.tipo}).\nDescrição: ${String(description).slice(0, 4000)}`;
-    const r2 = await fetch(`${base}/api/ai/json`, { method: "POST", headers: auth, body: JSON.stringify({ prompt, schema: SCHEMA, temperature: 0.2 }) });
-    if (r2.status === 402) return { lidas, faltam: pendentes.length - lidas, erro: "semCreditos" };
-    if (!r2.ok) return { lidas, faltam: pendentes.length - lidas, erro: `json ${r2.status}` };
-    const j = (await r2.json()).json || {};
+    let j;
+    try { j = await leitor(it, buf); } catch (e) { return { lidas, faltam: pendentes.length - lidas, erro: e.codigo || e.message }; }
     const atual = lerImagens()[it.img] || {};
     d[it.img] = { ...(atual.digital === h ? atual : {}), digital: h, descricao: String(j.descricao || "").slice(0, 300),
       tags: Object.fromEntries(TAGS.map((k) => [k, limpa(j[k])])), em: new Date().toISOString().slice(0, 10) };
-    gravar(d); lidas++;
+    gravar(d); lidas++; aoLer?.(it, lidas, pendentes.length);
   }
   return { lidas, faltam: Math.max(0, pendentes.length - lidas) };
 }
@@ -112,6 +145,10 @@ import { fileURLToPath } from "node:url";
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const lista = imagensDosMapas(mapasDoWorkspace());
   const n = await lerPaletas(lista);
+  if (process.argv.includes("--tags")) { // tags com o Claude Code da máquina (a sua assinatura)
+    const r = await lerTags(lista, leitorClaude(), { aoLer: (it, i, t) => console.log(`  ${i}/${t} ${it.titulo}`) });
+    if (r.erro) console.log(`parou: ${r.erro === "semClaude" ? "instale e entre no Claude Code (claude)" : r.erro}`);
+  }
   const d = lerImagens(), comTags = lista.filter(({ img }) => d[img]?.tags).length;
-  console.log(`imagens: ${lista.length} no mapa · ${n} paletas novas · ${comTags} com tags (as tags vêm da IA da Visant: "Ler imagens" no Atlas, com a sua conta)`);
+  console.log(`imagens: ${lista.length} no mapa · ${n} paletas novas · ${comTags} com tags ${comTags < lista.length ? ' (tags: npm run imagens -- --tags, com o seu Claude Code)' : ''}`);
 }

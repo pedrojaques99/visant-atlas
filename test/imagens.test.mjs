@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { noWorkspace } from "../scripts/lugar.mjs";
-import { imagensDosMapas, lerPaletas, lerTags, aplicarImagens, lerImagens, arquivoDe } from "../scripts/imagens.mjs";
+import { imagensDosMapas, lerPaletas, lerTags, leitorVisant, aplicarImagens, lerImagens, arquivoDe } from "../scripts/imagens.mjs";
 
 async function workspaceCom() {
   const raiz = mkdtempSync(join(tmpdir(), "imagens-")); mkdirSync(join(raiz, "dados")); mkdirSync(join(raiz, "midia", "roane"), { recursive: true });
@@ -32,18 +32,18 @@ test("paleta local uma vez por arquivo; tags pela Visant uma vez; erro de crédi
       globalThis.fetch = async (url, o) => { chamadas.push([url, o.headers.authorization]); return url.endsWith("/describe-image")
         ? new Response(JSON.stringify({ description: "mesa de madeira escura" }), { status: 200 })
         : new Response(JSON.stringify({ json: { descricao: "Mesa de madeira", estilo: ["Artesanal", "minimalista"], categoria: "Mobiliário", material: ["madeira"], clima: ["quente"], tecnica: [] } }), { status: 200 }); };
-      const r = await lerTags(lista, async () => "tk", { api: "https://api.exemplo" });
+      const r = await lerTags(lista, leitorVisant(async () => "tk", { api: "https://api.exemplo" }));
       assert.deepEqual(r, { lidas: 1, faltam: 0 });
       assert.deepEqual(chamadas.map(([u, a]) => [u, a]), [["https://api.exemplo/api/ai/describe-image", "Bearer tk"], ["https://api.exemplo/api/ai/json", "Bearer tk"]]);
       const x = lerImagens()["/midia/roane/a.jpg"];
       assert.deepEqual(x.tags.estilo, ["artesanal", "minimalista"]); assert.deepEqual(x.tags.categoria, ["mobiliário"]); assert.ok(x.cores.length, "a paleta fica");
-      chamadas.length = 0; assert.deepEqual(await lerTags(lista, async () => "tk", { api: "https://api.exemplo" }), { lidas: 0, faltam: 0 }); assert.equal(chamadas.length, 0, "não cobra de novo");
+      chamadas.length = 0; assert.deepEqual(await lerTags(lista, leitorVisant(async () => "tk", { api: "https://api.exemplo" })), { lidas: 0, faltam: 0 }); assert.equal(chamadas.length, 0, "não cobra de novo");
       const m = aplicarImagens(mapa); assert.deepEqual(m.nos[0].imgTags.material, ["madeira"]); assert.equal(m.nos[1].imgTags, undefined);
     });
     const raiz2 = await workspaceCom();
     await noWorkspace(raiz2, async () => {
       globalThis.fetch = async () => new Response("{}", { status: 402 });
-      assert.deepEqual(await lerTags(imagensDosMapas([mapa]), async () => "tk", { api: "https://api.exemplo" }), { lidas: 0, faltam: 1, erro: "semCreditos" });
+      assert.deepEqual(await lerTags(imagensDosMapas([mapa]), leitorVisant(async () => "tk", { api: "https://api.exemplo" })), { lidas: 0, faltam: 1, erro: "semCreditos" });
       assert.equal(lerImagens()["/midia/roane/a.jpg"], undefined);
     });
   } finally { globalThis.fetch = velho; }

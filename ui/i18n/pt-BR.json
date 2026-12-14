@@ -312,6 +312,7 @@
   "img.tag.clima": "Clima",
   "img.tag.tecnica": "Técnica",
   "img.searching": "Mostrando o que é “{x}”",
+  "img.needClaude": "Para ler no computador, instale e entre no Claude Code (comando claude): usa a sua assinatura, sem API",
   "img.reading": "Lendo as imagens… pode levar alguns minutos",
   "img.needLogin": "Entre com a sua conta da Visant para ler as imagens com IA",
   "img.noCredits": "Sem créditos na sua conta da Visant",
