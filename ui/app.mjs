@@ -222,7 +222,7 @@ const memoMapa = (chave, fazer) => { let m = porMapa.get(mapa); if (!m) porMapa.
 function marcasDe(n) {
   if (n.id === "agencia") return [];
   if (n.tipo === "licao") return n.marcas || [];
-  if (n.tipo === "pessoa") return [...(memoMapa("pessoas", () => { const m = new Map(); for (const x of mapa.nos) if (x.tipo === "tarefa" && x.resp && x.marca) (m.get(`p:${x.resp}`) || m.set(`p:${x.resp}`, new Set()).get(`p:${x.resp}`)).add(x.marca); return m; }).get(n.id) || [])];
+  if (n.tipo === "pessoa") return [...(memoMapa("pessoas", () => { const m = new Map(); const add = (p, mc) => (m.get(`p:${p}`) || m.set(`p:${p}`, new Set()).get(`p:${p}`)).add(mc); for (const x of mapa.nos) { if (x.tipo === "tarefa" && x.resp && x.marca) add(x.resp, x.marca); if (x.marca) for (const p of x.equipe || []) add(p, x.marca); } return m; }).get(n.id) || [])];
   return n.marca ? [n.marca] : [];
 }
 const CTX = {
@@ -1219,9 +1219,10 @@ const ROTULO_LINK = { board: "Board", linear: "Linear", figma: "Figma", drive: "
 const FAIXA = Object.fromEntries(["ate_5k", "5k_10k", "10k_20k", "20k_50k", "acima_50k"].map((k) => [k, t(`range.${k}`)]));
 const linkMini = (l) => `<a class="mini" href="${hrefLink(l.url)}" target="_blank" rel="noopener" title="${esc(l.rotulo)}"><img data-icon="${esc(ICONE_LINK[l.tipo] || "external-link")}" alt="" /><span>${esc(l.tipo === "board" ? "Board" : l.rotulo)}</span></a>`;
 const filtroChip = (tipo, valor, txt, cls = "") => `<span class="chip ${esc(cls)}" data-tipo="${esc(tipo)}" data-valor="${esc(valor)}" title="${esc(t("file.seeAllWith", { x: txt }))}">${esc(txt)}</span>`;
-function fichaHTML(f) {
+function fichaHTML(f, equipe = []) {
   const sec = (titulo, n, corpo, ic) => (corpo ? `<section class="sec" data-rail="${esc(ic)}" data-rotulo="${esc(titulo)}" data-n="${esc(n ?? "")}"><h3>${esc(titulo)}${n != null ? ` <b>${esc(n)}</b>` : ""}</h3>${cru(corpo)}</section>` : "");
   const topo = [];
+  for (const id of equipe) { const p = mapa.nos.find((x) => x.id === `p:${id}`); if (p) topo.push(`<span class="chip pessoa" data-ir="${esc(p.id)}" title="${esc(t("file.team"))}">${esc(p.titulo)}</span>`); } // integrantes: clicar abre a pessoa
   if (f.status) topo.push(`<span class="chip forte">${esc(f.status === "active" ? t("file.active") : f.status)}</span>`);
   if (f.area) topo.push(filtroChip("area", f.area, f.area));
   for (const c of f.categorias || []) topo.push(filtroChip("categoria", c, c, "cat"));
@@ -1273,7 +1274,7 @@ function abrir(n) {
   let h = `<h2>${esc(no.titulo)}</h2>`;
   if (srcImg(no.img)) { const im = imgs[no.id]; h += `<img class="img fade" src="${srcImg(no.img)}" alt="" decoding="async"${pronta(im) ? ` style="aspect-ratio:${esc(im.naturalWidth)}/${esc(im.naturalHeight)}"` : ""} />`; }
   else if (srcImg(logoDe(no))) h += `<img class="img logo fade" src="${srcImg(logoDe(no))}" alt="${esc(t("panel.logo", { x: no.titulo }))}" decoding="async" />`;
-  if (no.ficha) h += fichaHTML(no.ficha);
+  if (no.ficha) h += fichaHTML(no.ficha, no.equipe);
   if (Array.isArray(no.cores)) h += `<div class="swatches">${no.cores.map((c) => `<span style="background:${corCss(c)}" title="${esc(c)}"></span>`).join("")}</div>`;
   const chips = [];
   if (no.tipo === "decisao") {

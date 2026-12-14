@@ -66,7 +66,7 @@ export function podarMapa(mapa, q) {
   let nos = mapa.nos.map((n) => (n.ficha ? { ...n, ficha: podarFicha(n.ficha, q) } : n));
   if (!pode(q, "todasMarcas")) {
     // freelancer: só as marcas onde tem tarefa, a agência, ele mesmo e lições aprovadas
-    const minhas = new Set(nos.filter((n) => n.tipo === "tarefa" && n.resp === q.pessoa).map((n) => n.marca).filter(Boolean));
+    const minhas = new Set(nos.filter((n) => (n.tipo === "tarefa" && n.resp === q.pessoa) || n.equipe?.includes(q.pessoa)).map((n) => n.marca).filter(Boolean)); // tarefa dele ou integrante do projeto
     const fica = (n) => n.id === "agencia" || n.id === `p:${q.pessoa}` || (n.tipo === "licao" ? n.status === "aprovada" : n.id.startsWith("p:") ? false : !n.marca || minhas.has(n.marca));
     nos = nos.filter((n) => fica(n) && !(n.tipo === "tarefa" && n.resp !== q.pessoa));
   }
