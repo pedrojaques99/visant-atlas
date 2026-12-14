@@ -395,6 +395,12 @@
   .chip.atrasada.g3 { color: color-mix(in srgb, var(--atraso) 45%, var(--text)); }
   .chip.atrasada.g3::before { background: var(--atraso); }
   .swatches { display: flex; gap: 4px; margin-bottom: 12px; }
+  .imgLida { display: grid; gap: 10px; margin-bottom: 14px; }
+  .imgLida .paleta { display: flex; gap: 4px; } .imgLida .paleta .cor { flex: 1; height: 22px; border: 0; border-radius: 6px; cursor: pointer; padding: 0; }
+  .imgLida .desc { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  .imgLida dl { display: grid; gap: 6px; margin: 0; } .imgLida .eixo { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: start; }
+  .imgLida dt { color: var(--muted); font-size: 11px; padding-top: 4px; } .imgLida dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+  .imgLida .chip.tg { cursor: pointer; border: 0; font: inherit; font-size: 11.5px; } .imgLida .chip.tg:hover { background: var(--panel3); color: var(--text); }
   .swatches span { flex: 1; height: 36px; border-radius: var(--r-control); }
   /* diretrizes visuais da marca: paleta com o porquê + galeria de referências, tudo clicável até o nó */
   .dvLista { display: grid; gap: 8px; }
