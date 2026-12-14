@@ -303,6 +303,8 @@
   "acao.vista.reorganizar": "Reorganizar o mapa",
   "acao.vista.espacar": "Mais espaço entre os itens",
   "acao.vista.juntar": "Menos espaço entre os itens",
+  "view.byStyle": "Só imagens na tela: agrupando por estilo",
+  "view.noStyle": "sem imagem lida",
   "view.spacing": "Espaço: {x}%",
   "view.reorganized": "Reorganizando: o que você fixou fica onde está",
   "acao.notas.lerImagens": "Ler as imagens com IA (estilo, categoria, material)",

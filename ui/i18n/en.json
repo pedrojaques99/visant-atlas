@@ -303,6 +303,8 @@
   "acao.vista.reorganizar": "Rearrange the map",
   "acao.vista.espacar": "More space between items",
   "acao.vista.juntar": "Less space between items",
+  "view.byStyle": "Only images on screen: grouping by style",
+  "view.noStyle": "no image read",
   "view.spacing": "Spacing: {x}%",
   "view.reorganized": "Rearranging: what you pinned stays put",
   "acao.notas.lerImagens": "Read the images with AI (style, category, material)",
