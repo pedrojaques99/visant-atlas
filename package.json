@@ -42,8 +42,10 @@
     "url": "https://github.com/pedrojaques99/visant-atlas"
   },
   "devDependencies": {
+    "@leeoniya/ufuzzy": "1.0.19",
     "d3-force": "3.0.1",
     "force-graph": "1.49.6",
-    "sortablejs": "1.15.7"
+    "sortablejs": "1.15.7",
+    "tinykeys": "4.0.1"
   }
 }

@@ -14,6 +14,8 @@ export const LIBS = [
   ["d3-timer/dist/d3-timer.min.js", "d3-timer.min.js"],
   ["d3-force/dist/d3-force.min.js", "d3-force.min.js"],
   ["sortablejs/modular/sortable.esm.js", "sortable.esm.js"],
+  ["tinykeys/dist/tinykeys.mjs", "tinykeys.mjs"], // atalhos de teclado (paleta, ajuda)
+  ["@leeoniya/ufuzzy/dist/uFuzzy.mjs", "uFuzzy.mjs"], // busca aproximada da paleta (ESM, sem dependência)
 ];
 
 const semCR = (f) => readFileSync(f, "utf8").replace(/\r\n/g, "\n"); // o git pode trocar o fim de linha no checkout
