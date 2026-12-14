@@ -54,10 +54,11 @@ const diasDeAtraso = (d) => { if (!d) return null; const p = new Date(d.length =
 const chipAtraso = (prazo, comData = false) => { const d = diasDeAtraso(prazo); const g = d == null || d <= 7 ? "g1" : d <= 30 ? "g2" : "g3"; const txt = d == null ? t("task.late") : t("task.lateDays", { n: d }); return `<span class="chip atrasada ${esc(g)}" title="${esc(fmtData(prazo))}">${esc(txt)}${comData && prazo ? ` · ${esc(fmtData(prazo))}` : ""}</span>`; };
 let toastT = 0;
 // acao = { rotulo, fazer }: o toast ganha um botão (desfazer) e fica mais tempo
-const toast = (txt, acao) => {
+const toast = (txt, acao) => { // acao: { rotulo, fazer } pra um botão, ou um número (ms) pra ficar mais tempo (espera longa)
+  const ms = typeof acao === "number" ? acao : null; if (ms) acao = null;
   const el = $("toast"); el.textContent = txt;
   if (acao) { const b = document.createElement("button"); b.className = "tAcao"; b.textContent = acao.rotulo; b.onclick = () => { el.classList.remove("on"); acao.fazer(); }; el.append(b); }
-  el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), acao ? 5000 : 1800);
+  el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), ms || (acao ? 5000 : 1800));
 };
 
 // ---------- ícones Phosphor (regular no HTML, bold no canvas), recoloridos e guardados como imagem ----------
@@ -743,6 +744,21 @@ document.addEventListener("keydown", (e) => {
   const i = Number(e.key) - 1, t = tiposPresentes()[i];
   if (i >= 0 && i < 9 && t) alternarTipo(t.id, e.shiftKey);
 });
+// arrastar PDF/imagem pro mapa, ou colar uma imagem (Ctrl+V): vira nota; solto em cima de um nó, liga nele
+const aceitaSoltar = (e) => pode("capturar") && noGrafo() && !$("dlg").open && [...(e.dataTransfer?.types || [])].includes("Files");
+document.addEventListener("dragover", (e) => { if (!aceitaSoltar(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; document.body.dataset.soltar = t("drop.here"); document.body.classList.add("soltando"); });
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("soltando"); });
+document.addEventListener("drop", (e) => {
+  document.body.classList.remove("soltando"); if (!aceitaSoltar(e)) return; e.preventDefault();
+  const r = $("grafo").getBoundingClientRect(), g = G.screen2GraphCoords(e.clientX - r.left, e.clientY - r.top);
+  const alvo = G.graphData().nodes.find((n) => n.x != null && visivel(n) && emEscopo(n) && (() => { const { w, h } = caixa(n); return Math.abs(n.x - g.x) <= w / 2 + 4 && Math.abs(n.y - g.y) <= h / 2 + 4; })());
+  soltarArquivos(e.dataTransfer.files, alvo?.id);
+});
+document.addEventListener("paste", (e) => {
+  if (!pode("capturar") || !noGrafo() || e.target.closest("input, textarea, [contenteditable]") || $("dlg").open) return;
+  const fs = [...(e.clipboardData?.files || [])]; if (!fs.length) return;
+  e.preventDefault(); soltarArquivos(fs, selecionado?.id);
+});
 document.addEventListener("keydown", (e) => { if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && !e.target.closest("input, textarea, select") && !$("dlg").open && noGrafo()) { const t = tiposPresentes()[Number(e.code.slice(5)) - 1]; if (t) alternarTipo(t.id, true); } });
 const setMarca = (s) => F.aplicar({ marca: s ? [s] : [] });
 const rotLeg = () => { const r = $("legenda").classList.contains("fechada") ? t("side.show") : t("side.hide"); $("legToggle").setAttribute("aria-label", r); $("legToggle").title = r; };
@@ -1328,6 +1344,28 @@ async function lerImagensIA() {
   if (r.status === 402) return toast(t("img.noCredits"));
   if (!r.ok) return toast(t("img.fail"));
   toast(t("img.done", { n: d.lidas, x: d.faltam })); recarregar();
+}
+/**
+ * Soltar arquivo no mapa (arrastar ou colar): PDF vira fonte + citações, imagem vira nota com a imagem.
+ * Solto em cima de um nó, a nota nasce ligada a ele. Um arquivo por vez, na ordem.
+ */
+async function soltarArquivos(arquivos, liga) {
+  const lista = [...arquivos].filter((f) => /\.(pdf|jpe?g|png|webp|gif)$/i.test(f.name) || /^image\//.test(f.type));
+  if (!lista.length) return toast(t("drop.only"));
+  let ultimo;
+  for (const f of lista) {
+    const nome = f.name && f.name !== "image.png" ? f.name : `colado ${new Date().toISOString().slice(0, 16).replace("T", " ").replace(":", "h")}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
+    const pdf = /\.pdf$/i.test(nome);
+    toast(t(pdf ? "drop.readingPdf" : "drop.saving", { nome }), pdf ? 600000 : undefined);
+    const r = await fetch(`/api/mapa/${encodeURIComponent(slug)}/soltar`, { method: "POST", headers: { "x-arquivo": encodeURIComponent(nome), ...(liga ? { "x-liga": liga } : {}), "content-type": f.type || "application/octet-stream" }, body: f });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(r.status === 413 ? t("drop.tooBig") : d.erro || t("drop.fail")); continue; }
+    ultimo = d.nos?.[0];
+    if (pdf) toast(d.erro ? t(d.erro === "semCreditos" ? "img.noCredits" : d.erro === "semSessao" ? (EU.nuvem ? "img.needLogin" : "img.needClaude") : d.erro === "semClaude" ? "img.needClaude" : "drop.pdfNoRead") : t("drop.pdfDone", { n: d.nos.length - 1 }));
+    else toast(t(d.tags ? "drop.imgRead" : "drop.imgDone"));
+  }
+  await recarregar();
+  if (ultimo) irPara(ultimo);
 }
 const campo = (t, v) => (v ? `<dl class="campo">${t ? `<dt>${esc(t)}</dt>` : ""}<dd>${esc(v)}</dd></dl>` : "");
 function abrir(n) {

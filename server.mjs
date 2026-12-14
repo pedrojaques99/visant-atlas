@@ -20,7 +20,8 @@ import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.m
 import { aplicarNotas, mudar as mudarNota, comentar, descomentar, chaveValida, marcaDaChave, mencoesDe } from "./scripts/notas.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
 import { pastaNotas, lerCerebro, arquivosDoCerebro, aplicarCerebro, gravarNota, apagarNota, idNota } from "./scripts/cerebro.mjs";
-import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags, leitorVisant, leitorClaude, arqImagens } from "./scripts/imagens.mjs";
+import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags, leitorVisant, leitorClaude, arqImagens, claudeJson, visantJson } from "./scripts/imagens.mjs";
+import { soltar } from "./scripts/soltar.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
 const PORTA = process.env.PORT ? Number(process.env.PORT) : 5208; // 0 = porta livre (testes)
@@ -534,6 +535,28 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       } else leitor = leitorClaude(); // local: o Claude Code da máquina, na assinatura de quem usa (sem API)
       const r = await lerTags(lista, leitor).catch((e) => ({ lidas: 0, faltam: lista.length, erro: e.codigo || e.message }));
       return json(res, r.erro && !r.lidas ? (r.erro === "semCreditos" ? 402 : r.erro === "semSessao" ? 401 : r.erro === "semClaude" ? 424 : 502) : 200, { ...r, total: lista.length, por: NUVEM ? "visant" : "claude" });
+    }
+    // soltar arquivo no mapa (PDF ou imagem): vira nota; o PDF é lido pelo Claude da máquina (local) ou pela IA da Visant (nuvem)
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/soltar$/)) && req.method === "POST") {
+      if (m[1] !== "agencia" && !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
+      if (proibido("capturar")) return;
+      const nome = decodeURIComponent(String(req.headers["x-arquivo"] || "")).slice(0, 200), liga = String(req.headers["x-liga"] || "").slice(0, 200) || undefined;
+      if (!nome) return json(res, 400, { erro: "falta o nome do arquivo" });
+      try {
+        const buf = await corpoBruto(req, MB(process.env.ATLAS_MAX_SOLTAR_MB, 40), 120_000);
+        conferir();
+        const tk = ws().tokenVisant || (() => entrar.tokenPara(req));
+        const comToken = async () => { const x = await tk(); if (!x) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" }); return x; };
+        const perguntar = NUVEM ? (x) => visantJson(comToken, x) : (x) => claudeJson({ ...x, sistema: "Você faz fichas de leitura para um estúdio de branding.", prazo: 300000 });
+        const r = await soltar({ slug: m[1], pastaNotas: notasDe(m[1]), nome, buf, liga, perguntar });
+        if (r.img) { // imagem: paleta já (local, de graça); tags já só no local (assinatura de quem usa); na nuvem fica pro "Ler as imagens com IA"
+          const lista = [{ img: r.img, titulo: nome, tipo: "nota" }];
+          await lerPaletas(lista).catch(() => {});
+          if (!NUVEM) r.tags = !(await lerTags(lista, leitorClaude()).catch((e) => ({ erro: e.message }))).erro;
+        }
+        memo().clear();
+        return json(res, 200, { ...r, por: NUVEM ? "visant" : "claude" });
+      } catch (e) { return json(res, e.status || 500, { erro: e.message }); }
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/nota(?:\/([^/]+))?$/)) && ["POST", "PATCH", "DELETE"].includes(req.method)) {
       if (m[1] !== "agencia" && !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });

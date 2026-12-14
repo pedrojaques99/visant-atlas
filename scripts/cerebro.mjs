@@ -85,6 +85,7 @@ export function aplicarCerebro(mapa, notas) {
       ...(x.cab.autor || x.cab.author ? { autor: String(x.cab.autor || x.cab.author) } : {}),
       ...(x.cab.ano ? { ano: String(x.cab.ano) } : {}),
       ...(x.cab.pagina ? { pagina: String(x.cab.pagina) } : {}),
+      ...(/^\/midia\/[^?#]+$/.test(String(x.cab.imagem || "")) && !String(x.cab.imagem).includes("..") ? { img: String(x.cab.imagem) } : {}), // imagem solta no mapa
       ...(x.caixas ? { caixas: x.caixas, feitas: x.feitas } : {}),
     });
   }
@@ -102,7 +103,7 @@ export function aplicarCerebro(mapa, notas) {
 }
 
 /** Cria ou atualiza. Atualizar preserva o cabeçalho que não é do Atlas (o que o Obsidian ou a pessoa escreveu). */
-export function gravarNota(pasta, { arquivo, titulo, corpo, sub, liga, tags, autor, ano, pagina } = {}) {
+export function gravarNota(pasta, { arquivo, titulo, corpo, sub, liga, tags, autor, ano, pagina, imagem } = {}) {
   if (corpo != null && String(corpo).length > MAX_CORPO) throw Object.assign(new Error("Nota grande demais."), { status: 413 });
   mkdirSync(pasta, { recursive: true });
   let atual = { cab: {}, corpo: "" }, nome = arquivo;
@@ -115,6 +116,7 @@ export function gravarNota(pasta, { arquivo, titulo, corpo, sub, liga, tags, aut
   if (liga !== undefined) cab.atlas_liga = lista(liga);
   if (tags !== undefined) cab.tags = lista(tags).map((x) => x.replace(/^#/, "").trim()).filter(Boolean);
   for (const [k, v] of Object.entries({ autor, ano, pagina })) if (v !== undefined) cab[k] = v === "" ? undefined : String(v);
+  if (imagem !== undefined) cab.imagem = /^\/midia\/[^?#]+$/.test(String(imagem)) && !String(imagem).includes("..") ? String(imagem) : undefined;
   if (!arquivo && !cab.data) cab.data = new Date().toISOString().slice(0, 10);
   const texto = juntar(cab, corpo != null ? String(corpo) : atual.corpo);
   // renomear = trocar o título; não sobrescreve outra nota com o mesmo nome
