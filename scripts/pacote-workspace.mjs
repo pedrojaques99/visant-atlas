@@ -12,9 +12,9 @@
 //   declarado (zlib para assim que passa: maxOutputLength), conferindo tamanho real e CRC;
 // - conteúdo: JSON que abre, e todo campo que vira src/href/style (img, logo, url, cor…) pela regra de ui/seguro.mjs.
 // Depois grava numa pasta ao lado e troca de uma vez, guardando o workspace anterior em <raiz>.anterior (um só backup).
-import { readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, existsSync, cpSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, existsSync, cpSync, statSync } from "node:fs";
 import { join, relative, sep, dirname, normalize } from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { inflateRawSync, crc32 } from "node:zlib";
 import { zipSync } from "fflate";
 import { CAMPOS, corValida, slugValido } from "../ui/seguro.mjs";
@@ -30,6 +30,7 @@ const RESERVADO = /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(\..*)?$/i;
 const PULA = (rel) => {
   const r = rel.toLowerCase(), nome = r.split("/").at(-1);
   return nome.startsWith("sessoes") || r === "dados/_acessos.json" || nome.endsWith(".tmp") || nome.startsWith(".env")
+    || nome === ".nuvem-base.json" // o retrato da última sincronia com a nuvem é só desta máquina (scripts/nuvem-local.mjs)
     || ["._ds_store", ".ds_store", "thumbs.db", "desktop.ini"].includes(nome) || r.startsWith("__macosx/");
 };
 /** O que o destino guarda do workspace atual na troca (o zip não traz). */
@@ -53,18 +54,36 @@ export function caminhoSeguro(nome) {
   return nome.split("/").every((s) => s && s !== "." && s !== ".." && !/[. ]$/.test(s) && !RESERVADO.test(s));
 }
 
-/** Arquivos do workspace que vão no zip: { rel: Buffer }. `fora` recebe o que ficou de fora por não caber no formato. */
-export function arquivosDoWorkspace(raiz, fora = []) {
-  const arqs = {};
+/** Anda no workspace e chama fn(rel, caminho) pra cada arquivo que vai no zip; `fora` recebe o que não cabe no formato. */
+function percorre(raiz, fn, fora = []) {
   const anda = (d) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const f = join(d, e.name), rel = relative(raiz, f).split(sep).join("/");
+      if (e.isSymbolicLink()) continue; // atalho/junção: não segue (EISDIR no hash e escrita fora do workspace)
       if (e.isDirectory()) { if (!PULA(rel + "/x")) anda(f); continue; }
       const c = classificar(rel);
-      if (c === "entra") arqs[rel] = readFileSync(f); else if (c !== "pula") fora.push(rel);
+      if (c === "entra") fn(rel, f); else if (c !== "pula") fora.push(rel);
     }
   };
-  anda(raiz); return arqs;
+  anda(raiz);
+}
+/** Arquivos do workspace que vão no zip: { rel: Buffer }. `fora` recebe o que ficou de fora por não caber no formato. */
+export function arquivosDoWorkspace(raiz, fora = []) {
+  const arqs = {};
+  percorre(raiz, (rel, f) => { arqs[rel] = readFileSync(f); }, fora);
+  return arqs;
+}
+export const sha256 = (b) => createHash("sha256").update(b).digest("hex");
+const hashes = new Map(); // caminho → { m: mtimeMs, t: tamanho, h }: só relê o arquivo que mudou
+/** { rel: sha256 } do mesmo conjunto de arquivos do zip. Barato: só lê o arquivo cujo mtime ou tamanho mudou. */
+export function manifestoDoWorkspace(raiz) {
+  const out = {};
+  percorre(raiz, (rel, f) => {
+    const st = statSync(f), m = hashes.get(f);
+    if (m && m.m === st.mtimeMs && m.t === st.size) return void (out[rel] = m.h);
+    const h = sha256(readFileSync(f)); hashes.set(f, { m: st.mtimeMs, t: st.size, h }); out[rel] = h;
+  });
+  return out;
 }
 export const zipar = (raiz, fora) => zipSync(arquivosDoWorkspace(raiz, fora), { level: 6 });
 

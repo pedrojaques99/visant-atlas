@@ -152,6 +152,11 @@
   .menuConta > :is(button, a) { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; text-decoration: none; border-radius: var(--r-in); cursor: pointer; }
   .menuConta > :is(button, a):hover, .menuConta > :is(button, a):focus-visible { background: var(--panel3); outline: none; }
   .menuConta img { width: 15px; opacity: .75; flex: none; }
+  /* aviso "N atualizações da nuvem" (só no Atlas local, só com atualização): chip quieto, o acento é o azul da marca */
+  #nuvemAviso:empty { display: none; } #nuvemAviso:not(:empty) { margin-left: auto; } #nuvemAviso:not(:empty) + .direita { margin-left: 0; }
+  .dock.nuvem { height: var(--h-dock); box-sizing: border-box; display: flex; align-items: center; gap: 7px; padding: 0 12px 0 10px; font-size: 13px; color: var(--text); cursor: pointer; transition: color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+  .dock.nuvem img { width: 15px; } .dock.nuvem .pt { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); flex: none; }
+  .dock.nuvem:hover { color: var(--brand); } .dock.nuvem[disabled] { cursor: progress; opacity: .6; } .dock.nuvem.calmo { color: var(--muted); }
   .sync i { width: 7px; height: 7px; border-radius: 50%; background: #5fd38d; }
 
   /* legenda viva = filtro: o desenho é o mesmo do mapa */
@@ -598,6 +603,7 @@
   <label class="dock busca"><img data-icon="search" alt="" /><input id="busca" data-i18n-placeholder="search.placeholder" /></label>
   <div class="filtroDock" id="filtroDock"><div class="sel" id="filtroMenu"></div></div>
   <div class="dock lente" id="lenteDock" hidden><span data-i18n="lens.label"></span> <div class="sel fim" id="lente"></div><button class="convidar" id="btnConvites" hidden data-i18n-aria="invite.open" data-i18n-title="invite.open"><img data-icon="ph:user-plus" alt="" /></button></div>
+  <div id="nuvemAviso" aria-live="polite"></div>
   <div class="direita" id="direita"></div>
   <div id="conta"></div>
 </header>

@@ -7,7 +7,9 @@ import { spawn } from "node:child_process";
 import { gzipSync, brotliCompressSync, constants as ZC } from "node:zlib";
 import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { zipar, lerZip, trocarWorkspace } from "./scripts/pacote-workspace.mjs";
+import { zipar, lerZip, trocarWorkspace, manifestoDoWorkspace, sha256 } from "./scripts/pacote-workspace.mjs";
+import { criarNuvemLocal } from "./scripts/nuvem-local.mjs";
+import { criarSessaoMcp } from "./scripts/mcp-sessao.mjs";
 import { RAIZ, NUVEM, ws, noWorkspace, semear, config } from "./scripts/lugar.mjs";
 import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
 import { gerarJson, iaPronta } from "./scripts/ia.mjs";
@@ -344,6 +346,8 @@ function rotaConvite(req, res, p, conta) {
   return json(res, 404, { erro: "não achei" });
 }
 const importando = new Set(); // raiz do workspace que está trocando agora (uma troca por workspace)
+// Local: avisa das atualizações da nuvem (ATLAS_URL + o login do MCP). A URL vem só do ambiente, nunca de um pedido.
+const nuvemLocal = NUVEM ? null : criarNuvemLocal({ url: process.env.ATLAS_URL, sessao: criarSessaoMcp(), raiz: () => ws().raiz, cota: COTA, intervalo: Number(process.env.ATLAS_NUVEM_INTERVALO_MS) || 30000 });
 const taxas = new Map(); // sub → { ate, n }: janela fixa de um minuto
 function dentroDaTaxa(sub) {
   const agora = Date.now(), t = taxas.get(sub);
@@ -584,12 +588,36 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       if ((m = p.match(/^\/api\/convites\/([a-z0-9-]+)$/)) && req.method === "DELETE") { revogar(a, m[1]); gravarAcessos(a); return json(res, 200, { pessoa: m[1] }); }
       return json(res, 404, { erro: "não achei" });
     }
+    // local: o que mudou na nuvem desde a última sincronia (scripts/nuvem-local.mjs). Na nuvem estas rotas não existem.
+    if (p.startsWith("/api/nuvem/")) {
+      if (NUVEM) return json(res, 404, { erro: "não achei" });
+      if (!local || previa) return json(res, 403, { erro: "Só o dono, na própria máquina." });
+      if (p === "/api/nuvem/estado" && req.method === "GET") return json(res, 200, { ...(await nuvemLocal.estado({ host: req.headers.host })), geracao: geracao() });
+      if (p === "/api/nuvem/vincular" && req.method === "POST") return json(res, 200, await nuvemLocal.vincular());
+      if (p === "/api/nuvem/atualizar" && req.method === "POST") {
+        const aplicar = await nuvemLocal.atualizar(); // baixa e confere (assíncrono); o que vem a seguir é síncrono
+        const raiz = ws().raiz;
+        if (importando.has(raiz)) return json(res, 429, { erro: "Já tem uma troca rodando neste workspace. Espere ela terminar.", codigo: "importando" });
+        importando.add(raiz);
+        try { const r = aplicar(); geracoes.set(raiz, geracao() + 1); memo().clear(); return json(res, 200, r); }
+        finally { importando.delete(raiz); }
+      }
+      return json(res, 404, { erro: "não achei" });
+    }
     // o workspace inteiro num zip: o dado é de quem é dono (na nuvem, pra rodar local quando quiser)
     if (p === "/api/workspace/zip" && req.method === "GET") {
       if (!local) return json(res, 403, { erro: "Só o dono do workspace baixa o zip." });
       const buf = Buffer.from(zipar(ws().raiz));
       res.writeHead(200, { "content-type": "application/zip", "content-disposition": `attachment; filename="atlas-workspace-${hoje()}.zip"`, "content-length": buf.length, "cache-control": "no-store" });
       return res.end(buf);
+    }
+    // versão do workspace: { arquivos: { caminho: sha256 } } do mesmo conjunto do zip. O Atlas local compara com o que viu da última vez.
+    if (p === "/api/workspace/versao" && req.method === "GET") {
+      if (!local) return json(res, 403, { erro: "Só o dono do workspace vê a versão." });
+      const corpo = JSON.stringify({ arquivos: manifestoDoWorkspace(ws().raiz) }), etag = `"${sha256(corpo).slice(0, 32)}"`;
+      if (req.headers["if-none-match"] === etag) { res.writeHead(304, { etag, "cache-control": "no-store" }); return res.end(); }
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", etag, "cache-control": "no-store" });
+      return res.end(corpo);
     }
     // trocar o workspace por um zip (o mesmo formato do /api/workspace/zip): confere tudo antes, troca de uma vez, guarda o anterior
     // Uma troca por vez em cada workspace. Na nuvem o espaço do zip + o workspace de agora (que vira o backup) cabem na cota.

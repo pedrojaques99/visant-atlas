@@ -483,5 +483,20 @@
   "ajuda.grupo.geral": "General",
   "ajuda.grupo.mapa": "On the map",
   "ajuda.grupo.menu": "Menus",
-  "ajuda.ou": "or"
+  "ajuda.ou": "or",
+  "cloud.updates_one": "↓ {n} update from the cloud",
+  "cloud.updates_other": "↓ {n} updates from the cloud",
+  "cloud.updateTitle": "Bring the changes from the cloud into this workspace",
+  "cloud.confirm_one": "Update {n} file from the cloud? The previous version is kept in a backup folder next to the workspace.",
+  "cloud.confirm_other": "Update {n} files from the cloud? The previous versions are kept in a backup folder next to the workspace.",
+  "cloud.confirmConflicts_one": "{n} file changed here and in the cloud. It will be left alone.",
+  "cloud.confirmConflicts_other": "{n} files changed here and in the cloud. They will be left alone.",
+  "cloud.done_one": "{n} file updated from the cloud.",
+  "cloud.done_other": "{n} files updated from the cloud.",
+  "cloud.doneConflicts_one": "{n} conflict left alone.",
+  "cloud.doneConflicts_other": "{n} conflicts left alone.",
+  "cloud.link": "Link to the cloud",
+  "cloud.linkTitle": "Start watching the cloud workspace for changes",
+  "cloud.linkConfirm": "Link this workspace to the cloud? From now on, changes made in the cloud are shown here. Differences that exist today are not counted as updates.",
+  "cloud.linked": "Linked to the cloud."
 }
