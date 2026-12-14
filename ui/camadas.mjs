@@ -21,7 +21,7 @@ export function iniciarCamadas(host) {
     alternarTema: () => host.$("btnTema")?.click(), // o botão de tema mora no dock do perfil (topo)
     alternarIdioma: () => [...host.$("idioma").querySelectorAll("button")].find((b) => b.getAttribute("aria-pressed") !== "true")?.click(),
     alternarFoco: () => (host.focoNo() ? host.sairFoco() : host.selecionado() && host.focar(host.selecionado().id)),
-    abrirNo: (no) => host.abrir(no),
+    abrirNo: (no) => host.abrir(no), trocarIcone: (no) => host.trocarIcone(no),
     focarNo: (id) => { const n = host.mapa().nos.find((x) => x.id === id); if (n) { host.abrir(n); host.focar(id); } },
     noNoMapa: (id) => host.mapa().nos.some((n) => n.id === id),
     fixado: (id) => !!host.fixos()[id],

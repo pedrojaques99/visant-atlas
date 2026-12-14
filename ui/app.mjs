@@ -111,6 +111,7 @@ for (const ev of ["load", "error"]) document.addEventListener(ev, (e) => e.targe
 
 /** Ícone pelo assunto: o desenho diz do que a decisão trata. */
 function iconeDe(n) {
+  const meu = ICONES_CAT[`no:${n.id}`]; if (meu) return `ph:${meu}`; // o ícone escolhido pra este item vence a categoria
   if (n.icone) return n.icone;
   const cat = ICONES_CAT[tipoDe(n)?.id]; if (cat) return `ph:${cat}`;
   const t = `${n.titulo} ${n.oque || ""}`.toLowerCase();
@@ -357,7 +358,7 @@ function glifo(ctx, n, x, y, mini = false, semImg = false) {
     else if (pronta(ft)) { ctx.save(); ctx.clip(); ctx.drawImage(ft, x - 7, y - 7, 14, 14); ctx.restore(); }
     else { ctx.fillStyle = pessoaCor(n.titulo); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "700 5.4px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(iniciais(n.titulo), x, y + 0.3); }
   } else if (n.tipo === "tarefa" && mini) { // em miniatura o ticket vira selo: cor do estado + ícone
-    icon("ticket", ESTADO_TAREFA[n.estado] || COR.muted, 12); // sem moldura: o ícone na cor do estado já diz o estado
+    icon(ICONES_CAT[`no:${n.id}`] ? iconeDe(n) : "ticket", ESTADO_TAREFA[n.estado] || COR.muted, 12); // sem moldura: o ícone na cor do estado já diz o estado
     if (n.atrasada) badge(x + 6, y - 6, COR.atraso, "!");
   } else if (n.tipo === "tarefa") { // ticket: faixa de estado, código e avatar de quem faz
     const cor = ESTADO_TAREFA[n.estado] || COR.muted;
@@ -1595,7 +1596,7 @@ if (EU.previa) {
 
 // ---------- ícone de cada categoria (quem tem editarIcones) ----------
 let catalogoIcones = null;
-async function escolherIcone(tp) {
+async function escolherIcone(tp) { // tp = { id, nome }: id é a categoria ("projeto") ou "no:<id>" pra um item só
   catalogoIcones ||= fetch("/ui/icones.json").then((r) => r.json()).then((j) => j.icones);
   dialogo(t("icons.title", { x: tp.nome }), `<input class="txt" id="icBusca" placeholder="${t("icons.searchPh")}" autocomplete="off" /><div class="icGrade" id="icGrade" role="listbox" aria-label="${esc(tp.nome)}"></div>`);
   const lista = await catalogoIcones, atual = ICONES_CAT[tp.id] || "";
@@ -1746,7 +1747,7 @@ G.onEngineStop(() => {
 const camadas = iniciarCamadas({ // ganchos da paleta, do menu de contexto e da ajuda (ui/camadas.mjs); o resto mora lá
   $, t, EU, slug, G, glifo: glifoHTML, rotuloTipo, trocarVisao, setMarca, mostrarTudo, irPrevia, irPara, toast, abrir, focar, sairFoco, liberar, noGrafo: () => noGrafo(),
   mapa: () => mapa, AG: () => AG, visao: () => visao, selecionado: () => selecionado, marcaUnica: () => (F.f.marca.length === 1 ? F.f.marca[0] : null), focoNo: () => focoNo, fixos: () => fixos,
-  nos: () => mapa.nos.filter((n) => emEscopo(n)),
+  nos: () => mapa.nos.filter((n) => emEscopo(n)), trocarIcone: (n) => escolherIcone({ id: `no:${n.id}`, nome: n.titulo }),
   marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
 });
 window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)

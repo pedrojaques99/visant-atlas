@@ -469,7 +469,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     if (p === "/api/icones" && req.method === "GET") return json(res, 200, lerIcones());
     if (p === "/api/icones" && req.method === "PUT") {
       const { tipo, icone } = await corpo(req), ic = lerIcones();
-      if (!/^[a-z]+$/.test(tipo || "")) return json(res, 400, { erro: "tipo inválido" });
+      if (!/^([a-z]+|no:[A-Za-z0-9_.:@-]{1,120})$/.test(tipo || "")) return json(res, 400, { erro: "tipo inválido" }); // categoria ("projeto") ou um item só ("no:<id>")
       if (icone && !nomesIcones().has(icone)) return json(res, 400, { erro: "ícone não existe no catálogo" });
       if (icone) ic[tipo] = icone; else delete ic[tipo];
       conferir(); const arq = join(ws().dados, "_icones.json"); writeFileSync(arq + ".tmp", JSON.stringify(ic, null, 2)); renameSync(arq + ".tmp", arq);
