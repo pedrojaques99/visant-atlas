@@ -1,7 +1,7 @@
 // Navegação do canvas, como num editor de design: o force-graph dá arrastar o fundo e a pinça no toque; o resto mora aqui.
 //  · botão do meio (roda clicada) arrastando = mover o mapa, de qualquer ponto, até em cima de um nó
 //  · Espaço segurado + arrastar = mover (cursor de mão)
-//  · roda do mouse = zoom suave, preso no ponto do cursor (os degraus viram um deslizar curto)
+//  · roda do mouse = zoom suave em degraus finos, preso no ponto do cursor (cada degrau vira um deslizar curto)
 //  · trackpad: dois dedos e pinça dão zoom no cursor (pra mover: arrastar, ou Shift+rolar)
 //  · Shift+roda = mover na horizontal; Ctrl+roda = zoom no cursor (mouse também)
 //  · toque: segurar o dedo parado abre o menu do item (ou do mapa, no vazio)
@@ -10,6 +10,8 @@
 // soltar um arrasto rápido deixa o mapa correr e frear (inércia), o degrau da roda e as setas chegam num deslizar curto.
 // Com "reduzir movimento" no sistema tudo isso vira instantâneo.
 const ehCampo = (e) => !!e.target?.closest?.("input, textarea, select, [contenteditable=''], [contenteditable=true], [contenteditable=plaintext-only], dialog[open], [popover]:popover-open");
+// degraus de zoom finos: ~9% por clique da roda (100px), ~6% por gesto curto do trackpad, 12% por tecla; segurar/rolar mais = mais degraus
+const PASSO_RODA = 0.0009, PASSO_TRACKPAD = 0.006, PASSO_TECLA = 1.12;
 const reduzido = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function ligarNavegacao(G, el, { ativo = () => true, segurar = null, minZoom = 0.06, maxZoom = 12 } = {}) {
@@ -120,9 +122,9 @@ export function ligarNavegacao(G, el, { ativo = () => true, segurar = null, minZ
     const r = tela(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1, dx = e.deltaX * px, dy = e.deltaY * px;
     const mouse = e.deltaMode !== 0 || (dx === 0 && Math.abs(dy) >= 50 && Number.isInteger(dy)); // roda de mouse: degraus grandes e inteiros
-    if (e.ctrlKey || e.metaKey) zoomEm(Math.exp(-dy * (mouse ? 0.0022 : 0.012)), sx, sy, mouse); // pinça do trackpad chega como ctrl+roda: segue o dedo
+    if (e.ctrlKey || e.metaKey) zoomEm(Math.exp(-dy * (mouse ? PASSO_RODA : PASSO_TRACKPAD)), sx, sy, mouse); // pinça do trackpad chega como ctrl+roda: segue o dedo
     else if (e.shiftKey) mouse ? deslizar(-(dx || dy), 0) : mover(-(dx || dy), 0);
-    else zoomEm(Math.exp(-dy * (mouse ? 0.0022 : 0.012)), sx, sy, mouse); // sem tecla, roda e trackpad são zoom no cursor (o degrau da roda desliza; o trackpad segue o dedo)
+    else zoomEm(Math.exp(-dy * (mouse ? PASSO_RODA : PASSO_TRACKPAD)), sx, sy, mouse); // sem tecla, roda e trackpad são zoom no cursor (o degrau da roda desliza; o trackpad segue o dedo)
   }, { capture: true, passive: false });
 
   // ---- teclado (só com o mapa em foco ou nada focado) ----
@@ -131,7 +133,7 @@ export function ligarNavegacao(G, el, { ativo = () => true, segurar = null, minZ
     const a = document.activeElement; if (a && a !== document.body && !el.contains(a)) return;
     const p = e.shiftKey ? 320 : 120, r = tela(), meio = [r.width / 2, r.height / 2];
     const acao = { ArrowLeft: () => deslizar(p, 0), ArrowRight: () => deslizar(-p, 0), ArrowUp: () => deslizar(0, p), ArrowDown: () => deslizar(0, -p),
-      "+": () => zoomEm(1.35, ...meio), "=": () => zoomEm(1.35, ...meio), "-": () => zoomEm(1 / 1.35, ...meio), "_": () => zoomEm(1 / 1.35, ...meio) }[e.key]; // o 0 já é "mostrar tudo" (acoes.mjs)
+      "+": () => zoomEm(PASSO_TECLA, ...meio), "=": () => zoomEm(PASSO_TECLA, ...meio), "-": () => zoomEm(1 / PASSO_TECLA, ...meio), "_": () => zoomEm(1 / PASSO_TECLA, ...meio) }[e.key]; // o 0 já é "mostrar tudo" (acoes.mjs)
     if (!acao) return;
     e.preventDefault(); acao();
   });
