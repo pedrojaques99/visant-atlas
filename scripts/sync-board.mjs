@@ -23,15 +23,35 @@ export function equipeDoBoard(membros, pessoaId, atual) {
   return [...new Set(ids)];
 }
 
+const semAcento = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[®™]/g, "").trim();
+/** Junta os projetos ativos do board na lista de clientes: casa pelo id do board, depois pelo nome; cliente novo entra.
+ *  A equipe de um cliente é a união dos Responsáveis dos projetos dele (`_membros`, usado e apagado no sincronizar). Pura. */
+export function clientesDosProjetos(clientes, projetos) {
+  const out = clientes.map((c) => ({ ...c }));
+  for (const p of projetos) {
+    if (!p?.client_id || !p.nome_cliente) continue;
+    const n = semAcento(p.nome_cliente);
+    let c = out.find((x) => x.boardId === p.client_id || x.ficha?.boardId === p.client_id)
+      || out.find((x) => [x.nome, ...(x.busca || [])].some((b) => b && semAcento(b) === n));
+    if (!c) { c = { id: slug(p.nome_cliente) || p.client_id.slice(0, 8), nome: p.nome_cliente, busca: [p.nome_cliente] }; out.push(c); }
+    c.boardId = p.client_id;
+    if (!Array.isArray(p.membros)) { if (c._membros === undefined) c._membros = undefined; continue; } // leitura falhou: não mexe
+    c._membros = [...(c._membros || []), ...p.membros];
+  }
+  return out;
+}
+
 export function montar(atual, { agenda, porCliente, jobs }) {
   const pessoas = atual.pessoas.map((p) => ({ ...p }));
   const pessoa = (nome, email) => {
     if (!nome && !email) return null;
+    if (!email && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(nome || "")) email = nome; // o Linear às vezes dá só o e-mail como nome
     const em = email?.trim().toLowerCase();
     const porEmail = em && pessoas.find((p) => (p.emails || []).includes(em));
     if (porEmail) return porEmail.id;
-    const p = nome && pessoas.find((p) => (p.casa || [p.nome]).some((c) => nome.toLowerCase().includes(c.toLowerCase())));
-    if (p) { if (em) p.emails = [...(p.emails || []), em]; return p.id; } // aprende o e-mail (uma pessoa pode ter mais de uma conta no board); daí em diante casa por ele
+    // pelo nome, só quem ainda não tem e-mail: dois "Pedro" com e-mails diferentes são duas pessoas (o board decide quem é quem pelo e-mail)
+    const p = nome && pessoas.find((p) => !(em && p.emails?.length) && (p.casa || [p.nome]).some((c) => nome.toLowerCase().includes(c.toLowerCase())));
+    if (p) { if (em) p.emails = [em]; return p.id; } // aprende o e-mail na primeira vez; daí em diante casa só por ele
     nome ||= email;
     const novo = { id: slug(nome) || "sem-nome", nome: nome.replace(/@.*/, ""), papel: "freelancer", casa: [nome], ...(em ? { emails: [em] } : {}) };
     pessoas.push(novo); return novo.id;
@@ -100,11 +120,14 @@ async function todas(nome, args, chave) {
  *  enquanto o board respondia, lança e nada é gravado). */
 export async function sincronizar({ antesDeGravar } = {}) {
   const ARQ = arqBoard(), atual = JSON.parse(readFileSync(ARQ, "utf8"));
+  // quem entra: os clientes com projeto ativo e task aberta no board (os já cadastrados à mão ficam)
+  const ativos = await chamar("projetos_ativos", { com_tasks_abertas: true }).catch(() => null);
+  if (Array.isArray(ativos?.projetos)) atual.clientes = clientesDosProjetos(atual.clientes, ativos.projetos);
   const porCliente = {};
   for (const c of atual.clientes) {
     porCliente[c.id] = [];
-    for (const termo of c.busca || [c.nome]) {
-      const r = await chamar("tasks_find", { cliente: termo, limit: 50 });
+    for (const termo of c.boardId ? [null] : c.busca || [c.nome]) {
+      const r = await chamar("tasks_find", { ...(c.boardId ? { client_id: c.boardId } : { cliente: termo }), limit: 50 }).catch(() => ({}));
       porCliente[c.id].push(...(r.tasks || []));
     }
   }
@@ -116,9 +139,11 @@ export async function sincronizar({ antesDeGravar } = {}) {
   const todosJobs = await todas("jobs_find", { limit: 200 }, "jobs");
   const propostas = await chamar("proposta_list", { limite: 100 });
   for (const c of novo.clientes) {
-    const ctx = await chamar("client_context", { search: c.busca?.[0] || c.nome.replace(/®/g, ""), include_tasks: false }).catch(() => null);
+    const ctx = await chamar("client_context", { ...(c.boardId ? { client_id: c.boardId, search: c.nome } : { search: c.busca?.[0] || c.nome.replace(/®/g, "") }), include_tasks: false }).catch(() => null);
     c.ficha = ficha(c, { ctx, deals, jobs: todosJobs, propostas: Array.isArray(propostas) ? propostas : [] });
-    const eq = equipeDoBoard(ctx?.membros, novo._pessoa, c.equipe); // integrantes do projeto vêm do board; sem o campo, fica o que havia
+    // equipe = os Responsáveis de todos os projetos ativos do cliente; sem projeto ativo, a do client_context; sem o campo, fica o que havia
+    const membros = c._membros !== undefined ? c._membros : ctx?.membros; delete c._membros;
+    const eq = equipeDoBoard(membros, novo._pessoa, c.equipe);
     if (eq?.length) c.equipe = eq; else delete c.equipe;
   }
   delete novo._pessoa;
