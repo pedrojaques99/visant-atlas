@@ -332,6 +332,24 @@
   [data-ir] { cursor: pointer; }
   .lig, .chip[data-ir], .reg[data-ir], .ficha .chip[data-tipo] { transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out); }
   .caixaCom .btn:disabled { opacity: .45; cursor: default; }
+  /* notas (segundo cérebro): leitura em Markdown e editor no lugar */
+  .nota-p { margin-top: 10px; } .nota-p .chip.tag { color: var(--muted); }
+  .md { font-size: 14px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+  .md > :first-child { margin-top: 6px; } .md p, .md ul, .md ol, .md blockquote, .md pre { margin: 0 0 10px; }
+  .md h1, .md h2, .md h3 { font-size: 14px; font-weight: 650; margin: 14px 0 6px; } .md h1 { font-size: 16px; }
+  .md blockquote { border-left: 2px solid var(--line); padding: 2px 0 2px 12px; color: var(--muted); font-style: italic; }
+  .md ul, .md ol { padding-left: 18px; } .md li.caixa { list-style: none; margin-left: -18px; display: flex; gap: 8px; align-items: baseline; }
+  .md li.caixa input { accent-color: var(--text); cursor: pointer; translate: 0 2px; } .md li.caixa:has(input:checked) { color: var(--muted); text-decoration: line-through; }
+  .md code { font-size: 12.5px; background: var(--panel2); padding: 1px 5px; border-radius: 4px; } .md pre code { display: block; padding: 10px; overflow-x: auto; }
+  .md img { max-width: 100%; border-radius: 6px; } .md a { color: var(--text); text-underline-offset: 3px; }
+  .md a.wl { cursor: pointer; text-decoration: underline; text-decoration-color: var(--muted); } .md a.wl:hover { text-decoration-color: var(--text); }
+  .md a.wl.vazia { color: var(--muted); text-decoration-style: dashed; }
+  .nota-acoes { margin-top: 12px; }
+  .nota-ed { display: grid; gap: 10px; margin-top: 8px; } .nota-ed .abas { flex-wrap: wrap; }
+  .nota-ed textarea { min-height: 160px; resize: vertical; font: 13.5px/1.55 ui-monospace, "SF Mono", Menlo, monospace; }
+  .nota-ed .meta { gap: 8px; } .nota-ed .meta input { flex: 1; min-width: 0; }
+  .nota-ed .sugere { display: flex; flex-direction: column; gap: 2px; padding: 4px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; margin-top: -6px; }
+  .nota-ed .sugere button { text-align: left; padding: 6px 8px; border-radius: 6px; font-size: 13px; } .nota-ed .sugere button.on, .nota-ed .sugere button:hover { background: var(--panel3); }
   .grifos button { width: 20px; height: 20px; border-radius: 50%; background: var(--grifo); opacity: 1; }
   .grifos button.nenhum { background: none; box-shadow: inset 0 0 0 1px var(--muted); }
   .grifos button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--text); }

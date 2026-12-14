@@ -30,6 +30,7 @@ export function iniciarCamadas(host) {
     soltarTodos: () => { for (const id of Object.keys(host.fixos())) { const n = host.G.graphData().nodes.find((x) => x.id === id); if (n) host.liberar(n); } },
     soltar: (no) => host.liberar(host.G.graphData().nodes.find((x) => x.id === no.id) || no),
     abrirUrl: (url) => window.open(url, "_blank", "noopener"),
+    novaNota: (d) => host.novaNota(d),
     abrirMapa: (slug) => { location.search = `?mapa=${encodeURIComponent(slug)}`; },
     copiar: async (url) => { try { await navigator.clipboard.writeText(url); host.toast(host.t("acao.copiado")); } catch { host.toast(url); } },
     temZip: () => !!host.$("btnZip"), exportar: () => host.$("btnZip")?.click(), importar: () => host.$("btnImportar")?.click(),

@@ -8,6 +8,7 @@ import { criarFiltros } from "/ui/filtros-ui.mjs";
 import { criarColaborar } from "/ui/colaborar.mjs"; // renomear, marcar, grifar, compartilhar, ocultar, comentar, mencionar
 import { COR_GRIFO } from "/ui/notas.mjs";
 import { ligarNavegacao } from "/ui/navegar.mjs";
+import { painelNota, ICONE_SUB } from "/ui/cerebro.mjs"; // segundo cérebro: notas .md no painel
 import { DIMS, PRAZOS, passa, passaDim, casaTexto, quantos, mesclar, agrupar as agruparDem, AGRUPAR, ORDENAR } from "/ui/filtros.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -115,6 +116,7 @@ for (const ev of ["load", "error"]) document.addEventListener(ev, (e) => e.targe
 /** Ícone pelo assunto: o desenho diz do que a decisão trata. */
 function iconeDe(n) {
   const meu = ICONES_CAT[`no:${n.id}`]; if (meu) return `ph:${meu}`; // o ícone escolhido pra este item vence a categoria
+  if (n.tipo === "nota") return ICONE_SUB[n.sub] || ICONE_SUB.ideia;
   if (n.icone) return n.icone;
   const cat = ICONES_CAT[tipoDe(n)?.id]; if (cat) return `ph:${cat}`;
   const t = `${n.titulo} ${n.oque || ""}`.toLowerCase();
@@ -158,6 +160,7 @@ const TIPOS = [
   { id: "fonte", teste: (n) => n.tipo === "decisao" && n.classe === "fonte" },
   { id: "peca", teste: (n) => n.tipo === "peca" },
   { id: "referencia", teste: (n) => n.tipo === "referencia" },
+  { id: "nota", teste: (n) => n.tipo === "nota" },
   { id: "tarefa", teste: (n) => n.tipo === "tarefa" },
   { id: "pessoa", teste: (n) => n.tipo === "pessoa" },
   { id: "licao", teste: (n) => n.tipo === "licao" },
@@ -298,6 +301,7 @@ function caixa(n, semImg = false) {
   if (n.tipo === "peca") return { w: 8 + n.titulo.length * 3.4, h: 10 };
   if (n.tipo === "tarefa") return { w: 32, h: 11 };
   if (n.tipo === "licao") return { w: 20, h: 20 };
+  if (n.tipo === "nota") return { w: 13, h: 15 };
   if (n.tipo === "pessoa") return { w: 14, h: 14 };
   return { w: 13, h: 13 };
 }
@@ -376,6 +380,13 @@ function glifo(ctx, n, x, y, mini = false, semImg = false) {
     ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; ctx[i ? "lineTo" : "moveTo"](x + 10 * Math.cos(a), y + 10 * Math.sin(a)); } ctx.closePath();
     if (n.status === "aprovada") { ctx.fillStyle = COR.licao; ctx.fill(); icon("lightbulb", "#111111", 9); }
     else { ctx.fillStyle = COR.panel2; ctx.fill(); ctx.setLineDash([2, 1.5]); ctx.lineWidth = 1.2; ctx.strokeStyle = COR.licao; ctx.stroke(); ctx.setLineDash([]); icon("lightbulb", COR.licao, 9); }
+  } else if (n.tipo === "nota") { // folha com a ponta dobrada: é texto de alguém; o ícone diz o tipo, a barrinha diz o checklist
+    const x0 = x - w / 2, y0 = y - h / 2, d = 4;
+    ctx.beginPath(); ctx.moveTo(x0 + 1.5, y0); ctx.lineTo(x0 + w - d, y0); ctx.lineTo(x0 + w, y0 + d); ctx.lineTo(x0 + w, y0 + h - 1.5); ctx.arcTo(x0 + w, y0 + h, x0 + w - 1.5, y0 + h, 1.5); ctx.lineTo(x0 + 1.5, y0 + h); ctx.arcTo(x0, y0 + h, x0, y0 + h - 1.5, 1.5); ctx.lineTo(x0, y0 + 1.5); ctx.arcTo(x0, y0, x0 + 1.5, y0, 1.5); ctx.closePath();
+    ctx.fillStyle = COR.panel3; ctx.fill(); ctx.lineWidth = 0.6; ctx.strokeStyle = COR.muted; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0 + w - d, y0); ctx.lineTo(x0 + w - d, y0 + d); ctx.lineTo(x0 + w, y0 + d); ctx.strokeStyle = COR.muted; ctx.stroke();
+    icon(iconeDe(n), COR.text, 7.5);
+    if (n.caixas) { const L = w - 4, f = n.feitas / n.caixas; ctx.fillStyle = COR.dim; ctx.fillRect(x0 + 2, y0 + h - 2.6, L, 1); ctx.fillStyle = f === 1 ? COR.gosto : COR.text; ctx.fillRect(x0 + 2, y0 + h - 2.6, L * f, 1); }
   } else { // elemento / referência sem imagem: ladrilho com ícone do assunto
     const ref = n.tipo === "referencia", cor = ref ? COR.ref : COR.elemento;
     ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, ref ? 6.5 : 3); ctx.fillStyle = COR.panel3; ctx.fill();
@@ -1322,7 +1333,7 @@ function abrir(n) {
   }
 
   if (no.tipo === "decisao") h += campo(t("field.what"), no.oque) + campo(t("field.why"), no.porque || t("field.noReason")) + campo(t("field.answer"), no.resposta) + campo(t("field.who"), no.quem) + campo(t("field.when"), fmtData(no.quando)) + campo(t("field.lastReview"), fmtData(no.revisadaEm));
-  else if (no.tipo !== "tarefa" && no.tipo !== "pessoa" && !(no.semMapa && no.ficha)) h += campo("", no.texto);
+  else if (no.tipo !== "tarefa" && no.tipo !== "pessoa" && no.tipo !== "nota" && !(no.semMapa && no.ficha)) h += campo("", no.texto);
   if (no.fonte) h += `<dl class="campo"><dt>${t("field.source")}</dt><dd class="fonte"><span>${esc(no.fonte)}${no.trecho ? ` · ${esc(no.trecho)}` : ""}</span>${no.fonte.includes("·") || mapa.agencia || !EU.local ? "" : `<button class="mini" id="abrirFonte"><img data-icon="folder-open" alt="" />${t("common.openLower")}</button>`}</dd></dl>`;
 
   const acoes = [];
@@ -1346,6 +1357,7 @@ function abrir(n) {
   $("pCorpo").innerHTML = `<div data-rail="info" data-rotulo="${t("panel.summary")}">${cru(h)}</div>`;
   // o resumo é o primeiro bloco do corpo; as seções que estavam dentro dele sobem a irmãs pra rolagem achar cada uma
   const resumo = $("pCorpo").firstElementChild; for (const el of [...resumo.querySelectorAll(":scope > [data-rail], :scope > .ficha > [data-rail]")]) $("pCorpo").append(el);
+  if (no.tipo === "nota") resumo.append(painelNota(no, ctxNota(no)));
   pintarChipsMarca($("pCorpo"));
   const grupos = Object.groupBy ? Object.groupBy(ligs, (x) => x.a.tipo) : ligs.reduce((g, x) => ((g[x.a.tipo] ||= []).push(x), g), {});
   const tiposLig = Object.keys(grupos);
@@ -1381,6 +1393,10 @@ function abrir(n) {
   iconesEm($("pCorpo"));
   trilhoPainel();
   C().tituloEditavel($("pCabeca").querySelector("h2") || $("pCorpo").querySelector("h2"), no);
+  if (no.tipo === "nota" && pode("capturar")) { // título da nota é o nome do arquivo: renomear troca o arquivo (não a camada de apelidos)
+    const h2 = $("pCabeca").querySelector("h2") || $("pCorpo").querySelector("h2");
+    if (h2) h2.onblur = () => { const v = h2.textContent.replace(/\s+/g, " ").trim(); if (!v || v === no.titulo) { h2.textContent = no.titulo; return; } ctxNota(no).salvar({ titulo: v }); };
+  }
   $("painel").classList.add("aberto"); document.body.classList.add("com-painel");
   $("abrirFonte") && ($("abrirFonte").onclick = () => fetch(`/api/mapa/${slug}/abrir/${no.id}`, { method: "POST" }).then((r) => toast(r.ok ? t("toast.openingExplorer") : t("toast.fileNotFound"))));
   $("bVale") && ($("bVale").onclick = () => patch(no.id, { revisadaEm: hoje }, t("toast.confirmed")));
@@ -1390,6 +1406,26 @@ function abrir(n) {
   const licao = (status) => post(`/api/licao/${no.licaoId}`, { status }, "PATCH").then((m) => { atualizar(m); status === "aprovada" ? irPara(no.id) : fechar(); toast(status === "aprovada" ? t("toast.lessonApproved") : t("toast.lessonDiscarded")); });
   $("bAprovar") && ($("bAprovar").onclick = () => licao("aprovada"));
   $("bDescartar") && ($("bDescartar").onclick = () => licao("descartada"));
+}
+// ---------- segundo cérebro: criar, salvar e apagar notas (.md na pasta do projeto) ----------
+const urlNota = (arquivo) => `/api/mapa/${slug}/nota${arquivo ? "/" + encodeURIComponent(arquivo) : ""}`;
+function ctxNota(no) {
+  return { t, esc, mapa, pode: pode("capturar"), irPara, toast, iconesEm,
+    salvar: (mud, quieto) => post(urlNota(no.arquivo), mud, "PATCH").then((r) => recarregar(r.no)).then(() => quieto || toast(t("note.saved"))).catch((e) => { toast(e.message); recarregar(no.id); }),
+    apagar: () => fetch(urlNota(no.arquivo), { method: "DELETE" }).then((r) => { if (!r.ok) throw new Error(t("note.deleteFail")); return recarregar(null); }).then(() => toast(t("note.deleted"))).catch((e) => toast(e.message)),
+    criar: (d) => novaNota(d),
+    desistir: () => { const n = G.graphData().nodes.find((x) => x.id === no.id); if (n) abrir(n); },
+  };
+}
+/** Cria e já abre no editor: sem modal, sem formulário. liga = id do item de onde veio; diário de hoje abre o que já existir. */
+async function novaNota({ sub = "ideia", titulo, corpo = "", liga } = {}) {
+  if (!pode("capturar")) return toast(t("note.noPermission"));
+  if (sub === "diario") { titulo = hoje; const ja = mapa.nos.find((n) => n.tipo === "nota" && n.titulo === hoje); if (ja) return irPara(ja.id); }
+  try {
+    const r = await post(urlNota(), { titulo: titulo || t(`note.new.${sub}`), corpo, sub, ...(liga ? { liga: [liga] } : {}) });
+    await recarregar(r.no);
+    requestAnimationFrame(() => $("pCorpo").querySelector(".nota-acoes [data-e]")?.click());
+  } catch (e) { toast(e.message); }
 }
 /** Diretrizes visuais da marca: paletas (elemento com cores) e referências com imagem, cada uma com o que ela sustenta no grafo. */
 function diretrizesHTML() {
@@ -1827,7 +1863,7 @@ const camadas = iniciarCamadas({ // ganchos da paleta, do menu de contexto e da 
   $, t, EU, slug, G, glifo: glifoHTML, rotuloTipo, trocarVisao, setMarca, mostrarTudo, irPrevia, irPara, toast, abrir, focar, sairFoco, liberar, noGrafo: () => noGrafo(),
   mapa: () => mapa, AG: () => AG, visao: () => visao, selecionado: () => selecionado, marcaUnica: () => (F.f.marca.length === 1 ? F.f.marca[0] : null), focoNo: () => focoNo, fixos: () => fixos,
   nos: () => mapa.nos.filter((n) => emEscopo(n)), trocarIcone: (n) => escolherIcone({ id: `no:${n.id}`, nome: n.titulo }), colab: (acao, n, arg) => C().acoes[acao](n, arg), mencoes: () => MENCOES, ocultos: () => mapa.ocultos || [],
-  marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
+  novaNota, marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
 });
 lerMencoes();
 window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)

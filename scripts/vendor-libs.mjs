@@ -16,6 +16,8 @@ export const LIBS = [
   ["sortablejs/modular/sortable.esm.js", "sortable.esm.js"],
   ["tinykeys/dist/tinykeys.mjs", "tinykeys.mjs"], // atalhos de teclado (paleta, ajuda)
   ["@leeoniya/ufuzzy/dist/uFuzzy.mjs", "uFuzzy.mjs"], // busca aproximada da paleta (ESM, sem dependência)
+  ["marked/lib/marked.esm.js", "marked.esm.js"], // Markdown das notas (segundo cérebro)
+  ["dompurify/dist/purify.es.mjs", "purify.es.mjs"], // limpa o HTML do Markdown antes de entrar na página
 ];
 
 const semCR = (f) => readFileSync(f, "utf8").replace(/\r\n/g, "\n"); // o git pode trocar o fim de linha no checkout
