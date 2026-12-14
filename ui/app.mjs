@@ -267,7 +267,7 @@ function glifo(ctx, n, x, y, mini = false, semImg = false) {
     const lg = logoDe(n) && carregar(logos, n.id, logoDe(n));
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
     if (pronta(lg)) {
-      ctx.fillStyle = lg.__escuro ? "#ecebe7" : COR.panel2; ctx.fill(); ctx.lineWidth = 1.4; ctx.strokeStyle = cor; ctx.stroke();
+      ctx.fillStyle = lg.__escuro ? "#ecebe7" : COR.panel2; ctx.fill(); ctx.save(); ctx.lineWidth = 1.2; ctx.strokeStyle = cor; if (cor === COR.text) ctx.globalAlpha = 0.45; /* anel branco puro grita; o da cor da marca fica */ ctx.stroke(); ctx.restore();
       const s = r * 1.25, k = Math.min(s / lg.naturalWidth, s / lg.naturalHeight);
       ctx.drawImage(lg, x - (lg.naturalWidth * k) / 2, y - (lg.naturalHeight * k) / 2, lg.naturalWidth * k, lg.naturalHeight * k);
     } else {
@@ -276,9 +276,9 @@ function glifo(ctx, n, x, y, mini = false, semImg = false) {
       ctx.font = `700 ${r * 0.78}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillText(n.agencia ? "V" : iniciais(n.marcaNome || n.titulo), x, y + 0.5);
     }
-    if (n.semMapa) { ctx.beginPath(); ctx.arc(x, y, r + 2.2, 0, 7); ctx.setLineDash([2, 1.6]); ctx.lineWidth = 0.8; ctx.strokeStyle = COR.muted; ctx.stroke(); ctx.setLineDash([]); }
+    if (n.semMapa) { ctx.beginPath(); ctx.arc(x, y, r + 2.2, 0, 7); ctx.save(); ctx.globalAlpha = 0.5; ctx.setLineDash([2, 1.6]); ctx.lineWidth = 0.8; ctx.strokeStyle = COR.muted; ctx.stroke(); ctx.restore(); }
   } else if (n.tipo === "projeto") {
-    ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = COR.panel2; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = n.job ? COR.fonte : COR.text; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = COR.panel2; ctx.fill(); ctx.save(); ctx.globalAlpha = 0.55; ctx.lineWidth = 1.1; ctx.strokeStyle = n.job ? COR.fonte : COR.text; ctx.stroke(); ctx.restore();
     icon(iconeDe(n), n.job ? COR.fonte : COR.text, 10);
   } else if (n.cores) {
     const s = w / n.cores.length;
@@ -311,8 +311,7 @@ function glifo(ctx, n, x, y, mini = false, semImg = false) {
     else if (pronta(ft)) { ctx.save(); ctx.clip(); ctx.drawImage(ft, x - 7, y - 7, 14, 14); ctx.restore(); }
     else { ctx.fillStyle = pessoaCor(n.titulo); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "700 5.4px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(iniciais(n.titulo), x, y + 0.3); }
   } else if (n.tipo === "tarefa" && mini) { // em miniatura o ticket vira selo: cor do estado + ícone
-    ctx.beginPath(); ctx.roundRect(x - 7, y - 7, 14, 14, 3.5); ctx.fillStyle = COR.panel3; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = ESTADO_TAREFA[n.estado] || COR.muted; ctx.stroke();
-    icon("ticket", ESTADO_TAREFA[n.estado] || COR.muted, 8.5);
+    icon("ticket", ESTADO_TAREFA[n.estado] || COR.muted, 12); // sem moldura: o ícone na cor do estado já diz o estado
     if (n.atrasada) badge(x + 6, y - 6, COR.atraso, "!");
   } else if (n.tipo === "tarefa") { // ticket: faixa de estado, código e avatar de quem faz
     const cor = ESTADO_TAREFA[n.estado] || COR.muted;
