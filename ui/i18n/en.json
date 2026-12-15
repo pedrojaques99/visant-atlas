@@ -710,5 +710,6 @@
   "fis.reset": "Default",
   "fis.reorganize": "Rearrange",
   "fis.resetDone": "Physics back to default",
-  "acao.vista.fisica": "Map physics"
+  "acao.vista.fisica": "Map physics",
+  "design.already": "Already in “{x}”"
 }

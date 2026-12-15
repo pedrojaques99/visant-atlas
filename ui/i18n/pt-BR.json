@@ -710,5 +710,6 @@
   "fis.reset": "Padrão",
   "fis.reorganize": "Reorganizar",
   "fis.resetDone": "Física no padrão",
-  "acao.vista.fisica": "Física do mapa"
+  "acao.vista.fisica": "Física do mapa",
+  "design.already": "Já está em “{x}”"
 }

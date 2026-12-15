@@ -1068,6 +1068,8 @@ async function criarConceito(titulo, ids) {
 /** Põe (add) ou tira (rem) imagens de um conceito; o desfazer volta a lista de antes. */
 async function ligarConceito(x, add, rem) {
   const antes = mapa.arestas.filter((a) => a.de === x.id && a.tipo === "anota").map((a) => a.para);
+  add = add.filter((id) => !antes.includes(id));
+  if (!add.length && !rem.length) return toast(t("design.already", { x: x.titulo }));
   const depois = [...new Set([...antes, ...add])].filter((id) => !rem.includes(id));
   const gravar = (liga) => post(urlNota(x.arquivo), { liga }, "PATCH").then(() => recarregar(null));
   try {
