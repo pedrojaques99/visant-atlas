@@ -11,7 +11,7 @@ import { zipar, lerZip, trocarWorkspace, manifestoDoWorkspace, sha256 } from "./
 import { criarNuvemLocal } from "./scripts/nuvem-local.mjs";
 import { criarSessaoMcp } from "./scripts/mcp-sessao.mjs";
 import { RAIZ, NUVEM, ws, noWorkspace, semear, config } from "./scripts/lugar.mjs";
-import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
+import { chamar, temCredencial, membrosComPessoa } from "./scripts/board-mcp.mjs";
 import { gerarJson, iaPronta } from "./scripts/ia.mjs";
 import { slugValido } from "./ui/seguro.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
@@ -19,8 +19,9 @@ import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPre
 import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.mjs";
 import { aplicarNotas, mudar as mudarNota, comentar, descomentar, chaveValida, marcaDaChave, mencoesDe } from "./scripts/notas.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
-import { pastaNotas, lerCerebro, arquivosDoCerebro, aplicarCerebro, gravarNota, apagarNota, idNota } from "./scripts/cerebro.mjs";
-import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags, leitorVisant, leitorClaude, arqImagens } from "./scripts/imagens.mjs";
+import { pastaNotas, lerCerebro, arquivosDoCerebro, aplicarCerebro, gravarNota, apagarNota, restaurarNota, idNota } from "./scripts/cerebro.mjs";
+import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags, leitorVisant, leitorClaude, arqImagens, claudeJson, visantJson } from "./scripts/imagens.mjs";
+import { soltar } from "./scripts/soltar.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
 const PORTA = process.env.PORT ? Number(process.env.PORT) : 5208; // 0 = porta livre (testes)
@@ -475,6 +476,45 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       conferir(); const tmp = join(ws().dados, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(ws().dados, "_board.json"));
       return json(res, 200, { id: t.id, estado: t.estado, antes });
     }
+    // Quem pode ser responsável: os membros do board (o Linear aceita um por tarefa), com a pessoa do Atlas que corresponde a cada um.
+    if (p === "/api/board/membros" && req.method === "GET") {
+      if (proibido("moverTarefa")) return;
+      try { const b = lerBoard(); return json(res, 200, { membros: membrosComPessoa((await chamar("tasks_options"))?.members || [], b.pessoas || []) }); }
+      catch (e) { return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
+    }
+    // Painel da tarefa: prazo, título e responsável mudam no board (tasks_update), como o estado acima. Nunca no Linear direto.
+    if ((m = p.match(/^\/api\/board\/tarefa\/([\w-]+)\/editar$/)) && req.method === "POST") {
+      const d = await corpo(req), mud = {};
+      let novoResp, trocaResp;
+      if ("resp" in d) { // resp = id do membro no board (uuid) ou null pra tirar. No board a tarefa tem vários Responsáveis: trocar = adicionar o novo + remover o atual
+        const ms = membrosComPessoa((await chamar("tasks_options").catch(() => null))?.members || [], lerBoard().pessoas || []);
+        if (d.resp !== null && !ms.some((x) => x.id === d.resp)) return json(res, 400, { erro: "esse membro não está no board" });
+        trocaResp = (t) => {
+          const atual = t.resp && ms.find((x) => x.pessoa === t.resp), add = d.resp ? [d.resp] : [], rem = atual && atual.id !== d.resp ? [atual.id] : [];
+          if (add.length) mud.responsaveis_adicionar = add; if (rem.length) mud.responsaveis_remover = rem;
+          novoResp = d.resp ? ms.find((x) => x.id === d.resp).pessoa : null;
+        };
+      }
+      if ("prazo" in d) { if (d.prazo !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(d.prazo))) return json(res, 400, { erro: "prazo inválido (AAAA-MM-DD)" }); mud.dueDate = d.prazo; }
+      if ("titulo" in d) { const tt = String(d.titulo || "").trim(); if (!tt || tt.length > 255) return json(res, 400, { erro: "título inválido" }); mud.title = tt; }
+      const b = lerBoard(); const t = b.tarefas.find((x) => x.id === m[1]);
+      if (!t) return json(res, 404, { erro: "tarefa não existe no board" });
+      trocaResp?.(t);
+      if (!Object.keys(mud).length) return json(res, 400, { erro: "nada pra mudar" });
+      const marca = b.clientes.find((c) => c.id === t.cliente)?.mapa || t.cliente;
+      if (marca && !veMarca(q, marca, b)) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
+      try {
+        if (!t.uid) t.uid = (await chamar("tasks_get", { issue: t.id }))?.id;
+        if (!t.uid) throw new Error(`o board não achou ${t.id}`);
+        const r = await chamar("tasks_update", { issue_id: t.uid, ...mud });
+        const falhas = r?.responsaveis?.falhas; if (falhas?.length) throw new Error(`o board recusou o responsável (${falhas.map((f) => f.motivo || f.erro || f.id || f).join(", ")})`);
+      }
+      catch (e) { return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
+      const antes = { prazo: t.prazo ?? null, titulo: t.titulo, resp: t.resp ?? null };
+      if ("dueDate" in mud) t.prazo = mud.dueDate; if (mud.title) t.titulo = mud.title; if (novoResp !== undefined) t.resp = novoResp;
+      conferir(); const tmp = join(ws().dados, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(ws().dados, "_board.json"));
+      return json(res, 200, { id: t.id, prazo: t.prazo, titulo: t.titulo, resp: t.resp, antes });
+    }
     if (p === "/api/eu" && req.method === "GET") {
       const pessoas = board().pessoas || [], nomeDe = (id) => pessoas.find((x) => x.id === id)?.nome || id;
       const quemDe = (x) => ({ pessoa: x.pessoa, nome: x.pessoa ? nomeDe(x.pessoa) : null, cargo: x.cargo, cargoNome: x.nome, permite: [...x.permite] });
@@ -535,14 +575,38 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       const r = await lerTags(lista, leitor).catch((e) => ({ lidas: 0, faltam: lista.length, erro: e.codigo || e.message }));
       return json(res, r.erro && !r.lidas ? (r.erro === "semCreditos" ? 402 : r.erro === "semSessao" ? 401 : r.erro === "semClaude" ? 424 : 502) : 200, { ...r, total: lista.length, por: NUVEM ? "visant" : "claude" });
     }
+    // soltar arquivo no mapa (PDF ou imagem): vira nota; o PDF é lido pelo Claude da máquina (local) ou pela IA da Visant (nuvem)
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/soltar$/)) && req.method === "POST") {
+      if (m[1] !== "agencia" && !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
+      if (proibido("capturar")) return;
+      const nome = decodeURIComponent(String(req.headers["x-arquivo"] || "")).slice(0, 200), liga = String(req.headers["x-liga"] || "").slice(0, 200) || undefined;
+      if (!nome) return json(res, 400, { erro: "falta o nome do arquivo" });
+      try {
+        const buf = await corpoBruto(req, MB(process.env.ATLAS_MAX_SOLTAR_MB, 40), 120_000);
+        conferir();
+        const tk = ws().tokenVisant || (() => entrar.tokenPara(req));
+        const comToken = async () => { const x = await tk(); if (!x) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" }); return x; };
+        const perguntar = NUVEM ? (x) => visantJson(comToken, x) : (x) => claudeJson({ ...x, sistema: "Você faz fichas de leitura para um estúdio de branding.", prazo: 300000 });
+        const r = await soltar({ slug: m[1], pastaNotas: notasDe(m[1]), nome, buf, liga, perguntar });
+        if (r.img) { // imagem: paleta já (local, de graça); tags já só no local (assinatura de quem usa); na nuvem fica pro "Ler as imagens com IA"
+          const lista = [{ img: r.img, titulo: nome, tipo: "nota" }];
+          await lerPaletas(lista).catch(() => {});
+          if (!NUVEM) r.tags = !(await lerTags(lista, leitorClaude()).catch((e) => ({ erro: e.message }))).erro;
+        }
+        memo().clear();
+        return json(res, 200, { ...r, por: NUVEM ? "visant" : "claude" });
+      } catch (e) { return json(res, e.status || 500, { erro: e.message }); }
+    }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/nota(?:\/([^/]+))?$/)) && ["POST", "PATCH", "DELETE"].includes(req.method)) {
       if (m[1] !== "agencia" && !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
       const arquivo = m[2] ? decodeURIComponent(m[2]) : undefined, pasta = notasDe(m[1]);
       if (req.method === "POST" && arquivo || req.method !== "POST" && !arquivo) return json(res, 400, { erro: "pedido inválido" });
       conferir();
       try {
-        if (req.method === "DELETE") { apagarNota(pasta, arquivo); return json(res, 200, { ok: true }); }
-        const d = await corpo(req), x = gravarNota(pasta, { ...d, arquivo });
+        if (req.method === "DELETE") return json(res, 200, { ok: true, lixo: apagarNota(pasta, arquivo) }); // lixo: o nome na .lixeira, pro desfazer
+        const d = await corpo(req);
+        if (req.method === "POST" && d.restaurar) return json(res, 200, { no: idNota(restaurarNota(pasta, d.restaurar).arquivo) });
+        const x = gravarNota(pasta, { ...d, arquivo });
         return json(res, 200, { no: idNota(x.arquivo) });
       } catch (e) { return json(res, e.status || 500, { erro: e.message }); }
     }

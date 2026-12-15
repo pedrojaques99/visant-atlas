@@ -85,6 +85,7 @@ export function aplicarCerebro(mapa, notas) {
       ...(x.cab.autor || x.cab.author ? { autor: String(x.cab.autor || x.cab.author) } : {}),
       ...(x.cab.ano ? { ano: String(x.cab.ano) } : {}),
       ...(x.cab.pagina ? { pagina: String(x.cab.pagina) } : {}),
+      ...(/^\/midia\/[^?#]+$/.test(String(x.cab.imagem || "")) && !String(x.cab.imagem).includes("..") ? { img: String(x.cab.imagem) } : {}), // imagem solta no mapa
       ...(x.caixas ? { caixas: x.caixas, feitas: x.feitas } : {}),
     });
   }
@@ -102,7 +103,7 @@ export function aplicarCerebro(mapa, notas) {
 }
 
 /** Cria ou atualiza. Atualizar preserva o cabeçalho que não é do Atlas (o que o Obsidian ou a pessoa escreveu). */
-export function gravarNota(pasta, { arquivo, titulo, corpo, sub, liga, tags, autor, ano, pagina } = {}) {
+export function gravarNota(pasta, { arquivo, titulo, corpo, sub, liga, tags, autor, ano, pagina, imagem } = {}) {
   if (corpo != null && String(corpo).length > MAX_CORPO) throw Object.assign(new Error("Nota grande demais."), { status: 413 });
   mkdirSync(pasta, { recursive: true });
   let atual = { cab: {}, corpo: "" }, nome = arquivo;
@@ -115,6 +116,7 @@ export function gravarNota(pasta, { arquivo, titulo, corpo, sub, liga, tags, aut
   if (liga !== undefined) cab.atlas_liga = lista(liga);
   if (tags !== undefined) cab.tags = lista(tags).map((x) => x.replace(/^#/, "").trim()).filter(Boolean);
   for (const [k, v] of Object.entries({ autor, ano, pagina })) if (v !== undefined) cab[k] = v === "" ? undefined : String(v);
+  if (imagem !== undefined) cab.imagem = /^\/midia\/[^?#]+$/.test(String(imagem)) && !String(imagem).includes("..") ? String(imagem) : undefined;
   if (!arquivo && !cab.data) cab.data = new Date().toISOString().slice(0, 10);
   const texto = juntar(cab, corpo != null ? String(corpo) : atual.corpo);
   // renomear = trocar o título; não sobrescreve outra nota com o mesmo nome
@@ -131,5 +133,17 @@ export function gravarNota(pasta, { arquivo, titulo, corpo, sub, liga, tags, aut
 export function apagarNota(pasta, arquivo) {
   if (!arquivoValido(arquivo) || !existsSync(join(pasta, arquivo))) throw Object.assign(new Error("Nota não existe."), { status: 404 });
   mkdirSync(join(pasta, LIXEIRA), { recursive: true });
-  renameSync(join(pasta, arquivo), join(pasta, LIXEIRA, `${Date.now()}-${arquivo}`));
+  const lixo = `${Date.now()}-${arquivo}`;
+  renameSync(join(pasta, arquivo), join(pasta, LIXEIRA, lixo));
+  return lixo;
+}
+
+/** Desfazer o apagar: tira da .lixeira de volta pro nome original (ou "nome 2.md" se já existe outro). */
+export function restaurarNota(pasta, lixo) {
+  const m = typeof lixo === "string" && lixo.match(/^\d+-(.+)$/);
+  if (!m || !arquivoValido(m[1]) || !existsSync(join(pasta, LIXEIRA, lixo))) throw Object.assign(new Error("Nada pra restaurar."), { status: 404 });
+  let destino = m[1], i = 2;
+  while (existsSync(join(pasta, destino))) destino = m[1].replace(/\.md$/, ` ${i++}.md`);
+  renameSync(join(pasta, LIXEIRA, lixo), join(pasta, destino));
+  return lerNota(pasta, destino);
 }

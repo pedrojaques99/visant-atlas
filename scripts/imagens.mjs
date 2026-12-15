@@ -35,7 +35,7 @@ export async function paletaDe(f) {
   const { Vibrant } = await import("node-vibrant/node");
   const buf = await sharp(f).resize(256, 256, { fit: "inside" }).png().toBuffer();
   const p = await Vibrant.from(buf).getPalette();
-  return Object.values(p).filter(Boolean).sort((a, b) => b.population - a.population).slice(0, 6).map((s) => s.hex);
+  return Object.values(p).filter(Boolean).sort((a, b) => b.population - a.population).map((s) => s.hex).filter((h, i, a) => a.indexOf(h) === i).slice(0, 6); // imagem chapada repete a mesma cor em vários papéis
 }
 
 /** Preenche as paletas que faltam (ou de imagem que mudou). Devolve quantas leu. */
@@ -83,26 +83,38 @@ export function leitorVisant(token, { api = process.env.VISANT_API || "https://a
 }
 
 /**
- * Leitor pelo Claude Code da máquina (local): gasta a assinatura de quem usa (o login do `claude`), sem chave de API.
- * Roda `claude -p` numa pasta temporária só com a cópia reduzida da imagem, sem MCP, skills nem configurações,
- * com a ferramenta Read e nada mais, e pede a resposta no schema (--json-schema).
+ * Pergunta ao Claude Code da máquina (local) e recebe JSON no schema: gasta a assinatura de quem usa (o login do `claude`),
+ * sem chave de API. Roda `claude -p` numa pasta temporária só com os `arquivos` dados, sem MCP, skills nem configurações,
+ * com a ferramenta Read e nada mais (--json-schema garante o formato). Sem shell: os argumentos vão inteiros.
  */
-export function leitorClaude({ bin = process.env.ATLAS_CLAUDE || "claude", modelo = process.env.ATLAS_CLAUDE_MODELO || "sonnet" } = {}) {
-  return async (it, buf) => {
-    const { mkdtempSync, rmSync } = fs, { tmpdir } = await import("node:os"), { execFile } = await import("node:child_process");
-    const dir = mkdtempSync(join(tmpdir(), "atlas-img-"));
-    try {
-      writeFileSync(join(dir, "imagem.jpg"), buf);
-      const prompt = `Leia a imagem imagem.jpg e classifique-a. No mapa ela se chama "${String(it.titulo).replace(/"/g, "'")}" (${it.tipo}). Responda em português, palavras curtas e minúsculas.`;
-      const args = ["-p", prompt, "--json-schema", JSON.stringify(SCHEMA), "--output-format", "json", "--tools", "Read", "--allowedTools", "Read",
-        "--model", modelo, "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "", "--system-prompt", "Você classifica imagens de projetos de branding."];
-      const saida = await new Promise((ok, erro) => execFile(bin, args, { cwd: dir, timeout: 180000, maxBuffer: 8 << 20, windowsHide: true } /* sem shell: os argumentos vão inteiros, sem aspas pra escapar */,
-        (e, out) => (e && !out ? erro(Object.assign(new Error(e.code === "ENOENT" ? "Claude Code não encontrado" : e.message), { codigo: e.code === "ENOENT" ? "semClaude" : "claude" })) : ok(out))));
-      const j = JSON.parse(saida);
-      if (j.is_error) throw Object.assign(new Error(String(j.result || "erro do Claude").slice(0, 200)), { codigo: /log ?in|auth/i.test(j.result || "") ? "semSessao" : "claude" });
-      return j.structured_output || JSON.parse(j.result || "{}");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  };
+export async function claudeJson({ prompt, schema, arquivos = {}, sistema, bin = process.env.ATLAS_CLAUDE || "claude", modelo = process.env.ATLAS_CLAUDE_MODELO || "sonnet", prazo = 180000 }) {
+  const { mkdtempSync, rmSync } = fs, { tmpdir } = await import("node:os"), { execFile } = await import("node:child_process");
+  const dir = mkdtempSync(join(tmpdir(), "atlas-ia-"));
+  try {
+    for (const [nome, buf] of Object.entries(arquivos)) writeFileSync(join(dir, nome), buf);
+    const args = ["-p", prompt, "--json-schema", JSON.stringify(schema), "--output-format", "json", "--tools", "Read", "--allowedTools", "Read",
+      "--model", modelo, "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "", "--system-prompt", sistema];
+    const saida = await new Promise((ok, erro) => execFile(bin, args, { cwd: dir, timeout: prazo, maxBuffer: 8 << 20, windowsHide: true },
+      (e, out) => (e && !out ? erro(Object.assign(new Error(e.code === "ENOENT" ? "Claude Code não encontrado" : e.message), { codigo: e.code === "ENOENT" ? "semClaude" : "claude" })) : ok(out))));
+    const j = JSON.parse(saida);
+    if (j.is_error) throw Object.assign(new Error(String(j.result || "erro do Claude").slice(0, 200)), { codigo: /log ?in|auth/i.test(j.result || "") ? "semSessao" : "claude" });
+    return j.structured_output || JSON.parse(j.result || "{}");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+/** Leitor de imagem pelo Claude Code da máquina (local). */
+export function leitorClaude(opcoes = {}) {
+  return (it, buf) => claudeJson({ ...opcoes, schema: SCHEMA, arquivos: { "imagem.jpg": buf }, sistema: "Você classifica imagens de projetos de branding.",
+    prompt: `Leia a imagem imagem.jpg e classifique-a. No mapa ela se chama "${String(it.titulo).replace(/"/g, "'")}" (${it.tipo}). Responda em português, palavras curtas e minúsculas.` });
+}
+
+/** /api/ai/json da Visant com o token de quem pede (nuvem). */
+export async function visantJson(token, { prompt, schema, api = process.env.VISANT_API || "https://api.visantlabs.com" }) {
+  const r = await fetch(`${api.replace(/\/$/, "")}/api/ai/json`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${await token()}` }, body: JSON.stringify({ prompt, schema, temperature: 0.2 }) });
+  if (r.status === 401 || r.status === 403) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" });
+  if (r.status === 402) throw Object.assign(new Error("sem créditos"), { codigo: "semCreditos" });
+  if (!r.ok) throw Object.assign(new Error(`json ${r.status}`), { codigo: `json ${r.status}` });
+  return (await r.json()).json || {};
 }
 
 /**

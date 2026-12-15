@@ -162,7 +162,7 @@ test("help list is built from the registry and shows the existing shortcuts", ()
 
 test("every bound shortcut parses and fires through tinykeys", () => {
   const ligar = atalhosParaLigar();
-  assert.deepEqual(ligar.map(([s]) => s).sort(), ["$mod+k", "/", "[Shift]+?", "Shift+R", "[", "]"].sort());
+  assert.deepEqual(ligar.map(([s]) => s).sort(), ["$mod+k", "/", "[Shift]+?", "Shift+R", "[", "]", "$mod+z", "$mod+Shift+z", "$mod+y"].sort());
   const disparos = [], handler = createKeybindingsHandler(Object.fromEntries(ligar.map(([s, id]) => { parseKeybinding(s); return [s, () => disparos.push(id)]; })), { ignore: () => false });
   const tecla = (key, code, mods = []) => ({ key, code, getModifierState: (m) => mods.includes(m) });
   handler(tecla("k", "KeyK", [process.platform === "darwin" ? "Meta" : "Control"])); // $mod é Cmd no Mac e Ctrl no resto
@@ -170,6 +170,9 @@ test("every bound shortcut parses and fires through tinykeys", () => {
   assert.deepEqual(disparos, ["paleta.abrir", "paleta.abrir", "ajuda.abrir", "ajuda.abrir"]); // ? vale com Shift e sem (layouts em que o ? não pede Shift)
   disparos.length = 0; handler(tecla("R", "KeyR", ["Shift"])); handler(tecla("]", "BracketRight")); handler(tecla("[", "BracketLeft"));
   assert.deepEqual(disparos, ["vista.reorganizar", "vista.espacar", "vista.juntar"]);
+  const mod = process.platform === "darwin" ? "Meta" : "Control";
+  disparos.length = 0; handler(tecla("z", "KeyZ", [mod])); handler(tecla("Z", "KeyZ", [mod, "Shift"])); handler(tecla("y", "KeyY", [mod]));
+  assert.deepEqual(disparos, ["historico.desfazer", "historico.refazer", "historico.refazer"]); // Ctrl+Shift+Z não cai no Ctrl+Z
 });
 
 test("native shortcuts listed in the help still exist in app.mjs (the help can't lie)", () => {
