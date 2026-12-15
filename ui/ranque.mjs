@@ -44,9 +44,10 @@ export function agrupar(itens, consulta, recentes = [], limites = LIMITES) {
   const ordem = [], por = {};
   for (const { item } of buscar(itens, q)) {
     if (!por[item.grupo]) { por[item.grupo] = []; ordem.push(item.grupo); }
-    if (por[item.grupo].length < limites[item.grupo]) por[item.grupo].push({ item, faixas: faixas(item.rotulo, q) });
+    por[item.grupo].push({ item, faixas: faixas(item.rotulo, q) });
   }
-  return ordem.map((grupo) => ({ grupo, linhas: por[grupo] }));
+  // quem casa pelo nome vem antes de quem casa só pelo que diz (tag, voz da marca); dentro de cada metade, a ordem do uFuzzy
+  return ordem.map((grupo) => ({ grupo, linhas: [...por[grupo].filter((l) => l.faixas.length), ...por[grupo].filter((l) => !l.faixas.length)].slice(0, limites[grupo]) }));
 }
 
 /** Recentes: o mais novo na frente, sem repetir, no máximo `max`. */
