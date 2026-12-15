@@ -445,7 +445,7 @@
   "icons.auto": "Automático",
   "icons.none": "Nenhum ícone com esse nome.",
   "icons.saved": "Ícone salvo pro estúdio todo",
-  "drag.pinned": "Fica onde você soltou. Botão direito devolve.",
+  "drag.pinned": "Fica perto de onde você soltou e continua reagindo. Botão direito devolve pro arranjo.",
   "drag.released": "Voltou pro arranjo automático",
   "visual.guides": "Diretrizes visuais",
   "visual.refs": "Referências visuais",

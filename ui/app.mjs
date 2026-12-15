@@ -565,7 +565,7 @@ document.addEventListener("pointermove", (e) => { const p = $("previa"); p.style
 
 function forcas() {
   const camadas = visao === "camadas"; MODO = modoArranjo();
-  for (const n of G.graphData().nodes || []) if (fixos[n.id]) { if (camadas) { n.fx = undefined; n.fy = undefined; } else { [n.fx, n.fy] = fixos[n.id]; } }
+  for (const n of G.graphData().nodes || []) if (fixos[n.id] && !fixoDuro(n)) n.fx = n.fy = undefined; // posição salva é mola (forcaMola), não trava
   const anel = { marca: 0, projeto: 90, licao: 120, elemento: 170, gosto: 270, fonte: 270, tarefa: 330, peca: 370, referencia: 370, pessoa: 430 };
   const solto = camadas || MODO === "estilo"; // nos dois, o lugar vem de outra força (anel / grupo de estilo), não das ligações
   G.d3Force("charge").strength((n) => (solto ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200) * ESPACO * FIS.repulsao); // na agência as marcas se afastam umas das outras
@@ -583,6 +583,7 @@ function forcas() {
   // arrasto, o deslocamento inteiro caía nos filhos (eles voltavam pro lugar antigo num quadro); e, solto, o mapa todo
   // escorregava depois de cada arrasto. No lugar, uma âncora fraca só nos nós sem pai mantém o mapa perto do meio.
   G.d3Force("center", null);
+  G.d3Force("mola", camadas ? null : forcaMola());
   G.d3Force("ancora", camadas ? null : forcaAncora(0.01));
   G.d3Force("radial", camadas ? forceRadial((n) => (n.raiz ? 0 : n.raizMarca ? (mapa.agencia ? 120 : 0) : anel[tipoDe(n)?.id] ?? 300)).strength(0.9) : null);
   G.onRenderFramePre((ctx, k) => {
@@ -701,7 +702,7 @@ function dadosGrafo() {
     const anel = nodes.filter((n) => n.semMapa);
     anel.forEach((n, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / anel.length; n.fx = Math.cos(a) * 400; n.fy = Math.sin(a) * 400; });
   }
-  if (visao !== "camadas") for (const n of nodes) { const f = fixos[n.id]; if (f) { n.fx = f[0]; n.fy = f[1]; } }
+  if (visao !== "camadas") for (const n of nodes) { const f = fixos[n.id]; if (f && !Number.isFinite(n.x)) { n.x = f[0]; n.y = f[1]; } } // nasce onde a pessoa deixou; a mola segura ali
   nodes.sort((a, b) => (a.raiz || a.raizMarca ? 1 : 0) - (b.raiz || b.raizMarca ? 1 : 0)); // raízes por último: o nome da marca fica por cima das miniaturas
   return { nodes, links: mapa.arestas.map((a) => ({ source: a.de, target: a.para, tipo: a.tipo })) };
 }
@@ -716,6 +717,14 @@ let congelados = null, congeladoPor = null;
 // arrastar um pai leva os filhos junto, na mesma posição em relação a ele (como num mapa mental): a marca leva tudo da marca,
 // o projeto (ou nicho) leva o que pende dele. Nó fixado pela pessoa fica onde ela pôs. Ao soltar, a física acomoda.
 let arrasto = null; // { id, filhos: [[nó, dx, dy]] }
+const fixoDuro = (n) => !!(mapa?.agencia && (n.id === "agencia" || n.semMapa));
+/** Mola: o nó que a pessoa soltou volta devagar pro ponto onde caiu, sem travar (a vizinhança ainda empurra e puxa). */
+function forcaMola(forca = 1) {
+  let nos = [];
+  const f = (alpha) => { for (const n of nos) { const p = fixos[n.id]; if (!p || n.fx != null) continue; n.vx += (p[0] - n.x) * forca * alpha; n.vy += (p[1] - n.y) * forca * alpha; } };
+  f.initialize = (n) => (nos = n);
+  return f;
+}
 function filhosDe(n) {
   if (visao === "camadas") return [];
   const nos = G.graphData().nodes;
@@ -725,11 +734,13 @@ function filhosDe(n) {
 }
 function arrastarFilhos(n) {
   const px = n.fx ?? n.x, py = n.fy ?? n.y; // no arrasto o force-graph mexe no fx; o x só acompanha no próximo tick
-  if (arrasto?.id !== n.id) arrasto = { id: n.id, filhos: filhosDe(n).filter((o) => !fixos[o.id] && Number.isFinite(o.x)).map((o) => [o, o.x - n.x, o.y - n.y]) };
+  if (arrasto?.id !== n.id) arrasto = { id: n.id, filhos: filhosDe(n).filter((o) => !fixoDuro(o) && Number.isFinite(o.x)).map((o) => [o, o.x - n.x, o.y - n.y]) };
   for (const [o, dx, dy] of arrasto.filhos) { o.x = o.fx = px + dx; o.y = o.fy = py + dy; o.vx = o.vy = 0; }
 }
 function soltarFilhos() {
-  for (const [o] of arrasto?.filhos || []) if (!fixos[o.id]) o.fx = o.fy = undefined;
+  let mudou = false;
+  for (const [o] of arrasto?.filhos || []) { o.fx = o.fy = undefined; if (fixos[o.id]) { fixos[o.id] = [Math.round(o.x), Math.round(o.y)]; mudou = true; } } // a mola do filho vai junto
+  if (mudou) gravarFixos();
   arrasto = null;
 }
 function congelarResto(n) {
@@ -742,7 +753,7 @@ function congelarResto(n) {
 }
 function descongelar() {
   if (!congelados) return;
-  for (const o of congelados) if (!fixos[o.id] && o.fx === o.x) { o.fx = o.fy = undefined; o.vx = o.vy = 0; }
+  for (const o of congelados) if (o.fx === o.x) { o.fx = o.fy = undefined; o.vx = o.vy = 0; }
   congelados = null;
 }
 const reaquecerVizinhanca = G.d3ReheatSimulation.bind(G); // reaquece sem soltar os congelados: só a vizinhança do arrasto se mexe
@@ -750,7 +761,7 @@ G.d3ReheatSimulation = (...a) => { descongelar(); return reaquecerVizinhanca(...
 /** Põe um nó num lugar (desfazer/refazer do arrastar): fixo = [x, y] fixa ali; sem fixo, volta pro xy e a física decide. */
 function posicionar(id, fixo, xy) {
   const n = G.graphData().nodes.find((x) => x.id === id); if (!n) return;
-  if (fixo) { fixos[id] = fixo; [n.x, n.y] = fixo; [n.fx, n.fy] = fixo; }
+  if (fixo) { fixos[id] = fixo; [n.x, n.y] = fixo; if (fixoDuro(n)) [n.fx, n.fy] = fixo; }
   else {
     delete fixos[id]; [n.x, n.y] = xy;
     if (mapa.agencia && (n.id === "agencia" || n.semMapa)) [n.fx, n.fy] = xy; else n.fx = n.fy = undefined; // o centro e o anel fixo continuam fixos
@@ -760,7 +771,9 @@ function posicionar(id, fixo, xy) {
 function soltar(n, tr) {
   if (visao === "camadas") return; // em camadas o anel decide o lugar
   const antes = fixos[n.id], de = [n.x - (tr?.x || 0), n.y - (tr?.y || 0)];
-  n.fx = n.x; n.fy = n.y; fixos[n.id] = [Math.round(n.x), Math.round(n.y)]; gravarFixos();
+  // solto não trava: fica numa mola no ponto onde caiu (forcaMola) e segue reagindo aos vizinhos. Só o centro e o anel da agência travam.
+  if (fixoDuro(n)) { n.fx = n.x; n.fy = n.y; } else n.fx = n.fy = undefined;
+  fixos[n.id] = [Math.round(n.x), Math.round(n.y)]; gravarFixos();
   const agora = fixos[n.id], id = n.id;
   if (Math.hypot(tr?.x || 0, tr?.y || 0) > 2) hist.registrar({ rotulo: t("hist.moved", { x: n.titulo || "" }), desfazer: () => posicionar(id, antes, de), refazer: () => posicionar(id, agora) });
   try { if (!localStorage.getItem("atlas.dicaFixo")) { localStorage.setItem("atlas.dicaFixo", "1"); toast(t("drag.pinned")); } } catch {}
