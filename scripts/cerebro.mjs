@@ -133,5 +133,17 @@ export function gravarNota(pasta, { arquivo, titulo, corpo, sub, liga, tags, aut
 export function apagarNota(pasta, arquivo) {
   if (!arquivoValido(arquivo) || !existsSync(join(pasta, arquivo))) throw Object.assign(new Error("Nota não existe."), { status: 404 });
   mkdirSync(join(pasta, LIXEIRA), { recursive: true });
-  renameSync(join(pasta, arquivo), join(pasta, LIXEIRA, `${Date.now()}-${arquivo}`));
+  const lixo = `${Date.now()}-${arquivo}`;
+  renameSync(join(pasta, arquivo), join(pasta, LIXEIRA, lixo));
+  return lixo;
+}
+
+/** Desfazer o apagar: tira da .lixeira de volta pro nome original (ou "nome 2.md" se já existe outro). */
+export function restaurarNota(pasta, lixo) {
+  const m = typeof lixo === "string" && lixo.match(/^\d+-(.+)$/);
+  if (!m || !arquivoValido(m[1]) || !existsSync(join(pasta, LIXEIRA, lixo))) throw Object.assign(new Error("Nada pra restaurar."), { status: 404 });
+  let destino = m[1], i = 2;
+  while (existsSync(join(pasta, destino))) destino = m[1].replace(/\.md$/, ` ${i++}.md`);
+  renameSync(join(pasta, LIXEIRA, lixo), join(pasta, destino));
+  return lerNota(pasta, destino);
 }

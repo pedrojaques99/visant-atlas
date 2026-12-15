@@ -48,6 +48,9 @@ export const ACOES = [
   // ---- geral ----
   { id: "paleta.abrir", grupo: "geral", atalhos: ["$mod+k", "/"], paleta: false, executar: (c) => c.app.abrirPaleta() },
   { id: "ajuda.abrir", grupo: "geral", atalhos: ["[Shift]+?"], mostrar: [["?"]], executar: (c) => c.app.abrirAjuda() },
+  // Ctrl+Z dentro de um campo é o desfazer do texto (o navegador): `campo: false` = este atalho não vale lá
+  { id: "historico.desfazer", grupo: "geral", atalhos: ["$mod+z"], campo: false, executar: (c) => c.app.desfazer() },
+  { id: "historico.refazer", grupo: "geral", atalhos: ["$mod+Shift+z", "$mod+y"], campo: false, executar: (c) => c.app.refazer() },
   { id: "tema.alternar", grupo: "acoes", executar: (c) => c.app.alternarTema() },
   { id: "idioma.alternar", grupo: "acoes", executar: (c) => c.app.alternarIdioma() },
   // ---- no mapa (tratadores que já vivem no app.mjs; o teste confere que continuam lá) ----

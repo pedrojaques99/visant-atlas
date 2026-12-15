@@ -8,6 +8,7 @@ import { criarFiltros } from "/ui/filtros-ui.mjs";
 import { criarColaborar } from "/ui/colaborar.mjs"; // renomear, marcar, grifar, compartilhar, ocultar, comentar, mencionar
 import { COR_GRIFO } from "/ui/notas.mjs";
 import { ligarNavegacao } from "/ui/navegar.mjs";
+import { criarHistorico } from "/ui/historico.mjs"; // Ctrl+Z / Ctrl+Shift+Z: uma pilha pro mapa inteiro
 import { painelNota, ICONE_SUB } from "/ui/cerebro.mjs"; // segundo cérebro: notas .md no painel
 import { DIMS, PRAZOS, passa, passaDim, casaTexto, quantos, mesclar, agrupar as agruparDem, AGRUPAR, ORDENAR } from "/ui/filtros.mjs";
 
@@ -53,11 +54,17 @@ const diasDeAtraso = (d) => { if (!d) return null; const p = new Date(d.length =
 /** Atraso: chip neutro + ponto cuja cor sobe com a gravidade (até 7 dias âmbar, até 30 laranja, depois vermelho). A data exata fica no title. */
 const chipAtraso = (prazo, comData = false) => { const d = diasDeAtraso(prazo); const g = d == null || d <= 7 ? "g1" : d <= 30 ? "g2" : "g3"; const txt = d == null ? t("task.late") : t("task.lateDays", { n: d }); return `<span class="chip atrasada ${esc(g)}" title="${esc(fmtData(prazo))}">${esc(txt)}${comData && prazo ? ` · ${esc(fmtData(prazo))}` : ""}</span>`; };
 let toastT = 0;
-// acao = { rotulo, fazer }: o toast ganha um botão (desfazer) e fica mais tempo
+const hist = criarHistorico();
+// acao = { rotulo, fazer }: o toast ganha um botão e fica mais tempo. Com `desfaz: true` (e `refazer` opcional) entra na pilha do Ctrl+Z:
+// o botão do toast e o teclado desfazem a mesma coisa.
 const toast = (txt, acao) => { // acao: { rotulo, fazer } pra um botão, ou um número (ms) pra ficar mais tempo (espera longa)
   const ms = typeof acao === "number" ? acao : null; if (ms) acao = null;
   const el = $("toast"); el.textContent = txt;
-  if (acao) { const b = document.createElement("button"); b.className = "tAcao"; b.textContent = acao.rotulo; b.onclick = () => { el.classList.remove("on"); acao.fazer(); }; el.append(b); }
+  if (acao) {
+    const ent = acao.desfaz && hist.registrar({ rotulo: txt, desfazer: acao.fazer, refazer: acao.refazer });
+    const b = document.createElement("button"); b.className = "tAcao"; b.textContent = acao.rotulo;
+    b.onclick = () => { el.classList.remove("on"); ent ? hist.desfazerEste(ent).catch((e) => toast(e.message)) : acao.fazer(); }; el.append(b);
+  }
   el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), ms || (acao ? 5000 : 1800));
 };
 
@@ -444,7 +451,7 @@ const G = new ForceGraph($("grafo")).minZoom(0.06).maxZoom(12)
   .onNodeClick((n) => emEscopo(n) && irPara(n.id))
   .onBackgroundClick(() => { sairFoco(); fechar(); })
   .onBackgroundRightClick((ev) => camadas.menuFundo(ev))
-  .onNodeDragEnd((n) => soltar(n))
+  .onNodeDragEnd((n, tr) => soltar(n, tr))
   .onNodeRightClick((n, ev) => emEscopo(n) && camadas.menuNo(n, ev)) // o menu tem "soltar a posição" quando o nó está fixo
   // a física começa já arrumada (aquecimento fora da tela) e assenta o resto visível; total de ticks igual ao de antes (220)
   .cooldownTicks(180);
@@ -574,14 +581,29 @@ function dadosGrafo() {
 const chaveFixos = () => `atlas.pos.${slug}`;
 let fixos = {}; try { fixos = JSON.parse(localStorage.getItem(chaveFixos())) || {}; } catch {}
 const gravarFixos = () => { try { localStorage.setItem(chaveFixos(), JSON.stringify(fixos)); } catch {} };
-function soltar(n) {
+/** Põe um nó num lugar (desfazer/refazer do arrastar): fixo = [x, y] fixa ali; sem fixo, volta pro xy e a física decide. */
+function posicionar(id, fixo, xy) {
+  const n = G.graphData().nodes.find((x) => x.id === id); if (!n) return;
+  if (fixo) { fixos[id] = fixo; [n.x, n.y] = fixo; [n.fx, n.fy] = fixo; }
+  else {
+    delete fixos[id]; [n.x, n.y] = xy;
+    if (mapa.agencia && (n.id === "agencia" || n.semMapa)) [n.fx, n.fy] = xy; else n.fx = n.fy = undefined; // o centro e o anel fixo continuam fixos
+  }
+  n.vx = n.vy = 0; gravarFixos(); G.d3ReheatSimulation(); acordar(600);
+}
+function soltar(n, tr) {
   if (visao === "camadas") return; // em camadas o anel decide o lugar
+  const antes = fixos[n.id], de = [n.x - (tr?.x || 0), n.y - (tr?.y || 0)];
   n.fx = n.x; n.fy = n.y; fixos[n.id] = [Math.round(n.x), Math.round(n.y)]; gravarFixos();
+  const agora = fixos[n.id], id = n.id;
+  if (Math.hypot(tr?.x || 0, tr?.y || 0) > 2) hist.registrar({ rotulo: t("hist.moved", { x: n.titulo || "" }), desfazer: () => posicionar(id, antes, de), refazer: () => posicionar(id, agora) });
   try { if (!localStorage.getItem("atlas.dicaFixo")) { localStorage.setItem("atlas.dicaFixo", "1"); toast(t("drag.pinned")); } } catch {}
 }
-function liberar(n) {
+function liberar(n, quieto) {
   if (!fixos[n.id]) return;
+  const antes = fixos[n.id], id = n.id;
   delete fixos[n.id]; gravarFixos();
+  if (!quieto) hist.registrar({ rotulo: t("drag.released"), desfazer: () => posicionar(id, antes), refazer: () => liberar(G.graphData().nodes.find((x) => x.id === id) || { id }, true) });
   if (!(mapa.agencia && (n.id === "agencia" || n.semMapa))) { n.fx = undefined; n.fy = undefined; } // o centro e o anel fixo continuam fixos
   else dadosGrafo();
   G.d3ReheatSimulation(); toast(t("drag.released"));
@@ -968,9 +990,10 @@ async function moverTarefa(n, d, kb, nomeCol) {
     await post(`/api/board/tarefa/${encodeURIComponent(n.id)}/estado`, { para });
     d.valeu();
     const volta = STATUS_DE[antes];
-    toast(t("board.movedTo", { id: n.id, col: nomeCol }), volta && { rotulo: t("board.undo"), fazer: async () => {
+    const depois = n.estado;
+    toast(t("board.movedTo", { id: n.id, col: nomeCol }), volta && { rotulo: t("board.undo"), desfaz: true, fazer: async () => {
       try { await post(`/api/board/tarefa/${encodeURIComponent(n.id)}/estado`, { para: volta }); n.estado = antes; quadro(); } catch (e) { toast(e.message); }
-    } });
+    }, refazer: async () => { await post(`/api/board/tarefa/${encodeURIComponent(n.id)}/estado`, { para }); n.estado = depois; quadro(); } });
   } catch (e) {
     n.estado = antes; d.revert(); recontar(kb); focarCard(n.id);
     toast(e.codigo === "boardFora" ? t("board.moveDown") : e.message);
@@ -1001,12 +1024,54 @@ function responderNoQuadro(n, d, kb) {
   ta.focus();
 }
 
+// ---------- tarefa editável no painel: estado, prazo e responsável vão pro board (que leva pro Linear); nunca o Linear direto ----------
+const ESTADOS_BOARD = [["review", "Em aprovação"], ["doing", "Em progresso"], ["scheduled", "Agendado"], ["done", "Concluído"]];
+let MEMBROS = null; // [{ id, nome, pessoa }] do board, pedido uma vez quando um painel de tarefa abre
+const membros = () => (MEMBROS ||= fetch("/api/board/membros", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { membros: [] })).then((d) => d.membros || []).catch(() => { MEMBROS = null; return []; }));
+function chipsTarefaEditaveis(no) {
+  const p = mapa.nos.find((x) => x.id === `p:${no.resp}`);
+  const estados = ESTADOS_BOARD.some(([, nome]) => nome === no.estado) ? ESTADOS_BOARD : [[null, no.estado], ...ESTADOS_BOARD];
+  const opt = estados.map(([v, nome]) => `<option value="${esc(v || "")}"${nome === no.estado ? " selected" : ""}${v ? "" : " disabled"}>${esc(rot("taskState", nome))}</option>`).join("");
+  const prazo = no.prazo ? (no.atrasada ? t("task.dueLate", { d: fmtData(no.prazo) }) : t("task.due", { d: fmtData(no.prazo) })) : t("task.noDue");
+  return `<span class="tEdita">`
+    + `<label class="chip forte edita" title="${esc(t("task.edit.state"))}"><i style="background:${cru(ESTADO_TAREFA[no.estado] || COR.muted)}"></i><select data-t-estado aria-label="${esc(t("task.edit.state"))}">${cru(opt)}</select></label>`
+    + `<label class="chip edita${no.atrasada ? " atrasada g2" : ""}${no.prazo ? "" : " semValor"}" title="${esc(t("task.edit.due"))}"><span>${esc(prazo)}</span><input type="date" data-t-prazo value="${esc(no.prazo || "")}" aria-label="${esc(t("task.edit.due"))}"></label>`
+    + `<label class="chip forte edita${p ? "" : " semValor"}" title="${esc(t("task.edit.resp"))}"><select data-t-resp aria-label="${esc(t("task.edit.resp"))}"><option value="" selected>${esc(p?.titulo || t("task.noResp"))}</option></select></label>`
+    + `</span>`;
+}
+function ligarTarefaEditavel(no) {
+  const cx = $("pCorpo").querySelector(".tEdita"); if (!cx || no.tipo !== "tarefa") return;
+  const id = encodeURIComponent(no.id), url = (f) => `/api/board/tarefa/${id}/${f}`;
+  // uma mudança: grava, recarrega, toast com desfazer (o Ctrl+Z anda na mesma pilha)
+  const mudar = async (fazer, desfazer, msg) => {
+    cx.classList.add("salvando");
+    try { await fazer(); await recarregar(no.id); toast(msg, desfazer && { rotulo: t("colab.undo"), desfaz: true, fazer: async () => { await desfazer(); await recarregar(no.id); }, refazer: async () => { await fazer(); await recarregar(no.id); } }); }
+    catch (e) { toast(e.codigo === "boardFora" ? t("task.boardDown", { x: e.message }) : e.message); await recarregar(no.id); }
+  };
+  const est = cx.querySelector("[data-t-estado]");
+  est.onchange = () => { const para = est.value, volta = STATUS_DE[no.estado], nome = ESTADOS_BOARD.find(([v]) => v === para)[1];
+    mudar(() => post(url("estado"), { para }), volta && (() => post(url("estado"), { para: volta })), t("task.changed", { id: no.id, x: rot("taskState", nome) })); };
+  const pz = cx.querySelector("[data-t-prazo]");
+  pz.closest("label").onclick = (e) => { if (e.target !== pz) { e.preventDefault(); try { pz.showPicker(); } catch { pz.focus(); } } };
+  pz.onchange = () => { const novo = pz.value || null, antes = no.prazo || null; if (novo === antes) return;
+    mudar(() => post(url("editar"), { prazo: novo }), () => post(url("editar"), { prazo: antes }), t("task.changed", { id: no.id, x: novo ? t("task.due", { d: fmtData(novo) }) : t("task.noDue") })); };
+  const rs = cx.querySelector("[data-t-resp]");
+  membros().then((ms) => {
+    if (!ms.length || !rs.isConnected) return;
+    const atual = ms.find((m) => m.pessoa && m.pessoa === no.resp);
+    rs.innerHTML = `<option value="">${esc(t("task.noResp"))}</option>` + ms.map((m) => `<option value="${esc(m.id)}"${m === atual ? " selected" : ""}>${esc(m.nome)}</option>`).join("");
+    if (!atual && no.resp) rs.insertAdjacentHTML("afterbegin", `<option value="" disabled selected>${esc(mapa.nos.find((x) => x.id === "p:" + no.resp)?.titulo || no.resp)}</option>`);
+    rs.onchange = () => { const novo = rs.value || null, antes = atual?.id || null, nome = ms.find((m) => m.id === novo)?.nome || t("task.noResp");
+      mudar(() => post(url("editar"), { resp: novo }), (antes || !no.resp) ? () => post(url("editar"), { resp: antes }) : null, t("task.changed", { id: no.id, x: nome })); };
+  });
+}
 // Decisão vigente entre Gosto e Fonte: troca a classe, com desfazer.
 async function reclassificar(n, d, kb, nomeCol) {
   const antes = n.classe || "gosto", classe = d.to === "source" ? "fonte" : "gosto";
   try {
     const r = await post(`/api/mapa/${slug}/no/${n.id}`, { classe }, "PATCH"); d.valeu(); atualizar(r.mapa); focarCard(n.id);
-    toast(t("board.movedTo", { id: n.titulo, col: nomeCol }), { rotulo: t("board.undo"), fazer: async () => { const r2 = await post(`/api/mapa/${slug}/no/${n.id}`, { classe: antes }, "PATCH"); atualizar(r2.mapa); } });
+    toast(t("board.movedTo", { id: n.titulo, col: nomeCol }), { rotulo: t("board.undo"), desfaz: true, fazer: async () => { const r2 = await post(`/api/mapa/${slug}/no/${n.id}`, { classe: antes }, "PATCH"); atualizar(r2.mapa); },
+      refazer: async () => { const r2 = await post(`/api/mapa/${slug}/no/${n.id}`, { classe }, "PATCH"); atualizar(r2.mapa); } });
   } catch (e) { d.revert(); recontar(kb); toast(e.message); }
 }
 
@@ -1352,7 +1417,7 @@ async function lerImagensIA() {
 async function soltarArquivos(arquivos, liga) {
   const lista = [...arquivos].filter((f) => /\.(pdf|jpe?g|png|webp|gif)$/i.test(f.name) || /^image\//.test(f.type));
   if (!lista.length) return toast(t("drop.only"));
-  let ultimo;
+  let ultimo, msg; const criados = [];
   for (const f of lista) {
     const nome = f.name && f.name !== "image.png" ? f.name : `colado ${new Date().toISOString().slice(0, 16).replace("T", " ").replace(":", "h")}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
     const pdf = /\.pdf$/i.test(nome);
@@ -1360,12 +1425,14 @@ async function soltarArquivos(arquivos, liga) {
     const r = await fetch(`/api/mapa/${encodeURIComponent(slug)}/soltar`, { method: "POST", headers: { "x-arquivo": encodeURIComponent(nome), ...(liga ? { "x-liga": liga } : {}), "content-type": f.type || "application/octet-stream" }, body: f });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { toast(r.status === 413 ? t("drop.tooBig") : d.erro || t("drop.fail")); continue; }
-    ultimo = d.nos?.[0];
-    if (pdf) toast(d.erro ? t(d.erro === "semCreditos" ? "img.noCredits" : d.erro === "semSessao" ? (EU.nuvem ? "img.needLogin" : "img.needClaude") : d.erro === "semClaude" ? "img.needClaude" : "drop.pdfNoRead") : t("drop.pdfDone", { n: d.nos.length - 1 }));
-    else toast(t(d.tags ? "drop.imgRead" : "drop.imgDone"));
+    ultimo = d.nos?.[0]; criados.push(...(d.nos || []));
+    msg = pdf ? (d.erro ? t(d.erro === "semCreditos" ? "img.noCredits" : d.erro === "semSessao" ? (EU.nuvem ? "img.needLogin" : "img.needClaude") : d.erro === "semClaude" ? "img.needClaude" : "drop.pdfNoRead") : t("drop.pdfDone", { n: d.nos.length - 1 }))
+      : t(d.tags ? "drop.imgRead" : "drop.imgDone");
+    toast(msg);
   }
   await recarregar();
   if (ultimo) irPara(ultimo);
+  if (criados.length) toast(msg, acaoNotas({ arqs: criados.map(arqDe).filter(Boolean) }, true)); // o resultado ganha o desfazer (tira as notas que o arquivo criou)
 }
 const campo = (t, v) => (v ? `<dl class="campo">${t ? `<dt>${esc(t)}</dt>` : ""}<dd>${esc(v)}</dd></dl>` : "");
 function abrir(n) {
@@ -1386,7 +1453,8 @@ function abrir(n) {
     chips.push(`<span class="chip">${t(no.forca === "restricao" ? "force.restricao" : "force.preferencia")}</span>`, `<span class="chip">${t(no.alcance === "projeto" ? "scope.projeto" : "scope.marca")}</span>`);
     if (precisaRevisar(no)) chips.push(`<span class="chip revisar">${t("chip.review")}</span>`);
   }
-  if (no.tipo === "tarefa") { const p = mapa.nos.find((x) => x.id === `p:${no.resp}`); chips.push(`<span class="chip forte">${esc(rot("taskState", no.estado))}</span>`, (no.atrasada ? chipAtraso(no.prazo, true) : `<span class="chip">${esc(t("task.due", { d: fmtData(no.prazo) }))}</span>`)); if (p) chips.push(`<span class="chip forte" data-marca="${esc(p.id)}">${esc(p.titulo)}</span>`); }
+  if (no.tipo === "tarefa" && pode("moverTarefa")) chips.push(chipsTarefaEditaveis(no)); // quem move tarefa edita estado, prazo e responsável aqui mesmo (vai pro board)
+  else if (no.tipo === "tarefa") { const p = mapa.nos.find((x) => x.id === `p:${no.resp}`); chips.push(`<span class="chip forte">${esc(rot("taskState", no.estado))}</span>`, (no.atrasada ? chipAtraso(no.prazo, true) : `<span class="chip">${esc(t("task.due", { d: fmtData(no.prazo) }))}</span>`)); if (p) chips.push(`<span class="chip forte" data-marca="${esc(p.id)}">${esc(p.titulo)}</span>`); }
   if (no.tipo === "licao") { chips.push(`<span class="chip ${no.status === "proposta" ? "aberta" : "forte"}">${esc(rot("status", no.status))}</span>`); for (const s of no.marcas || []) { const m = chipMarca(s); if (m) chips.push(m.html); } }
   if (no.tipo === "peca" && no.status) chips.push(`<span class="chip ${no.status === "finalista" ? "forte" : ""}">${esc(rot("status", no.status))}</span>`);
   if (no.marca && mapa.agencia && !no.raizMarca && no.tipo !== "licao") { const m = chipMarca(no.marca); if (m) chips.unshift(m.html); }
@@ -1460,10 +1528,11 @@ function abrir(n) {
   };
   $("pCorpo").append(C().comentarios(no));
   $("pColab")?.remove(); const bc = C().barra(no); bc.id = "pColab"; $("pFoco").before(bc);
+  ligarTarefaEditavel(no);
   for (const b of $("pCorpo").querySelectorAll("[data-tirar]")) b.onclick = (e) => { // célula da ficha: some, com desfazer
     e.preventDefault(); e.stopPropagation();
     const item = b.dataset.tirar, k = `/api/nota/${encodeURIComponent(C().chave(no))}`;
-    post(k, { ocultarFicha: item }, "PATCH").then(() => recarregar(no.id, b.closest("[data-rail]")?.dataset.rotulo)).then(() => toast(t("colab.cellHidden"), { rotulo: t("colab.undo"), fazer: () => post(k, { mostrarFicha: item }, "PATCH").then(() => recarregar(no.id)) })).catch((er) => toast(er.message));
+    post(k, { ocultarFicha: item }, "PATCH").then(() => recarregar(no.id, b.closest("[data-rail]")?.dataset.rotulo)).then(() => toast(t("colab.cellHidden"), { rotulo: t("colab.undo"), desfaz: true, fazer: () => post(k, { mostrarFicha: item }, "PATCH").then(() => recarregar(no.id)), refazer: () => post(k, { ocultarFicha: item }, "PATCH").then(() => recarregar(no.id)) })).catch((er) => toast(er.message));
   };
   iconesEm($("pCorpo"));
   trilhoPainel();
@@ -1487,10 +1556,19 @@ const urlNota = (arquivo) => `/api/mapa/${slug}/nota${arquivo ? "/" + encodeURIC
 function ctxNota(no) {
   return { t, esc, mapa, pode: pode("capturar"), irPara, toast, iconesEm,
     salvar: (mud, quieto) => post(urlNota(no.arquivo), mud, "PATCH").then((r) => recarregar(r.no)).then(() => quieto || toast(t("note.saved"))).catch((e) => { toast(e.message); recarregar(no.id); }),
-    apagar: () => fetch(urlNota(no.arquivo), { method: "DELETE" }).then((r) => { if (!r.ok) throw new Error(t("note.deleteFail")); return recarregar(null); }).then(() => toast(t("note.deleted"))).catch((e) => toast(e.message)),
+    apagar: () => tirarNota(no.arquivo).then(async (lixo) => { await recarregar(null); toast(t("note.deleted"), acaoNotas({ lixos: [lixo] }, false)); }).catch((e) => toast(e.message)),
     criar: (d) => novaNota(d),
     desistir: () => { const n = G.graphData().nodes.find((x) => x.id === no.id); if (n) abrir(n); },
   };
+}
+const arqDe = (id) => (typeof id === "string" && id.startsWith("nota:") ? id.slice(5) + ".md" : null);
+/** Apaga (manda pra .lixeira) e devolve o nome lá dentro, que é o que o desfazer precisa. */
+const tirarNota = (arquivo) => fetch(urlNota(arquivo), { method: "DELETE" }).then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(t("note.deleteFail")); return d.lixo; });
+/** Desfazer/refazer de notas que nasceram (criou) ou foram apagadas: apagar ↔ tirar da lixeira, com os nomes atualizados a cada volta. */
+function acaoNotas({ arqs = [], lixos = [] }, criou) {
+  const tirar = async () => { lixos = []; for (const a of arqs) lixos.push(await tirarNota(a)); if (arqs.includes(arqDe(selecionado?.id))) fechar(); await recarregar(); };
+  const por = async () => { const ids = []; for (const l of lixos) ids.push((await post(urlNota(), { restaurar: l })).no); arqs = ids.map(arqDe); await recarregar(ids[0]); };
+  return { rotulo: t("colab.undo"), desfaz: true, fazer: criou ? tirar : por, refazer: criou ? por : tirar };
 }
 /** Cria e já abre no editor: sem modal, sem formulário. liga = id do item de onde veio; diário de hoje abre o que já existir. */
 async function novaNota({ sub = "ideia", titulo, corpo = "", liga } = {}) {
@@ -1498,6 +1576,7 @@ async function novaNota({ sub = "ideia", titulo, corpo = "", liga } = {}) {
   if (sub === "diario") { titulo = hoje; const ja = mapa.nos.find((n) => n.tipo === "nota" && n.titulo === hoje); if (ja) return irPara(ja.id); }
   try {
     const r = await post(urlNota(), { titulo: titulo || t(`note.new.${sub}`), corpo, sub, ...(liga ? { liga: [liga] } : {}) });
+    const a = acaoNotas({ arqs: [arqDe(r.no)] }, true); hist.registrar({ rotulo: t("hist.noteNew"), desfazer: a.fazer, refazer: a.refazer }); // nasce aberta no editor: sem toast, mas o Ctrl+Z desfaz
     await recarregar(r.no);
     requestAnimationFrame(() => $("pCorpo").querySelector(".nota-acoes [data-e]")?.click());
   } catch (e) { toast(e.message); }
@@ -1955,11 +2034,16 @@ G.onEngineStop(() => {
   }
   iconesEm(el);
 })();
+/** Ctrl+Z / Ctrl+Shift+Z: anda na pilha e diz o que voltou (ou que não tem nada). */
+async function andarHist(lado) {
+  try { const e = await hist[lado](); toast(e ? t(lado === "desfazer" ? "hist.undone" : "hist.redone", { x: e.rotulo }) : t(lado === "desfazer" ? "hist.nothing" : "hist.nothingRedo")); }
+  catch (e) { toast(e.message); }
+}
 const camadas = iniciarCamadas({ // ganchos da paleta, do menu de contexto e da ajuda (ui/camadas.mjs); o resto mora lá
   $, t, EU, slug, G, glifo: glifoHTML, rotuloTipo, trocarVisao, setMarca, mostrarTudo, irPrevia, irPara, toast, abrir, focar, sairFoco, liberar, noGrafo: () => noGrafo(),
   mapa: () => mapa, AG: () => AG, visao: () => visao, selecionado: () => selecionado, marcaUnica: () => (F.f.marca.length === 1 ? F.f.marca[0] : null), focoNo: () => focoNo, fixos: () => fixos,
   nos: () => mapa.nos.filter((n) => emEscopo(n)), trocarIcone: (n) => escolherIcone({ id: `no:${n.id}`, nome: n.titulo }), colab: (acao, n, arg) => C().acoes[acao](n, arg), mencoes: () => MENCOES, ocultos: () => mapa.ocultos || [],
-  novaNota, espacar, reorganizar, lerImagensIA, marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
+  novaNota, espacar, reorganizar, lerImagensIA, desfazer: () => andarHist("desfazer"), refazer: () => andarHist("refazer"), marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
 });
 lerMencoes();
 window.__map = { G, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)

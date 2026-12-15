@@ -621,5 +621,21 @@
   "cloud.link": "Link to the cloud",
   "cloud.linkTitle": "Start watching the cloud workspace for changes",
   "cloud.linkConfirm": "Link this workspace to the cloud? From now on, changes made in the cloud are shown here. Differences that exist today are not counted as updates.",
-  "cloud.linked": "Linked to the cloud."
+  "cloud.linked": "Linked to the cloud.",
+  "acao.historico.desfazer": "Undo",
+  "acao.historico.refazer": "Redo",
+  "hist.undone": "Undone: {x}",
+  "hist.redone": "Redone: {x}",
+  "hist.nothing": "Nothing to undo",
+  "hist.nothingRedo": "Nothing to redo",
+  "hist.moved": "{x} moved",
+  "hist.noteNew": "Note created",
+  "taskState.Concluído": "Done",
+  "task.noDue": "no due date",
+  "task.noResp": "no assignee",
+  "task.edit.state": "Change the state (goes to the board)",
+  "task.edit.due": "Change the due date (goes to the board)",
+  "task.edit.resp": "Change the assignee (goes to the board)",
+  "task.changed": "{id}: {x}",
+  "task.boardDown": "The board didn't respond: {x}"
 }

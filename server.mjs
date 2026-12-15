@@ -11,7 +11,7 @@ import { zipar, lerZip, trocarWorkspace, manifestoDoWorkspace, sha256 } from "./
 import { criarNuvemLocal } from "./scripts/nuvem-local.mjs";
 import { criarSessaoMcp } from "./scripts/mcp-sessao.mjs";
 import { RAIZ, NUVEM, ws, noWorkspace, semear, config } from "./scripts/lugar.mjs";
-import { chamar, temCredencial } from "./scripts/board-mcp.mjs";
+import { chamar, temCredencial, membrosComPessoa, CAMPO_RESP } from "./scripts/board-mcp.mjs";
 import { gerarJson, iaPronta } from "./scripts/ia.mjs";
 import { slugValido } from "./ui/seguro.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
@@ -19,7 +19,7 @@ import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPre
 import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.mjs";
 import { aplicarNotas, mudar as mudarNota, comentar, descomentar, chaveValida, marcaDaChave, mencoesDe } from "./scripts/notas.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
-import { pastaNotas, lerCerebro, arquivosDoCerebro, aplicarCerebro, gravarNota, apagarNota, idNota } from "./scripts/cerebro.mjs";
+import { pastaNotas, lerCerebro, arquivosDoCerebro, aplicarCerebro, gravarNota, apagarNota, restaurarNota, idNota } from "./scripts/cerebro.mjs";
 import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags, leitorVisant, leitorClaude, arqImagens, claudeJson, visantJson } from "./scripts/imagens.mjs";
 import { soltar } from "./scripts/soltar.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
@@ -476,6 +476,42 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       conferir(); const tmp = join(ws().dados, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(ws().dados, "_board.json"));
       return json(res, 200, { id: t.id, estado: t.estado, antes });
     }
+    // Quem pode ser responsável: os membros do board (o Linear aceita um por tarefa), com a pessoa do Atlas que corresponde a cada um.
+    if (p === "/api/board/membros" && req.method === "GET") {
+      if (proibido("moverTarefa")) return;
+      try { const b = lerBoard(); return json(res, 200, { membros: membrosComPessoa((await chamar("tasks_options"))?.members || [], b.pessoas || []) }); }
+      catch (e) { return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
+    }
+    // Painel da tarefa: prazo, título e responsável mudam no board (tasks_update), como o estado acima. Nunca no Linear direto.
+    if ((m = p.match(/^\/api\/board\/tarefa\/([\w-]+)\/editar$/)) && req.method === "POST") {
+      const d = await corpo(req), mud = {};
+      let novoResp;
+      if ("resp" in d) { // resp = id do membro no board (uuid) ou null pra tirar
+        if (d.resp === null) { mud[CAMPO_RESP] = null; novoResp = null; }
+        else {
+          const mb = membrosComPessoa((await chamar("tasks_options").catch(() => null))?.members || [], lerBoard().pessoas || []).find((x) => x.id === d.resp);
+          if (!mb) return json(res, 400, { erro: "esse membro não está no board" });
+          mud[CAMPO_RESP] = mb.id; novoResp = mb.pessoa;
+        }
+      }
+      if ("prazo" in d) { if (d.prazo !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(d.prazo))) return json(res, 400, { erro: "prazo inválido (AAAA-MM-DD)" }); mud.dueDate = d.prazo; }
+      if ("titulo" in d) { const tt = String(d.titulo || "").trim(); if (!tt || tt.length > 255) return json(res, 400, { erro: "título inválido" }); mud.title = tt; }
+      if (!Object.keys(mud).length) return json(res, 400, { erro: "nada pra mudar" });
+      const b = lerBoard(); const t = b.tarefas.find((x) => x.id === m[1]);
+      if (!t) return json(res, 404, { erro: "tarefa não existe no board" });
+      const marca = b.clientes.find((c) => c.id === t.cliente)?.mapa || t.cliente;
+      if (marca && !veMarca(q, marca, b)) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
+      try {
+        if (!t.uid) t.uid = (await chamar("tasks_get", { issue: t.id }))?.id;
+        if (!t.uid) throw new Error(`o board não achou ${t.id}`);
+        await chamar("tasks_update", { issue_id: t.uid, ...mud });
+      }
+      catch (e) { return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
+      const antes = { prazo: t.prazo ?? null, titulo: t.titulo, resp: t.resp ?? null };
+      if ("dueDate" in mud) t.prazo = mud.dueDate; if (mud.title) t.titulo = mud.title; if (novoResp !== undefined) t.resp = novoResp;
+      conferir(); const tmp = join(ws().dados, "_board.json.tmp"); writeFileSync(tmp, JSON.stringify(b, null, 2)); renameSync(tmp, join(ws().dados, "_board.json"));
+      return json(res, 200, { id: t.id, prazo: t.prazo, titulo: t.titulo, resp: t.resp, antes });
+    }
     if (p === "/api/eu" && req.method === "GET") {
       const pessoas = board().pessoas || [], nomeDe = (id) => pessoas.find((x) => x.id === id)?.nome || id;
       const quemDe = (x) => ({ pessoa: x.pessoa, nome: x.pessoa ? nomeDe(x.pessoa) : null, cargo: x.cargo, cargoNome: x.nome, permite: [...x.permite] });
@@ -564,8 +600,10 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       if (req.method === "POST" && arquivo || req.method !== "POST" && !arquivo) return json(res, 400, { erro: "pedido inválido" });
       conferir();
       try {
-        if (req.method === "DELETE") { apagarNota(pasta, arquivo); return json(res, 200, { ok: true }); }
-        const d = await corpo(req), x = gravarNota(pasta, { ...d, arquivo });
+        if (req.method === "DELETE") return json(res, 200, { ok: true, lixo: apagarNota(pasta, arquivo) }); // lixo: o nome na .lixeira, pro desfazer
+        const d = await corpo(req);
+        if (req.method === "POST" && d.restaurar) return json(res, 200, { no: idNota(restaurarNota(pasta, d.restaurar).arquivo) });
+        const x = gravarNota(pasta, { ...d, arquivo });
         return json(res, 200, { no: idNota(x.arquivo) });
       } catch (e) { return json(res, e.status || 500, { erro: e.message }); }
     }

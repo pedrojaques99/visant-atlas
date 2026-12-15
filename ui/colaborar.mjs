@@ -25,7 +25,8 @@ export function criarColaborar(h) {
     try {
       await h.post(api(no), mud, "PATCH");
       await h.recarregar(mud.oculto ? null : no.id);
-      h.toast(msg, desfazer ? { rotulo: h.t("colab.undo"), fazer: async () => { await h.post(api(no), desfazer, "PATCH"); await h.recarregar(no.id); } } : undefined);
+      h.toast(msg, desfazer ? { rotulo: h.t("colab.undo"), desfaz: true, fazer: async () => { await h.post(api(no), desfazer, "PATCH"); await h.recarregar(no.id); },
+        refazer: async () => { await h.post(api(no), mud, "PATCH"); await h.recarregar(mud.oculto ? null : no.id); } } : undefined);
     } catch (e) { if (otimista) local(no, antes); h.toast(e.message); }
     finally { pendente.delete(k); }
   }

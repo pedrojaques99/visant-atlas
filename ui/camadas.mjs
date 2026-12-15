@@ -30,7 +30,7 @@ export function iniciarCamadas(host) {
     soltarTodos: () => { for (const id of Object.keys(host.fixos())) { const n = host.G.graphData().nodes.find((x) => x.id === id); if (n) host.liberar(n); } },
     soltar: (no) => host.liberar(host.G.graphData().nodes.find((x) => x.id === no.id) || no),
     abrirUrl: (url) => window.open(url, "_blank", "noopener"),
-    novaNota: (d) => host.novaNota(d),
+    novaNota: (d) => host.novaNota(d), desfazer: () => host.desfazer(), refazer: () => host.refazer(),
     espacar: (f) => host.espacar(f), reorganizar: () => host.reorganizar(), lerImagens: () => host.lerImagensIA(),
     abrirMapa: (slug) => { location.search = `?mapa=${encodeURIComponent(slug)}`; },
     copiar: async (url) => { try { await navigator.clipboard.writeText(url); host.toast(host.t("acao.copiado")); } catch { host.toast(url); } },
@@ -62,7 +62,7 @@ export function iniciarCamadas(host) {
   const mapaDeTeclas = {};
   for (const [atalho, id] of atalhosParaLigar()) {
     mapaDeTeclas[atalho] = (e) => {
-      if (app.dialogoAberto() || (!atalho.includes("$mod") && digitando(e))) return; // dentro da paleta o próprio campo trata (Ctrl+K fecha)
+      if (app.dialogoAberto() || ((!atalho.includes("$mod") || porId.get(id).campo === false) && digitando(e))) return; // dentro da paleta o próprio campo trata (Ctrl+K fecha)
       e.preventDefault(); porId.get(id).executar(contexto(), null);
     };
   }

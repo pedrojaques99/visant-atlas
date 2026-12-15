@@ -621,5 +621,21 @@
   "cloud.link": "Ligar à nuvem",
   "cloud.linkTitle": "Começar a acompanhar o workspace da nuvem",
   "cloud.linkConfirm": "Ligar este workspace à nuvem? A partir de agora, o que mudar na nuvem aparece aqui. As diferenças que já existem hoje não contam como atualização.",
-  "cloud.linked": "Ligado à nuvem."
+  "cloud.linked": "Ligado à nuvem.",
+  "acao.historico.desfazer": "Desfazer",
+  "acao.historico.refazer": "Refazer",
+  "hist.undone": "Desfeito: {x}",
+  "hist.redone": "Refeito: {x}",
+  "hist.nothing": "Nada pra desfazer",
+  "hist.nothingRedo": "Nada pra refazer",
+  "hist.moved": "{x} movido",
+  "hist.noteNew": "Nota criada",
+  "taskState.Concluído": "Concluído",
+  "task.noDue": "sem prazo",
+  "task.noResp": "sem responsável",
+  "task.edit.state": "Mudar o estado (vai pro board)",
+  "task.edit.due": "Mudar o prazo (vai pro board)",
+  "task.edit.resp": "Mudar o responsável (vai pro board)",
+  "task.changed": "{id}: {x}",
+  "task.boardDown": "O board não respondeu: {x}"
 }
