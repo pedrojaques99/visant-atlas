@@ -93,6 +93,15 @@ function icone(nome, cor = COR.text, peso = "regular") {
   });
   return im;
 }
+// No canvas o ícone vai rasterizado uma vez (64px): drawImage de SVG rasteriza o vetor a cada chamada, e com 1k nós
+// esperando imagem isso era 1/3 do quadro no pan.
+const iconesRaster = {};
+function iconeRaster(nome, cor) {
+  const k = nome + cor; if (iconesRaster[k]) return iconesRaster[k];
+  const im = icone(nome, cor, "bold"); if (!pronta(im)) return null;
+  const c = document.createElement("canvas"); c.width = c.height = 64; c.getContext("2d").drawImage(im, 0, 0, 64, 64);
+  return (iconesRaster[k] = c);
+}
 function iconesEm(raiz, cor = COR.text) {
   raiz.querySelectorAll("img[data-icon]").forEach((el) => { const im = icone(el.dataset.icon, el.dataset.cor || cor); const set = () => (el.src = im.src); im.src ? set() : im.addEventListener("load", set); });
 }
@@ -194,6 +203,70 @@ const tipoDe = (n) => TIPOS.find((t) => t.teste(n));
 const pessoaCor = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 45% 46%)`; };
 const iniciais = (s) => s.replace(/[®™]/g, "").split(/[\s·—/-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 const pronta = (im) => im?.complete && im.naturalWidth;
+// Imagem no mapa com nível de detalhe, como no Figma (com 1k+ imagens o drawImage era ~40% do quadro):
+// - menos de 10px na tela: um bloco na cor dominante (nem toca na imagem);
+// - até 96px: miniatura numa folha compartilhada (sprite atlas 2048²): mil miniaturas viram poucas texturas na GPU;
+// - maior: miniatura própria no degrau certo (192/384), cantos já arredondados; muito de perto, a original.
+const DEGRAUS = [48, 96, 192, 384], FOLHA = 2048, folhas = {}; // folhas[lado] = { atual: {c, x, y} }
+function arredondada(im, lado, w, h) { // canvas com a imagem em até `lado` px e os cantos já cortados (im: a base de 384px)
+  const iw = im.width || im.naturalWidth, ih = im.height || im.naturalHeight;
+  const r = Math.min(1, lado / Math.max(iw, ih)), cw = Math.max(1, Math.round(iw * r)), ch = Math.max(1, Math.round(ih * r));
+  return { cw, ch, pinta: (x, ox, oy) => { x.save(); x.beginPath(); x.roundRect(ox, oy, cw, ch, (2 / Math.max(w, h)) * Math.max(cw, ch)); x.clip(); x.imageSmoothingQuality = "high"; x.drawImage(im, ox, oy, cw, ch); x.restore(); } };
+}
+// Base de 384px por imagem, reduzida uma vez e só no tempo ocioso entre quadros (requestIdleCallback, uma por vez):
+// reduzir a original de 2000px+ custa dezenas de ms, e o host das referências não libera CORS, então não dá pra
+// decodificar fora da thread principal. Durante o zoom vale o degrau que já existe, ou a cor.
+const filaBase = new Set(); let baseAgendada = false;
+const ocioso = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 10 }), 50));
+function base(im) {
+  if (im.__base) return im.__base;
+  filaBase.add(im);
+  if (!baseAgendada) { baseAgendada = true; ocioso(fazerBases, { timeout: 1000 }); }
+  return null;
+}
+function fazerBases(prazo) {
+  baseAgendada = false;
+  for (const im of filaBase) {
+    if (prazo.timeRemaining() < 6 && !prazo.didTimeout) break;
+    filaBase.delete(im); if (im.__base) continue;
+    const r = Math.min(1, 384 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(im.naturalWidth * r)); c.height = Math.max(1, Math.round(im.naturalHeight * r));
+    const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, c.width, c.height); im.__base = c;
+    if (prazo.didTimeout) break;
+  }
+  acordar(200);
+  if (filaBase.size && !baseAgendada) { baseAgendada = true; ocioso(fazerBases, { timeout: 1000 }); }
+}
+
+// As miniaturas novas entram numa fila e são criadas ANTES do desenho do quadro (criarMiniaturas, no começo do quadro):
+// mexer numa folha entre dois drawImage dela obriga o navegador a recopiar a folha inteira (2048²) a cada vez. Enquanto a
+// miniatura não existe, vale o degrau que já tem ou a cor.
+const filaMini = new Map(); // "lado|src" → [im, lado, w, h]
+function miniatura(im, w, h) { // devolve [fonte, sx, sy, sw, sh] ou null
+  const px = Math.max(w, h) * (janela.k || 1) * (devicePixelRatio || 1), lado = DEGRAUS.find((d) => d >= px);
+  if (!lado) return [im, 0, 0, im.naturalWidth, im.naturalHeight];
+  const th = (im.__th ||= {});
+  if (!th[lado]) { filaMini.set(lado + "|" + im.src, [im, lado, w, h]); acordar(200); return DEGRAUS.map((d) => th[d]).find(Boolean) || null; }
+  return th[lado];
+}
+function criarMiniaturas() {
+  if (!filaMini.size) return;
+  const t0 = performance.now();
+  for (const [k, [im, lado, w, h]] of filaMini) {
+    const th = (im.__th ||= {}); if (th[lado]) { filaMini.delete(k); continue; }
+    const b = base(im); if (!b) continue; // a base ainda está sendo feita: fica na fila
+    filaMini.delete(k);
+    const a = arredondada(b, lado, w, h);
+    if (lado <= 96) { // na folha compartilhada
+      const f = (folhas[lado] ||= {}); let cur = f.atual;
+      if (!cur || cur.y + lado > FOLHA) { const c = document.createElement("canvas"); c.width = c.height = FOLHA; cur = f.atual = { c, x: 0, y: 0 }; }
+      a.pinta(cur.c.getContext("2d"), cur.x, cur.y); th[lado] = [cur.c, cur.x, cur.y, a.cw, a.ch];
+      cur.x += lado; if (cur.x + lado > FOLHA) { cur.x = 0; cur.y += lado; }
+    } else { const c = document.createElement("canvas"); c.width = a.cw; c.height = a.ch; a.pinta(c.getContext("2d"), 0, 0); th[lado] = [c, 0, 0, a.cw, a.ch]; }
+    if (performance.now() - t0 > 6) break; // ~6ms por quadro; o resto no próximo
+  }
+  if (filaMini.size) acordar(200);
+}
 function carregar(cache, chave, src) {
   if (!src || cache[chave] || !imgValida(src)) return cache[chave];
   const im = new Image(); im.decoding = "async"; im.src = src; cache[chave] = im;
@@ -318,7 +391,7 @@ const ESTADO_TAREFA = { "Em aprovação": COR.aberta, "Em progresso": COR.fonte,
 
 function glifo(ctx, n, x, y, mini = false, semImg = false) {
   const { w, h } = caixa(n, semImg);
-  const icon = (nome, cor, s) => { const im = icone(nome, cor, "bold"); if (pronta(im)) ctx.drawImage(im, x - s / 2, y - s / 2, s, s); };
+  const icon = (nome, cor, s) => { const im = iconeRaster(nome, cor); if (im) ctx.drawImage(im, x - s / 2, y - s / 2, s, s); };
   const badge = (bx, by, cor, sim) => { ctx.beginPath(); ctx.arc(bx, by, 2.8, 0, 7); ctx.fillStyle = cor; ctx.fill(); ctx.lineWidth = 0.6; ctx.strokeStyle = COR.bg; ctx.stroke(); if (sim) { ctx.fillStyle = "#000"; ctx.font = "700 3.8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(sim, bx, by + 0.2); } };
   const im = semImg ? null : imgs[n.id];
 
@@ -344,9 +417,12 @@ function glifo(ctx, n, x, y, mini = false, semImg = false) {
     const s = w / n.cores.length;
     ctx.save(); ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 2); ctx.clip();
     n.cores.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(x - w / 2 + i * s, y - h / 2, s + 0.3, h); }); ctx.restore();
-  } else if (pronta(im)) {
-    ctx.save(); ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 2); ctx.clip(); ctx.drawImage(im, x - w / 2, y - h / 2, w, h); ctx.restore();
-    if (n.tipo === "referencia") { ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 2); ctx.lineWidth = 0.8; ctx.strokeStyle = COR.ref; ctx.stroke(); }
+  } else if (pronta(im) || (!semImg && !mini && n.img && n.imgCores)) {
+    if (!pronta(im)) { ctx.fillStyle = n.imgCores[0] || COR.panel2; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 2); ctx.fill(); } // ainda não chegou (ou longe demais pra pedir): a cor dela
+    else if (mini) { ctx.save(); ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 2); ctx.clip(); ctx.drawImage(im, x - w / 2, y - h / 2, w, h); ctx.restore(); } // ícone de painel: fora do zoom do mapa
+    else if (Math.max(w, h) * janela.k < 10) { ctx.fillStyle = n.imgCores?.[0] || COR.panel2; ctx.fillRect(x - w / 2, y - h / 2, w, h); } // longe: só a cor
+    else { const m = miniatura(im, w, h); if (m) ctx.drawImage(m[0], m[1], m[2], m[3], m[4], x - w / 2, y - h / 2, w, h); else { ctx.fillStyle = n.imgCores?.[0] || COR.panel2; ctx.fillRect(x - w / 2, y - h / 2, w, h); } } // perto: miniatura recortada no tamanho da tela
+    // sem moldura na referência: a borda roxa de 0,8 (em unidade do grafo) engrossava com o zoom e brigava com a imagem
     if (n.status === "em revisão" || n.status === "em análise") badge(x + w / 2 - 1, y - h / 2 + 1, COR.aberta, "!");
   } else if (n.tipo === "peca") { // nome candidato vira etiqueta: o nome é o próprio desenho
     const cor = n.status === "finalista" ? COR.gosto : n.status === "descartada" ? COR.dim : COR.elemento;
@@ -446,14 +522,21 @@ const G = new ForceGraph($("grafo")).minZoom(0.06).maxZoom(12)
     ctx.fillText(rot("link", l.tipo), (l.source.x + l.target.x) / 2, (l.source.y + l.target.y) / 2);
   })
   .nodeCanvasObject(desenhar)
-  .nodePointerAreaPaint((n, cor, ctx) => { if (!emEscopo(n)) return; const { w, h } = caixa(n); ctx.fillStyle = cor; ctx.fillRect(n.x - w / 2 - 2, n.y - h / 2 - 2, w + 4, h + 4); })
+  .nodePointerAreaPaint((n, cor, ctx) => {
+    if (!emEscopo(n) || !naJanela(n)) return;
+    // alvo = o tamanho desenhado + folga de 6px na tela, nunca menor que 22px na tela; o rótulo visível também conta
+    const k = G.zoom() || 1, c = n.__w ? { w: n.__w, h: n.__h } : caixa(n), m = 6 / k, min = 22 / k;
+    const w = Math.max(c.w + 2 * m, min), h = Math.max(c.h + 2 * m, min);
+    ctx.fillStyle = cor; ctx.fillRect(n.x - w / 2, n.y - h / 2, w, h);
+    if (n.__lab) ctx.fillRect(...n.__lab);
+  })
   .nodeLabel(() => "")
   .onNodeHover((n) => { hover = n && emEscopo(n) ? n : null; $("grafo").style.cursor = hover ? "pointer" : ""; previa(hover); acordar(); })
   .onNodeClick((n) => emEscopo(n) && irPara(n.id))
   .onBackgroundClick(() => { sairFoco(); fechar(); })
   .onBackgroundRightClick((ev) => camadas.menuFundo(ev))
-  .onNodeDrag((n) => { congelarResto(n); G.d3AlphaTarget(0.06); }) // o force-graph pede 0,3 a cada movimento: aqui baixa pra só a vizinhança acomodar
-  .onNodeDragEnd((n, tr) => soltar(n, tr))
+  .onNodeDrag((n) => { congelarResto(n); arrastarFilhos(n); limitando = true; reaquecerVizinhanca(); }) // o force-graph pede alpha 0,3 a cada movimento (e não expõe alphaTarget): o limitador segura a vizinhança
+  .onNodeDragEnd((n, tr) => { soltarFilhos(); soltar(n, tr); limitando = true; reaquecerVizinhanca(); acordar(1500); }) // os filhos terminam de chegar perto do pai
   .onNodeRightClick((n, ev) => emEscopo(n) && camadas.menuNo(n, ev)) // o menu tem "soltar a posição" quando o nó está fixo
   // a física começa já arrumada (aquecimento fora da tela) e assenta o resto visível; total de ticks igual ao de antes (220)
   .cooldownTicks(180)
@@ -488,6 +571,32 @@ const modoArranjo = () => {
   return (soImagem || porTag) && lidas >= 4 ? "estilo" : "marca";
 };
 let MODO = null, gruposEstilo = []; // [{ nome, x, y }] pra escrever no mapa
+// pai de cada nó: o projeto a que ele está ligado (o primeiro, se houver mais de um). Recalcula só quando o grafo muda.
+let paisMemo = { links: null, mapa: null };
+function paisDoGrafo() {
+  const links = G.graphData().links;
+  if (paisMemo.links === links) return paisMemo.mapa;
+  if (links.length && typeof links[0].source !== "object") return new Map(); // o force-graph ainda não trocou id por nó: não guarda o vazio
+  const m = new Map();
+  for (const l of links) {
+    const a = l.source, b = l.target; if (typeof a !== "object" || typeof b !== "object") continue;
+    if (b.tipo === "projeto" && a.tipo !== "projeto" && !a.raiz && !a.raizMarca && !m.has(a.id)) m.set(a.id, b);
+    else if (a.tipo === "projeto" && b.tipo !== "projeto" && !b.raiz && !b.raizMarca && !m.has(b.id)) m.set(b.id, a);
+  }
+  paisMemo = { links, mapa: m }; return m;
+}
+function forcaAncora(forca) {
+  let nos = [];
+  const f = (alpha) => { const pais = paisDoGrafo(); for (const n of nos) if (n.fx == null && !pais.has(n.id)) { n.vx -= n.x * forca * alpha; n.vy -= n.y * forca * alpha; } };
+  f.initialize = (n) => (nos = n);
+  return f;
+}
+function forcaAspecto(forca) {
+  let nos = [];
+  const f = (alpha) => { const pais = paisDoGrafo(); for (const n of nos) if (n.fy == null && !pais.has(n.id)) n.vy -= n.y * forca * alpha; };
+  f.initialize = (n) => (nos = n);
+  return f;
+}
 function forcaArranjo() {
   let nos = [];
   const f = (alpha) => {
@@ -501,8 +610,15 @@ function forcaArranjo() {
     gruposEstilo = [];
     if (MODO !== "marca") return;
     const raiz = new Map(nos.filter((n) => n.raizMarca || n.raiz).map((n) => [n.raizMarca ? n.marca : "", n]));
+    const pais = paisDoGrafo();
     for (const n of nos) {
       if (n.raiz || n.raizMarca || n.fx != null || !visivel(n)) continue;
+      // quem pende de um projeto (ou nicho) orbita o projeto, não a marca: arrastou o projeto, os filhos vão junto
+      const pai = pais.get(n.id);
+      if (pai && pai.x != null && visivel(pai)) {
+        const alvo = (ANEL_MARCA[n.tipo] ?? 70) * 0.6 * ESPACO, dx = n.x - pai.x, dy = n.y - pai.y, d = Math.hypot(dx, dy) || 1, k = ((alvo - d) / d) * 0.05 * alpha;
+        n.vx += dx * k; n.vy += dy * k; continue;
+      }
       const daMarca = raiz.get(n.marca), r = daMarca || raiz.get(""); if (!r || r.x == null) continue; // sem marca (gente, tarefa solta): em volta do centro
       const alvo = (daMarca || !mapa.agencia ? ANEL_MARCA[n.tipo] ?? 70 : 170) * ESPACO, dx = n.x - r.x, dy = n.y - r.y, d = Math.hypot(dx, dy) || 1, k = ((alvo - d) / d) * 0.05 * alpha;
       n.vx += dx * k; n.vy += dy * k;
@@ -513,11 +629,19 @@ function forcaArranjo() {
 }
 G.d3Force("arranjo", forcaArranjo());
 G.d3Force("collide", forceCollide((n) => (n.raizMarca ? (mapa?.agencia ? 110 : 46) * ESPACO : Math.max(caixa(n).w, caixa(n).h) / 2 + 3 + (ESPACO - 1) * 10) * FIS.colisao).iterations(2)); // marcas com folga pro rótulo; 2 passadas: nós encostados não quicam um no outro
+// limitador de velocidade: liga quando a pessoa mexe na física (slider, arrasto) e desliga quando a física assenta.
+// O d3 reaquece em alpha 1 a cada mudança; sem teto, o mapa inteiro salta num quadro (o flicker). Com teto, ele desliza.
+let limitando = false;
+// teto em px de tela (~5px por quadro): com zoom afastado o grafo anda mais unidades, e a mudança grande ainda chega rápido
+const forcaLimite = () => { let nos = []; const f = () => { if (!limitando) return; const VEL_MAX = Math.max(2, 5 / (G.zoom() || 1)); for (const n of nos) { const v = Math.hypot(n.vx, n.vy); if (v > VEL_MAX) { n.vx *= VEL_MAX / v; n.vy *= VEL_MAX / v; } } }; f.initialize = (n) => (nos = n); return f; };
+const limite = forcaLimite();
+// cursor em cima de um painel (física, lateral, docks) não está no mapa: o nó que ficou embaixo perde o hover e a prévia some
+document.addEventListener("pointermove", (e) => { if (hover && !(e.target.tagName === "CANVAS" && $("grafo").contains(e.target))) { hover = null; $("grafo").style.cursor = ""; previa(null); acordar(); } });
 document.addEventListener("pointermove", (e) => { const p = $("previa"); p.style.left = Math.min(e.clientX + 16, innerWidth - 290) + "px"; p.style.top = Math.min(e.clientY + 16, innerHeight - 90) + "px"; });
 
 function forcas() {
   const camadas = visao === "camadas"; MODO = modoArranjo();
-  for (const n of G.graphData().nodes || []) if (fixos[n.id]) { if (camadas) { n.fx = undefined; n.fy = undefined; } else { [n.fx, n.fy] = fixos[n.id]; } }
+  for (const n of G.graphData().nodes || []) if (fixos[n.id] && !fixoDuro(n)) n.fx = n.fy = undefined; // posição salva é mola (forcaMola), não trava
   const anel = { marca: 0, projeto: 90, licao: 120, elemento: 170, gosto: 270, fonte: 270, tarefa: 330, peca: 370, referencia: 370, pessoa: 430 };
   const solto = camadas || MODO === "estilo"; // nos dois, o lugar vem de outra força (anel / grupo de estilo), não das ligações
   G.d3Force("charge").strength((n) => (solto ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200) * ESPACO * FIS.repulsao); // na agência as marcas se afastam umas das outras
@@ -528,13 +652,21 @@ function forcas() {
   G.d3Force("collide").radius(G.d3Force("collide").radius()); // relê o raio com o ESPACO atual
   // tela larga, grafo alto: uma gravidade só vertical, na medida do formato da tela, deixa a constelação no formato de onde ela vai morar
   const largura = Math.max(0, innerWidth / Math.max(1, innerHeight - 140) - 1);
-  G.d3Force("aspecto", camadas || !largura ? null : forceY(0).strength(Math.min(0.08, 0.05 * largura)));
+  // só em quem não tem pai: o filho de um projeto segue o projeto; com a força nele também, o filho ficava num cabo de guerra
+  // entre o pai arrastado e a linha do meio, e não saía do lugar
+  G.d3Force("aspecto", camadas || !largura ? null : forcaAspecto(Math.min(0.08, 0.05 * largura)));
+  // sem o "center" padrão do d3: ele desloca TODOS os nós livres pra média do grafo ficar no zero. Com o resto congelado no
+  // arrasto, o deslocamento inteiro caía nos filhos (eles voltavam pro lugar antigo num quadro); e, solto, o mapa todo
+  // escorregava depois de cada arrasto. No lugar, uma âncora fraca só nos nós sem pai mantém o mapa perto do meio.
+  G.d3Force("center", null);
+  G.d3Force("mola", camadas ? null : forcaMola());
+  G.d3Force("ancora", camadas ? null : forcaAncora(0.01));
   G.d3Force("radial", camadas ? forceRadial((n) => (n.raiz ? 0 : n.raizMarca ? (mapa.agencia ? 120 : 0) : anel[tipoDe(n)?.id] ?? 300)).strength(0.9) : null);
   G.onRenderFramePre((ctx, k) => {
     // os garantidos (marca, selecionado, foco) reservam o lugar antes de qualquer outro rótulo do quadro
-    rotulosNoQuadro.length = 0; reservados.clear();
+    medirJanela(ctx, k); criarMiniaturas(); rotulosNoQuadro.reset(k); reservados.clear();
     // os ícones dos nós também ocupam lugar: rótulo comum não passa por baixo de outro nó
-    for (const n of G.graphData().nodes) if (n.x != null && visivel(n)) { const { w, h } = caixa(n); rotulosNoQuadro.push([n.x - w / 2, n.y - h / 2, w, h]); }
+    for (const n of G.graphData().nodes) if (n.x != null && naJanela(n) && visivel(n)) { const { w, h } = caixa(n); rotulosNoQuadro.push([n.x - w / 2, n.y - h / 2, w, h]); }
     const f = foco();
     for (const n of G.graphData().nodes) if (rotuloGarantido(n, f) && n.x != null) {
       const fs = (n.raiz || n.raizMarca ? 12.5 : 10.5) / k, t = n.titulo.length > 30 ? n.titulo.slice(0, 29) + "…" : n.titulo;
@@ -550,15 +682,33 @@ function forcas() {
       ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.strokeStyle = "rgba(255,255,255,.05)"; ctx.lineWidth = 1 / k; ctx.stroke();
       ctx.font = `${11 / k}px system-ui`; ctx.fillStyle = COR.dim; ctx.textAlign = "center";
       // o nome do anel vai em cima; se um rótulo garantido (marca, selecionado) já está ali, desce pro pé do anel
-      const lw = ctx.measureText(nome).width, h = 13 / k, bate = (y) => rotulosNoQuadro.some(([x0, y0, w0, h0]) => x0 < lw / 2 && x0 + w0 > -lw / 2 && y0 < y + h * 0.3 && y0 + h0 > y - h);
+      const lw = ctx.measureText(nome).width, h = 13 / k, bate = (y) => rotulosNoQuadro.bate([-lw / 2, y - h, lw, h * 1.3]);
       const y = bate(-r - 6 / k) ? r + 14 / k : -r - 6 / k;
       ctx.fillText(nome, 0, y); rotulosNoQuadro.push([-lw / 2, y - h, lw, h * 1.3]);
     }
   });
+  G.d3Force("limite", null); G.d3Force("limite", limite); // sempre a última força: limita a soma de todas
   G.d3ReheatSimulation();
 }
 
-const rotulosNoQuadro = [], reservados = new Map(); // [x, y, w, h] dos rótulos já desenhados no quadro atual, em coordenadas do grafo
+// [x, y, w, h] dos rótulos já desenhados no quadro atual, em coordenadas do grafo, numa grade espacial: com 1k+ nós a
+// disputa comparava cada rótulo com todos os outros (O(n²), 17% do quadro com zoom de perto); na grade, só com os da vizinhança.
+const rotulosNoQuadro = {
+  grade: new Map(), cel: 50,
+  reset(k) { this.grade.clear(); this.cel = 60 / (k || 1); },
+  chaves(r, fn) { const c = this.cel, x0 = Math.floor(r[0] / c), x1 = Math.floor((r[0] + r[2]) / c), y0 = Math.floor(r[1] / c), y1 = Math.floor((r[1] + r[3]) / c); for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) fn(x * 73856093 ^ y * 19349663); },
+  push(r) { this.chaves(r, (h) => { const l = this.grade.get(h); if (l) l.push(r); else this.grade.set(h, [r]); }); },
+  bate(q, ignorar) { let sim = false; this.chaves(q, (h) => { if (sim) return; for (const o of this.grade.get(h) || []) if (o !== ignorar && q[0] < o[0] + o[2] && o[0] < q[0] + q[2] && q[1] < o[1] + o[3] && o[1] < q[1] + q[3]) { sim = true; return; } }); return sim; },
+};
+const reservados = new Map();
+// janela visível do quadro (coordenadas do grafo, com folga): o que está fora não é desenhado nem disputa rótulo
+const janela = { x0: -Infinity, y0: -Infinity, x1: Infinity, y1: Infinity, k: 1 };
+function medirJanela(ctx, k) {
+  const m = ctx.getTransform(), inv = m.inverse(), c = ctx.canvas, folga = 80 / k;
+  const a = inv.transformPoint({ x: 0, y: 0 }), b = inv.transformPoint({ x: c.width, y: c.height });
+  Object.assign(janela, { x0: Math.min(a.x, b.x) - folga, y0: Math.min(a.y, b.y) - folga, x1: Math.max(a.x, b.x) + folga, y1: Math.max(a.y, b.y) + folga, k });
+}
+const naJanela = (n) => n.x >= janela.x0 && n.x <= janela.x1 && n.y >= janela.y0 && n.y <= janela.y1;
 const rotuloGarantido = (n, f) => n.raiz || n.raizMarca || selecionado?.id === n.id || (f.size && (focoMemo?.s1 ?? f).has(n.id));
 const rotuloRet = (ctx, n, t, k, h, fs) => { const lw = ctx.measureText(t).width, pad = 2 / k; return [n.x - lw / 2 - pad, n.y + h / 2 + 3 / k - pad, lw + 2 * pad, fs + 2 * pad]; };
 
@@ -578,6 +728,7 @@ function foco() {
 }
 
 function desenhar(n, ctx, k) {
+  if (!naJanela(n)) { n.__lab = undefined; return; } // fora da tela: nada a desenhar (com 1k+ nós e zoom de perto, é a maioria)
   const a = suave(n.__a ?? 1), esc = 0.95 + 0.05 * a; // fade do filtro: opacidade + escala .95→1
   if (!emEscopo(n)) { ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(n.x, n.y, 1.6, 0, 7); ctx.fillStyle = `rgba(${COR.tinta},.09)`; ctx.fill(); ctx.globalAlpha = 1; return; } // névoa: fora do acesso
   const f = foco(), apagado = f.size && !f.has(n.id);
@@ -589,11 +740,14 @@ function desenhar(n, ctx, k) {
     ctx.save(); ctx.translate(n.x, n.y); ctx.scale(z, z); const r = glifo(ctx, n, 0, 0, false, semImg); ctx.restore(); return { w: r.w * z, h: r.h * z };
   };
   // miniatura que chegou depois do grafo na tela: crossfade do ladrilho pra imagem em 200ms
-  if (n.img && !imgs[n.id]) carregar(imgs, n.id, n.img); // tipo que estava desligado acabou de ligar
+  // imagem só quando ocupa 10px+ na tela: longe, o nó é um bloco na cor dela e a imagem nem é pedida (1k imagens remotas
+  // no boot eram ~100MB). Também cobre o tipo que estava desligado e acabou de ligar.
+  if (n.img && !imgs[n.id] && revelado && performance.now() - revelado > 300 && caixa(n).w * z * k >= 10) carregar(imgs, n.id, n.img); // depois do enquadramento: antes dele o zoom é 1 e tudo parecia grande
   const im = imgs[n.id], fase = revelado && pronta(im) && im.__t > revelado ? Math.min(1, (performance.now() - im.__t) / 200) : 1;
   if (fase < 1) { ctx.globalAlpha = base * (1 - suave(fase)); pinta(true); ctx.globalAlpha = base * suave(fase); acordar(120); }
   let { w, h } = pinta(false);
   ctx.globalAlpha = base;
+  n.__w = w; n.__h = h; n.__lab = undefined; // a área de clique segue o que foi desenhado (o selo cresce com zoom afastado)
   if (n.nota?.grifo && COR_GRIFO[n.nota.grifo]) { ctx.lineWidth = 2.4 / k; ctx.strokeStyle = COR_GRIFO[n.nota.grifo]; ctx.beginPath(); if (Math.abs(w - h) < 1) ctx.arc(n.x, n.y, w / 2 + 5, 0, 7); else ctx.roundRect(n.x - w / 2 - 5, n.y - h / 2 - 5, w + 10, h + 10, 6); ctx.stroke(); } // grifo: anel na cor escolhida
   if (n.nota?.marcado) { const fx = n.x + w / 2 + 1, fy = n.y - h / 2 - 1; ctx.fillStyle = COR_GRIFO.amarelo; ctx.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 1.6 : 4, a = -Math.PI / 2 + i * Math.PI / 5; ctx.lineTo(fx + r * Math.cos(a), fy - 2 + r * Math.sin(a)); } ctx.closePath(); ctx.fill(); } // favorito: estrelinha
   if (selecionado?.id === n.id) { ctx.lineWidth = 1.6 / k; ctx.strokeStyle = COR.text; ctx.beginPath(); if (Math.abs(w - h) < 1) ctx.arc(n.x, n.y, w / 2 + 3, 0, 7); else ctx.roundRect(n.x - w / 2 - 3, n.y - h / 2 - 3, w + 6, h + 6, 4); ctx.stroke(); }
@@ -615,7 +769,7 @@ function desenhar(n, ctx, k) {
     // apagava. Agora quem já está na tela tolera um pouco de sobreposição, quem está fora precisa de folga, a decisão vale
     // por pelo menos 300ms, e o rótulo entra e sai com fade (~150ms).
     const tem = n.__rv, d = tem ? 0.3 : -0.08, dx = r[2] * d / 2, dy = r[3] * d / 2, q = [r[0] + dx, r[1] + dy, r[2] - 2 * dx, r[3] - 2 * dy];
-    const bate = rotulosNoQuadro.some((o) => o !== reservados.get(n.id) && q[0] < o[0] + o[2] && o[0] < q[0] + q[2] && q[1] < o[1] + o[3] && o[1] < q[1] + q[3]);
+    const bate = rotulosNoQuadro.bate(q, reservados.get(n.id));
     const agora = performance.now(); let quer = garantido || !bate;
     if (window.__semHist) n.__rt = 0;
     if (tem !== undefined && quer !== tem && agora - (n.__rt || 0) < 300) quer = tem; else if (quer !== tem) n.__rt = agora;
@@ -625,6 +779,7 @@ function desenhar(n, ctx, k) {
     if (n.__ra > 0 && n.__ra < 1) acordar(200);
     if (n.__ra > 0.01) {
       const a0 = ctx.globalAlpha; ctx.globalAlpha = a0 * n.__ra;
+      n.__lab = r; // o rótulo visível também é alvo do hover
       if (quer && !garantido) rotulosNoQuadro.push(r); ctx.fillText(t, n.x, n.y + h / 2 + 3 / k); ctx.globalAlpha = a0;
       // caderno: a decisão trocada fica riscada a lápis, nunca apagada
       if (TEMA === "caderno" && n.status === "substituida") { const lw = ctx.measureText(t).width, ly = n.y + h / 2 + 3 / k + fs * 0.55; ctx.beginPath(); ctx.moveTo(n.x - lw / 2 - 1 / k, ly + 0.6 / k); ctx.lineTo(n.x + lw / 2 + 1 / k, ly - 0.6 / k); ctx.strokeStyle = COR.muted; ctx.lineWidth = 1.1 / k; ctx.lineCap = "round"; ctx.stroke(); }
@@ -637,13 +792,13 @@ function dadosGrafo() {
   const antigos = Object.fromEntries((G.graphData().nodes || []).map((n) => [n.id, n]));
   const nodes = mapa.nos.map((n) => { const o = antigos[n.id]; return o ? Object.assign(o, n) : { ...n }; });
   // miniatura só de quem aparece; o resto carrega quando for desenhado pela 1ª vez (e entra em crossfade)
-  for (const n of mapa.nos) { if (visivel(n)) carregar(imgs, n.id, n.img); carregar(logos, n.id, logoDe(n)); }
+  for (const n of mapa.nos) { if (visivel(n) && !/^https:/.test(n.img || "")) carregar(imgs, n.id, n.img); carregar(logos, n.id, logoDe(n)); } // remota: só quando aparecer grande o bastante
   if (mapa.agencia) { // agência no centro; clientes ainda sem mapa num anel fixo em volta, sem se amontoar
     const hub = nodes.find((n) => n.id === "agencia"); if (hub) { hub.fx = 0; hub.fy = 0; }
     const anel = nodes.filter((n) => n.semMapa);
     anel.forEach((n, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / anel.length; n.fx = Math.cos(a) * 400; n.fy = Math.sin(a) * 400; });
   }
-  if (visao !== "camadas") for (const n of nodes) { const f = fixos[n.id]; if (f) { n.fx = f[0]; n.fy = f[1]; } }
+  if (visao !== "camadas") for (const n of nodes) { const f = fixos[n.id]; if (f && !Number.isFinite(n.x)) { n.x = f[0]; n.y = f[1]; } } // nasce onde a pessoa deixou; a mola segura ali
   nodes.sort((a, b) => (a.raiz || a.raizMarca ? 1 : 0) - (b.raiz || b.raizMarca ? 1 : 0)); // raízes por último: o nome da marca fica por cima das miniaturas
   return { nodes, links: mapa.arestas.map((a) => ({ source: a.de, target: a.para, tipo: a.tipo })) };
 }
@@ -655,6 +810,35 @@ const gravarFixos = () => { try { localStorage.setItem(chaveFixos(), JSON.string
 // Arrastar mexe só a vizinhança: o nó e quem liga direto nele acomodam; o resto do mapa fica onde está
 // (preso no lugar só enquanto a física assenta; ao parar, solta de novo, sem velocidade, então nada anda sozinho).
 let congelados = null, congeladoPor = null;
+// arrastar um pai leva os filhos junto, na mesma posição em relação a ele (como num mapa mental): a marca leva tudo da marca,
+// o projeto (ou nicho) leva o que pende dele. Nó fixado pela pessoa fica onde ela pôs. Ao soltar, a física acomoda.
+let arrasto = null; // { id, filhos: [[nó, dx, dy]] }
+const fixoDuro = (n) => !!(mapa?.agencia && (n.id === "agencia" || n.semMapa));
+/** Mola: o nó que a pessoa soltou volta devagar pro ponto onde caiu, sem travar (a vizinhança ainda empurra e puxa). */
+function forcaMola(forca = 1) {
+  let nos = [];
+  const f = (alpha) => { for (const n of nos) { const p = fixos[n.id]; if (!p || n.fx != null) continue; n.vx += (p[0] - n.x) * forca * alpha; n.vy += (p[1] - n.y) * forca * alpha; } };
+  f.initialize = (n) => (nos = n);
+  return f;
+}
+function filhosDe(n) {
+  if (visao === "camadas") return [];
+  const nos = G.graphData().nodes;
+  if (n.raizMarca) return nos.filter((o) => o.marca === n.marca && o !== n && !o.raizMarca && !o.raiz);
+  if (n.tipo !== "projeto") return [];
+  const pais = paisDoGrafo(); return nos.filter((o) => pais.get(o.id) === n);
+}
+function arrastarFilhos(n) {
+  const px = n.fx ?? n.x, py = n.fy ?? n.y; // no arrasto o force-graph mexe no fx; o x só acompanha no próximo tick
+  if (arrasto?.id !== n.id) arrasto = { id: n.id, filhos: filhosDe(n).filter((o) => !fixoDuro(o) && Number.isFinite(o.x)).map((o) => [o, o.x - n.x, o.y - n.y]) };
+  for (const [o, dx, dy] of arrasto.filhos) { o.x = o.fx = px + dx; o.y = o.fy = py + dy; o.vx = o.vy = 0; }
+}
+function soltarFilhos() {
+  let mudou = false;
+  for (const [o] of arrasto?.filhos || []) { o.fx = o.fy = undefined; if (fixos[o.id]) { fixos[o.id] = [Math.round(o.x), Math.round(o.y)]; mudou = true; } } // a mola do filho vai junto
+  if (mudou) gravarFixos();
+  arrasto = null;
+}
 function congelarResto(n) {
   if (congelados && congeladoPor === n.id) return;
   descongelar(); congeladoPor = n.id; // arrastou outro antes do mapa assentar: a vizinhança agora é a deste
@@ -665,14 +849,15 @@ function congelarResto(n) {
 }
 function descongelar() {
   if (!congelados) return;
-  for (const o of congelados) if (!fixos[o.id] && o.fx === o.x) { o.fx = o.fy = undefined; o.vx = o.vy = 0; }
+  for (const o of congelados) if (o.fx === o.x) { o.fx = o.fy = undefined; o.vx = o.vy = 0; }
   congelados = null;
 }
-{ const reaquecer = G.d3ReheatSimulation; G.d3ReheatSimulation = (...a) => { descongelar(); return reaquecer.apply(G, a); }; } // qualquer outra arrumação (filtro, visão, reorganizar) solta antes
+const reaquecerVizinhanca = G.d3ReheatSimulation.bind(G); // reaquece sem soltar os congelados: só a vizinhança do arrasto se mexe
+G.d3ReheatSimulation = (...a) => { descongelar(); return reaquecerVizinhanca(...a); }; // qualquer outra arrumação (filtro, visão, reorganizar) solta antes
 /** Põe um nó num lugar (desfazer/refazer do arrastar): fixo = [x, y] fixa ali; sem fixo, volta pro xy e a física decide. */
 function posicionar(id, fixo, xy) {
   const n = G.graphData().nodes.find((x) => x.id === id); if (!n) return;
-  if (fixo) { fixos[id] = fixo; [n.x, n.y] = fixo; [n.fx, n.fy] = fixo; }
+  if (fixo) { fixos[id] = fixo; [n.x, n.y] = fixo; if (fixoDuro(n)) [n.fx, n.fy] = fixo; }
   else {
     delete fixos[id]; [n.x, n.y] = xy;
     if (mapa.agencia && (n.id === "agencia" || n.semMapa)) [n.fx, n.fy] = xy; else n.fx = n.fy = undefined; // o centro e o anel fixo continuam fixos
@@ -682,7 +867,9 @@ function posicionar(id, fixo, xy) {
 function soltar(n, tr) {
   if (visao === "camadas") return; // em camadas o anel decide o lugar
   const antes = fixos[n.id], de = [n.x - (tr?.x || 0), n.y - (tr?.y || 0)];
-  n.fx = n.x; n.fy = n.y; fixos[n.id] = [Math.round(n.x), Math.round(n.y)]; gravarFixos();
+  // solto não trava: fica numa mola no ponto onde caiu (forcaMola) e segue reagindo aos vizinhos. Só o centro e o anel da agência travam.
+  if (fixoDuro(n)) { n.fx = n.x; n.fy = n.y; } else n.fx = n.fy = undefined;
+  fixos[n.id] = [Math.round(n.x), Math.round(n.y)]; gravarFixos();
   const agora = fixos[n.id], id = n.id;
   if (Math.hypot(tr?.x || 0, tr?.y || 0) > 2) hist.registrar({ rotulo: t("hist.moved", { x: n.titulo || "" }), desfazer: () => posicionar(id, antes, de), refazer: () => posicionar(id, agora) });
   try { if (!localStorage.getItem("atlas.dicaFixo")) { localStorage.setItem("atlas.dicaFixo", "1"); toast(t("drag.pinned")); } } catch {}
@@ -2036,7 +2223,7 @@ ligarNavegacao(G, $("grafo"), { ativo: () => noGrafo(), minZoom: 0.06, maxZoom: 
 // pré-aquece: pede ícones, logos, fotos e miniaturas do que vai aparecer; espera no máximo 250ms (abaixo do limiar de loader)
 {
   const c = document.createElement("canvas").getContext("2d");
-  for (const n of mapa.nos) { carregar(logos, n.id, logoDe(n)); if (emEscopo(n) && visivel(n)) { carregar(imgs, n.id, n.img); glifo(c, n, 0, 0); } }
+  for (const n of mapa.nos) { carregar(logos, n.id, logoDe(n)); if (emEscopo(n) && visivel(n)) { if (!/^https:/.test(n.img || "")) carregar(imgs, n.id, n.img); glifo(c, n, 0, 0); } } // remota fica pro desenho, quando aparecer grande
   const imagens = [imgs, logos, fotos].flatMap((o) => Object.values(o)).map((im) => im.decode().catch(() => {}));
   await Promise.race([Promise.allSettled([...Object.values(svgTxt), ...imagens]), new Promise((r) => setTimeout(r, 250))]);
 }
@@ -2080,8 +2267,10 @@ $("fisica").addEventListener("input", (e) => {
   const k = e.target.dataset.k; if (!k) return; const v = Number(e.target.value);
   if (k === "espaco") { ESPACO = v; try { localStorage.setItem("atlas.espaco", ESPACO); } catch {} } else { FIS[k] = v; try { localStorage.setItem("atlas.fisica", JSON.stringify(FIS)); } catch {} }
   e.target.previousElementSibling.textContent = fisTxt(k, v);
+  limitando = true; // sem tranco: o reheat de cada passo do slider joga a física em 1; o limitador deixa tudo deslizar em vez de pular
   cancelAnimationFrame(fisRaf); fisRaf = requestAnimationFrame(() => { forcas(); acordar(900); });
 });
+
 $("fisica").addEventListener("click", (e) => {
   const f = e.target.closest("[data-f]")?.dataset.f;
   if (f === "reorganizar") reorganizar();
@@ -2104,6 +2293,7 @@ const revelar = (forcar) => {
 G.onEngineTick(revelar); setTimeout(() => revelar(true), 1500);
 // quando a física assenta: se o grafo cresceu além da tela e ninguém mexeu na câmera, um ajuste suave (passagem, 600ms)
 G.onEngineStop(() => {
+  limitando = false;
   descongelar();
   if (reenquadrar) { reenquadrar = false; if (noGrafo()) enquadrar(600, 110, (n) => emEscopo(n) && visivel(n)); return; }
   if (mexeu || selecionado || focoNo || !noGrafo() || params.get("no")) return;
