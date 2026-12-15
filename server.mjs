@@ -11,7 +11,7 @@ import { zipar, lerZip, trocarWorkspace, manifestoDoWorkspace, sha256 } from "./
 import { criarNuvemLocal } from "./scripts/nuvem-local.mjs";
 import { criarSessaoMcp } from "./scripts/mcp-sessao.mjs";
 import { RAIZ, NUVEM, ws, noWorkspace, semear, config } from "./scripts/lugar.mjs";
-import { chamar, temCredencial, membrosComPessoa, CAMPO_RESP } from "./scripts/board-mcp.mjs";
+import { chamar, temCredencial, membrosComPessoa } from "./scripts/board-mcp.mjs";
 import { gerarJson, iaPronta } from "./scripts/ia.mjs";
 import { slugValido } from "./ui/seguro.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
@@ -485,26 +485,29 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     // Painel da tarefa: prazo, título e responsável mudam no board (tasks_update), como o estado acima. Nunca no Linear direto.
     if ((m = p.match(/^\/api\/board\/tarefa\/([\w-]+)\/editar$/)) && req.method === "POST") {
       const d = await corpo(req), mud = {};
-      let novoResp;
-      if ("resp" in d) { // resp = id do membro no board (uuid) ou null pra tirar
-        if (d.resp === null) { mud[CAMPO_RESP] = null; novoResp = null; }
-        else {
-          const mb = membrosComPessoa((await chamar("tasks_options").catch(() => null))?.members || [], lerBoard().pessoas || []).find((x) => x.id === d.resp);
-          if (!mb) return json(res, 400, { erro: "esse membro não está no board" });
-          mud[CAMPO_RESP] = mb.id; novoResp = mb.pessoa;
-        }
+      let novoResp, trocaResp;
+      if ("resp" in d) { // resp = id do membro no board (uuid) ou null pra tirar. No board a tarefa tem vários Responsáveis: trocar = adicionar o novo + remover o atual
+        const ms = membrosComPessoa((await chamar("tasks_options").catch(() => null))?.members || [], lerBoard().pessoas || []);
+        if (d.resp !== null && !ms.some((x) => x.id === d.resp)) return json(res, 400, { erro: "esse membro não está no board" });
+        trocaResp = (t) => {
+          const atual = t.resp && ms.find((x) => x.pessoa === t.resp), add = d.resp ? [d.resp] : [], rem = atual && atual.id !== d.resp ? [atual.id] : [];
+          if (add.length) mud.responsaveis_adicionar = add; if (rem.length) mud.responsaveis_remover = rem;
+          novoResp = d.resp ? ms.find((x) => x.id === d.resp).pessoa : null;
+        };
       }
       if ("prazo" in d) { if (d.prazo !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(d.prazo))) return json(res, 400, { erro: "prazo inválido (AAAA-MM-DD)" }); mud.dueDate = d.prazo; }
       if ("titulo" in d) { const tt = String(d.titulo || "").trim(); if (!tt || tt.length > 255) return json(res, 400, { erro: "título inválido" }); mud.title = tt; }
-      if (!Object.keys(mud).length) return json(res, 400, { erro: "nada pra mudar" });
       const b = lerBoard(); const t = b.tarefas.find((x) => x.id === m[1]);
       if (!t) return json(res, 404, { erro: "tarefa não existe no board" });
+      trocaResp?.(t);
+      if (!Object.keys(mud).length) return json(res, 400, { erro: "nada pra mudar" });
       const marca = b.clientes.find((c) => c.id === t.cliente)?.mapa || t.cliente;
       if (marca && !veMarca(q, marca, b)) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
       try {
         if (!t.uid) t.uid = (await chamar("tasks_get", { issue: t.id }))?.id;
         if (!t.uid) throw new Error(`o board não achou ${t.id}`);
-        await chamar("tasks_update", { issue_id: t.uid, ...mud });
+        const r = await chamar("tasks_update", { issue_id: t.uid, ...mud });
+        const falhas = r?.responsaveis?.falhas; if (falhas?.length) throw new Error(`o board recusou o responsável (${falhas.map((f) => f.motivo || f.erro || f.id || f).join(", ")})`);
       }
       catch (e) { return json(res, 502, { erro: e.message, codigo: "boardFora" }); }
       const antes = { prazo: t.prazo ?? null, titulo: t.titulo, resp: t.resp ?? null };

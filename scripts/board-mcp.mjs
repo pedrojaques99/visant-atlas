@@ -5,8 +5,6 @@ import { chamar as chamarMcp, pronto } from "./mcp.mjs";
 export const temCredencial = () => pronto("board");
 export const chamar = (nome, args = {}) => chamarMcp("board", nome, args);
 
-/** Nome do campo de responsável no tasks_update do board (um membro só: o Linear aceita um por tarefa). */
-export const CAMPO_RESP = "assigneeId";
 const sem = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 /**
  * Membros do board ({ id, name }) com a pessoa do Atlas de cada um: nome igual, ou o apelido da casa
