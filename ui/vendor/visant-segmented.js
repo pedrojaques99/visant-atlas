@@ -107,7 +107,10 @@ export class VisantSegmented extends HTMLElement {
   disconnectedCallback() { this._ro?.disconnect(); }
 
   _redesenhou() {
-    if (!this._polegar.isConnected) this.prepend(this._polegar); // innerHTML do app levou o polegar junto
+    // fora da página (o app trocou o innerHTML do pai no meio do clique): não mexe. Repor o polegar aqui
+    // gera outra mutação, o observador volta, e como "isConnected" nunca vira true a aba congela.
+    if (!this.isConnected) return;
+    if (this._polegar.parentNode !== this) this.prepend(this._polegar); // innerHTML do app levou o polegar junto
     for (const b of this._botoes()) b.type = "button";
     const marcado = this._botoes().find((b) => b.getAttribute("aria-pressed") === "true");
     if (marcado && this._val(marcado) !== this.value) this.setAttribute("value", this._val(marcado)); // attributeChanged repinta

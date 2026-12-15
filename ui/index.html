@@ -688,6 +688,104 @@
     aside { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 62vh; transform: translateY(calc(100% + 20px)); }
     #quadro { padding: 160px 10px 70px; }
   }
+
+  /* ---------- modo Design: moodboard vivo (ui/design.mjs) ---------- */
+  #quadro.design.on { padding-left: calc(var(--esq) + var(--g)); mask-image: linear-gradient(to bottom, transparent calc(var(--topo) - 18px), #000 calc(var(--topo) + 6px)); }
+  .dz { max-width: 1480px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; padding-bottom: 80px; }
+  .dzTopo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .dzEscopo { max-width: 100%; overflow-x: auto; }
+  .dzEscopo small { margin-left: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .dzAgrupar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .dz h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 12px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--text); }
+  .dz h3 small { font-weight: 450; color: var(--muted); letter-spacing: 0; }
+  .dz h4 { margin: 18px 0 8px; font-size: 11px; font-weight: 600; color: var(--muted); }
+  .dzDirecao { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 32px; padding: 20px; border-radius: var(--r); background: var(--panel); box-shadow: var(--contorno); }
+  .dzBarra { display: flex; height: 132px; border-radius: var(--r-in); overflow: hidden; }
+  .dzBarra button { position: relative; min-width: 14px; border: 0; padding: 0; cursor: pointer; transition: flex-grow var(--dur-slow) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
+  .dzBarra:hover button:not(:hover) { opacity: .72; }
+  .dzBarra button span { position: absolute; left: 6px; bottom: 6px; font: 500 10px/1 ui-monospace, monospace; color: #fff; mix-blend-mode: difference; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); white-space: nowrap; }
+  .dzBarra button:hover span, .dzBarra button:focus-visible span, .dzBarra button.on span { opacity: 1; }
+  .dzBarra button.on { box-shadow: inset 0 0 0 2px var(--bg), inset 0 0 0 4px var(--text); }
+  .dzMarcaPals { display: flex; flex-wrap: wrap; gap: 10px; }
+  .dzMarcaPal { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+  .dzMarcaPal span { display: flex; border-radius: 5px; overflow: hidden; box-shadow: var(--contorno); }
+  .dzMarcaPal i { width: 26px; height: 26px; }
+  .dzMarcaPal small { font-size: 11px; color: var(--muted); }
+  .dzMarcaPal:hover small { color: var(--text); }
+  .dzConceitos { margin: 0; display: flex; flex-direction: column; gap: 14px; align-self: start; }
+  .dzEixo { display: grid; grid-template-columns: 74px 1fr; gap: 10px; align-items: baseline; }
+  .dzEixo dt { font-size: 11px; color: var(--muted); }
+  .dzEixo dd { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+  .dzC { background: none; border: 0; padding: 1px 0; cursor: pointer; color: var(--rotulo); line-height: 1.25; font-weight: 500; }
+  .dzC small { margin-left: 3px; font-size: 10px; color: var(--dim); font-variant-numeric: tabular-nums; vertical-align: super; }
+  .dzC:hover { color: var(--text); }
+  .dzC.on { color: var(--bg); background: var(--text); border-radius: 4px; padding: 1px 6px; }
+  .dzC.on small { color: inherit; opacity: .6; }
+  .dzLer { align-self: flex-start; }
+  .dzConcLista { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .dzConc { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: var(--r); background: var(--panel); box-shadow: var(--contorno); transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+  .dzConc.on { box-shadow: inset 0 0 0 1px var(--text); }
+  .dzConc.alvo { background: var(--panel3); box-shadow: inset 0 0 0 1px var(--brand); }
+  .dzConc p { margin: 0 4px 4px; font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .dzColagem { display: grid; gap: 2px; aspect-ratio: 4 / 3; border: 0; padding: 0; border-radius: var(--r-in); overflow: hidden; background: var(--panel2); cursor: pointer; }
+  .dzColagem.n2, .dzColagem.n4 { grid-template-columns: 1fr 1fr; } .dzColagem.n3 { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; } .dzColagem.n3 img:first-child { grid-row: span 2; }
+  .dzColagem img { width: 100%; height: 100%; object-fit: cover; display: block; min-height: 0; }
+  .dzColagem span { display: grid; place-items: center; height: 100%; font-size: 12px; color: var(--muted); }
+  .dzConc.novo .dzColagem { aspect-ratio: auto; height: 100%; min-height: 64px; background: none; border: 1px dashed var(--line); cursor: default; } /* sozinho fica baixo; ao lado de outros, acompanha a altura deles */
+  .dzConc.novo { background: none; box-shadow: none; }
+  .dzFaixa { display: flex; height: 8px; border-radius: 3px; overflow: hidden; }
+  .dzConcNome { display: flex; flex-direction: column; gap: 2px; background: none; border: 0; padding: 0 4px; text-align: left; cursor: pointer; }
+  .dzConcNome b { font-size: 13px; font-weight: 600; } .dzConcNome small { font-size: 11px; color: var(--muted); }
+  .dzConcNome:hover b { text-decoration: underline; text-underline-offset: 3px; }
+  .dzFiltros { position: sticky; top: calc(var(--topo) - 4px); z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; background: var(--bg); font-size: 12px; color: var(--muted); }
+  .dzFiltros .chip.on { cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; box-shadow: var(--contorno); }
+  .lnk { background: none; border: 0; color: var(--muted); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; font-size: 12px; }
+  .lnk:hover { color: var(--text); }
+  .dzGrupo h3 { position: sticky; top: calc(var(--topo) - 4px); z-index: 1; padding: 8px 0; margin: 0 0 4px; background: var(--bg); align-items: center; font-size: 14px; }
+  .dzDots { display: inline-flex; gap: 3px; } .dzDots i { width: 9px; height: 9px; border-radius: 50%; box-shadow: var(--contorno); }
+  .dzMason { columns: 230px; column-gap: 12px; }
+  .dzTile { position: relative; break-inside: avoid; margin: 0 0 12px; border-radius: var(--r-in); overflow: hidden; background: var(--panel); box-shadow: var(--contorno); }
+  .dzTile.sel { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+  .dzAbre { display: block; width: 100%; border: 0; padding: 0; background: var(--panel2); cursor: zoom-in; }
+  .dzAbre img { display: block; width: 100%; height: auto; min-height: 60px; }
+  .dzTile figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px 8px; font-size: 11.5px; }
+  .dzTile figcaption b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dzTags { position: absolute; left: 6px; right: 6px; bottom: 38px; display: flex; flex-wrap: wrap; gap: 4px; opacity: 0; translate: 0 4px; transition: opacity var(--dur-fast) var(--ease-out), translate var(--dur-fast) var(--ease-out); pointer-events: none; }
+  .dzTags .chip { background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(6px); cursor: pointer; }
+  .dzTile:hover .dzTags, .dzTile:focus-within .dzTags { opacity: 1; translate: none; pointer-events: auto; }
+  .dzSel, .dzTirar { position: absolute; top: 8px; width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+  .dzSel { left: 8px; background: color-mix(in srgb, var(--bg) 55%, transparent); box-shadow: inset 0 0 0 1.5px #fff; }
+  .dzTirar { right: 8px; background: color-mix(in srgb, var(--bg) 70%, transparent); color: #fff; font-size: 15px; line-height: 1; }
+  .dzTile:hover :is(.dzSel, .dzTirar), .dzTile:focus-within :is(.dzSel, .dzTirar), .dzTile.sel .dzSel, .dz:has(.dzTile.sel) .dzSel { opacity: 1; }
+  @media (hover: none) { .dzSel, .dzTirar { opacity: 1; } } /* toque não tem hover: o círculo e o × ficam à vista */
+  .dzSel[aria-pressed="true"] { background: #fff; box-shadow: inset 0 0 0 6px #fff, inset 0 0 0 11px #0c0c0c; }
+  .dzVazio { color: var(--muted); font-size: 12px; margin: 0; }
+  .dzVazio.grande { padding: 60px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 13px; }
+  .dzVazio.grande b { color: var(--text); font-size: 15px; font-weight: 600; } .dzVazio.grande p { margin: 0; max-width: 46ch; }
+  .dzSelBarra { position: fixed; bottom: var(--g); left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; font-size: 12.5px; }
+  .dzSelBarra[hidden] { display: none; }
+  .dzSelBarra form { display: flex; gap: 6px; }
+  .dzSelBarra input, .dzSelBarra select { background: var(--panel2); border: 0; box-shadow: var(--contorno); border-radius: var(--r-control); padding: 6px 9px; min-width: 170px; }
+  @media (max-width: 820px) { .dzDirecao { grid-template-columns: 1fr; } #quadro.design.on { padding-left: 10px; } .dzMason { columns: 150px; } .dzSelBarra { left: 8px; right: 8px; transform: none; flex-wrap: wrap; } }
+
+  /* ---------- física do mapa: controles no canto ---------- */
+  .fisicaDock { position: fixed; right: calc(var(--dir) + var(--g)); bottom: var(--g); z-index: 5; display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 8px; }
+  .fisicaDock[hidden] { display: none; }
+  #fisicaBtn { width: var(--h-dock); height: var(--h-dock); display: grid; place-items: center; border: 0; cursor: pointer; }
+  #fisicaBtn[aria-expanded="true"] { background: var(--panel3); }
+  #fisicaBtn img { width: 18px; height: 18px; }
+  #fisica { width: 264px; padding: 14px; display: flex; flex-direction: column; gap: 10px; transform-origin: bottom right; animation: surgeFis var(--dur-base) var(--ease-out); }
+  #fisica[hidden] { display: none; }
+  @keyframes surgeFis { from { opacity: 0; transform: scale(.96); } }
+  #fisica h3 { margin: 0 0 2px; font-size: 12px; font-weight: 600; }
+  .fz { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-size: 12px; color: var(--muted); }
+  .fz output { color: var(--text); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+  .fz input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--text); cursor: ew-resize; }
+  .fzAcoes { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; }
+  .fzAcoes .btn { display: inline-flex; align-items: center; gap: 6px; }
+  .fzAcoes .btn img { width: 14px; height: 14px; }
+  :is(.fzAcoes, .dzSelBarra) .btn, .dzLer { height: 32px; font-size: 12px; padding: 0 12px; }
 </style>
 <link rel="stylesheet" href="/ui/camadas.css">
 </head>
@@ -708,6 +806,7 @@
 <div class="dock rapido" id="rapido" role="toolbar" data-i18n-aria="quick.aria"></div>
 <div class="dock" id="filtrosBarra" hidden></div>
 <div class="dock previa" id="previa"></div>
+<div class="fisicaDock" id="fisicaDock"><button class="dock" id="fisicaBtn" aria-expanded="false" aria-controls="fisica" data-i18n-aria="fis.open" data-i18n-title="fis.open"><img data-icon="ph:sliders-horizontal" alt="" /></button><div class="dock" id="fisica" hidden></div></div>
 <aside class="dock" id="painel"><div class="topo"><canvas id="pGlifo" width="44" height="44"></canvas><span class="tipo" id="pTipo"></span><button id="pFoco" aria-pressed="false" data-i18n-aria="focus.toggle" data-i18n-title="focus.toggle"><img data-icon="ph:crosshair-simple" alt="" /></button><button class="fechar" id="pFechar" data-i18n-aria="common.close">×</button></div><div class="cabeca" id="pCabeca"></div><nav class="trilho" id="pTrilho" data-i18n-aria="panel.sections"></nav><div class="corpo" id="pCorpo"></div></aside>
 <dialog id="dlg"></dialog>
 <div class="toast" id="toast"></div>

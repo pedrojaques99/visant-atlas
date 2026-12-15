@@ -1,9 +1,10 @@
 // A página do Atlas (era o <script type="module"> do index.html; saiu pro CSP não precisar de script inline).
 import { imgValida, linkValido, corValida } from "/ui/seguro.mjs";
 // force-graph e d3-force vêm de ui/vendor (UMD, carregados antes pelo index.html; npm run vendor:libs): nada de CDN no script-src.
-const { ForceGraph, d3: { forceCollide, forceRadial, forceY } } = window;
+const { ForceGraph, d3: { forceCollide, forceRadial, forceX, forceY } } = window;
 import { arvore } from "/ui/direcao.mjs";
-import { iniciarCamadas, lerNoDaUrl } from "/ui/camadas.mjs"; // paleta Ctrl/⌘+K, menu de contexto e ajuda do ?
+import { iniciarCamadas, lerNoDaUrl } from "/ui/camadas.mjs";
+import { desenharDesign } from "/ui/design.mjs"; // modo Design: moodboard vivo, paleta e conceitos de cada projeto // paleta Ctrl/⌘+K, menu de contexto e ajuda do ?
 import { criarFiltros } from "/ui/filtros-ui.mjs";
 import { criarColaborar } from "/ui/colaborar.mjs"; // renomear, marcar, grifar, compartilhar, ocultar, comentar, mencionar
 import { COR_GRIFO } from "/ui/notas.mjs";
@@ -467,6 +468,9 @@ function reaplicar() {
 }
 // espaçamento do mapa: um fator só (0,5×–2,5×) que abre ou junta tudo junto: repulsão, ligação e folga entre nós; fica salvo no aparelho
 let reenquadrar = false; // pedido explícito (espaçar, reorganizar, troca de arrumação) de enquadrar quando a física assentar
+// física editável (painel "Física" no canto do mapa): multiplicadores sobre a arrumação da casa, guardados neste navegador
+const FIS_PADRAO = { repulsao: 1, ima: 1, colisao: 1, gravidade: 0, atrito: 0.5 };
+let FIS = (() => { try { const v = JSON.parse(localStorage.getItem("atlas.fisica") || "{}"); return Object.fromEntries(Object.entries(FIS_PADRAO).map(([k, d]) => [k, Number.isFinite(v[k]) ? v[k] : d])); } catch { return { ...FIS_PADRAO }; } })();
 let ESPACO = (() => { try { const v = Number(localStorage.getItem("atlas.espaco")); return v >= 0.5 && v <= 2.5 ? v : 1; } catch { return 1; } })();
 /**
  * Arrumação automática, pelo que a pessoa está olhando:
@@ -508,7 +512,7 @@ function forcaArranjo() {
   return f;
 }
 G.d3Force("arranjo", forcaArranjo());
-G.d3Force("collide", forceCollide((n) => (n.raizMarca ? (mapa?.agencia ? 110 : 46) * ESPACO : Math.max(caixa(n).w, caixa(n).h) / 2 + 3 + (ESPACO - 1) * 10)).iterations(2)); // marcas com folga pro rótulo; 2 passadas: nós encostados não quicam um no outro
+G.d3Force("collide", forceCollide((n) => (n.raizMarca ? (mapa?.agencia ? 110 : 46) * ESPACO : Math.max(caixa(n).w, caixa(n).h) / 2 + 3 + (ESPACO - 1) * 10) * FIS.colisao).iterations(2)); // marcas com folga pro rótulo; 2 passadas: nós encostados não quicam um no outro
 document.addEventListener("pointermove", (e) => { const p = $("previa"); p.style.left = Math.min(e.clientX + 16, innerWidth - 290) + "px"; p.style.top = Math.min(e.clientY + 16, innerHeight - 90) + "px"; });
 
 function forcas() {
@@ -516,8 +520,11 @@ function forcas() {
   for (const n of G.graphData().nodes || []) if (fixos[n.id]) { if (camadas) { n.fx = undefined; n.fy = undefined; } else { [n.fx, n.fy] = fixos[n.id]; } }
   const anel = { marca: 0, projeto: 90, licao: 120, elemento: 170, gosto: 270, fonte: 270, tarefa: 330, peca: 370, referencia: 370, pessoa: 430 };
   const solto = camadas || MODO === "estilo"; // nos dois, o lugar vem de outra força (anel / grupo de estilo), não das ligações
-  G.d3Force("charge").strength((n) => (solto ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200) * ESPACO); // na agência as marcas se afastam umas das outras
-  G.d3Force("link").distance((l) => (l.tipo === "cliente" ? 170 : l.tipo === "marca da casa" ? 120 : l.tipo === "de" || l.tipo === "define" ? 56 : 40) * ESPACO).strength(solto ? 0.03 : 0.6);
+  G.d3Force("charge").strength((n) => (solto ? -60 : n.raizMarca && mapa.agencia ? -1200 : -200) * ESPACO * FIS.repulsao); // na agência as marcas se afastam umas das outras
+  G.d3Force("link").distance((l) => (l.tipo === "cliente" ? 170 : l.tipo === "marca da casa" ? 120 : l.tipo === "de" || l.tipo === "define" ? 56 : 40) * ESPACO).strength(Math.min(1, (solto ? 0.03 : 0.6) * FIS.ima));
+  G.d3VelocityDecay(FIS.atrito);
+  // gravidade: puxa tudo pro centro (0 = desligada, o padrão da casa)
+  G.d3Force("gravX", FIS.gravidade ? forceX(0).strength(FIS.gravidade) : null); G.d3Force("gravY", FIS.gravidade ? forceY(0).strength(FIS.gravidade) : null);
   G.d3Force("collide").radius(G.d3Force("collide").radius()); // relê o raio com o ESPACO atual
   // tela larga, grafo alto: uma gravidade só vertical, na medida do formato da tela, deixa a constelação no formato de onde ela vai morar
   const largura = Math.max(0, innerWidth / Math.max(1, innerHeight - 140) - 1);
@@ -928,7 +935,7 @@ async function atualizarNuvem() {
 checarNuvem(); setInterval(checarNuvem, 30000); document.addEventListener("visibilitychange", () => !document.hidden && checarNuvem());
 
 // ---------- topo ----------
-const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["quadro", "kanban"], ["demandas", "list-checks"]] // Tempo e Direção moram no painel da esquerda (decks), ao lado do mapa.map(([id, ic]) => [id, ic, t(`view.${id}`)]);
+const VISOES = [["constelacao", "orbit"], ["camadas", "target"], ["quadro", "kanban"], ["demandas", "list-checks"], ["design", "ph:palette"]] // Tempo e Direção moram no painel da esquerda (decks), ao lado do mapa.map(([id, ic]) => [id, ic, t(`view.${id}`)]);
 function topo() {
   const atr = mapa.nos.filter((n) => n.tipo === "tarefa" && n.atrasada && emEscopo(n) && daMarca(n)).length;
   $("visoes").innerHTML = VISOES.map(([id, ic, nome]) => `<button data-v="${esc(id)}" value="${esc(id)}" aria-pressed="${esc(visao === id)}" title="${esc(nome)}"><img data-icon="${esc(ic)}" alt="" /><span>${esc(nome)}</span>${id === "demandas" && atr ? num("atr", atr, "span", "n atraso") : ""}</button>`).join("");
@@ -970,9 +977,9 @@ function urlSet() { const u = new URLSearchParams(location.search); u.set("mapa"
 const DECKS = new Set(["tempo", "direcao"]);
 /** Tempo e Direção são leituras dos mesmos itens: abrem no painel da esquerda e o mapa fica (o "ir pra" da paleta e o ?visao= antigo caem aqui). */
 function abrirDeck(v) { abaLat = v; const l = $("legenda"); if (l.classList.contains("fechada")) { l.classList.remove("fechada"); l.classList.add("aberta-mobile"); rotLeg(); } urlSet(); legenda(); }
-function trocarVisao(v) { if (DECKS.has(v)) { abrirDeck(v); if (noGrafo()) return urlSet(); v = "constelacao"; } visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", !noGrafo(v)); $("quadro").classList.toggle("lista", v === "demandas" || v === "tempo" || v === "direcao"); barraFoco(); if (noGrafo(v)) { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } filtrosVista(); quadro(); }
+function trocarVisao(v) { if (DECKS.has(v)) { abrirDeck(v); if (noGrafo()) return urlSet(); v = "constelacao"; } visao = v; urlSet(); topo(); $("quadro").classList.toggle("on", !noGrafo(v)); $("quadro").classList.toggle("lista", v === "demandas" || v === "tempo" || v === "direcao" || v === "design"); $("quadro").classList.toggle("design", v === "design"); barraFoco(); if (noGrafo(v)) { forcas(); setTimeout(() => enquadrar(700, 90, (n) => emEscopo(n)), 900); } filtrosVista(); quadro(); }
 /** Filtros valem no mapa e nas Demandas (o menu e a barra do mapa somem nas outras visões, que só usam marca e busca). */
-function filtrosVista() { $("filtroDock").hidden = !(noGrafo() || visao === "demandas"); $("filtrosBarra").classList.toggle("fora", !noGrafo()); F.atualizar(); }
+function filtrosVista() { $("fisicaDock").hidden = !noGrafo(); if (!noGrafo()) $("fisica").hidden = true; $("filtroDock").hidden = !(noGrafo() || visao === "demandas"); $("filtrosBarra").classList.toggle("fora", !noGrafo()); F.atualizar(); }
 $("busca").oninput = (e) => F.aplicar({ q: e.target.value });
 
 // ---------- quadro: organizar e operar ----------
@@ -980,6 +987,7 @@ $("busca").oninput = (e) => F.aplicar({ q: e.target.value });
 const quemNome = (q) => String(q).replace(/[a-z0-9-]+/g, (w) => (AG || mapa)?.nos.find((x) => x.raizMarca && x.marca === w)?.titulo || w);
 function quadro() {
   if (visao === "demandas") return demandasLista();
+  if (visao === "design") return designVista();
   if (DECKS.has(abaLat)) legenda(); // o deck aberto acompanha filtro, busca e dados novos
   if (visao !== "quadro") return;
   const vale = (n) => emEscopo(n) && daMarca(n) && casaTexto(n, F.f.q) /* camadas do grafo não valem aqui: na agência as decisões vêm desligadas e a coluna "esperando" ficava sempre vazia */;
@@ -1033,6 +1041,41 @@ function quadro() {
     (d.kind === "tarefa" && !pode("moverTarefa")) || (/aberta|decisao/.test(d.kind) && !pode("capturar")) ? t("board.refuseRole")
     : d.to === "stopped" ? t("board.refuseStopped") : t("board.refuse", { col: d.label })));
   $("quadro").append(kb);
+}
+
+// ---------- design: moodboard vivo da marca (ui/design.mjs) ----------
+function designVista() {
+  let el = $("quadro").querySelector(":scope > .dzRaiz");
+  if (!el) { $("quadro").innerHTML = ""; el = document.createElement("div"); el.className = "dzRaiz"; $("quadro").append(el); }
+  const rolagem = $("quadro").scrollTop;
+  desenharDesign(el, {
+    mapa, t, esc, cru, srcImg, corCss, toast, iconesEm, abrir, pode: pode("capturar"),
+    imagens: () => mapa.nos.filter((n) => srcImg(n.img) && !n.raiz && !n.raizMarca && emEscopo(n) && daMarca(n) && casaTexto(n, F.f.q)),
+    tipoNome: (n) => (n.tipo === "nota" ? t(`note.sub.${n.sub || "ideia"}`) : tipoDe(n)?.nome || n.tipo),
+    lerImagens: pode("capturar") ? lerImagensIA : null,
+    criarConceito, ligarConceito,
+  });
+  $("quadro").scrollTop = rolagem;
+}
+/** Conceito = nota do tipo conceito ligada às imagens que o sustentam. Nasce com desfazer. */
+async function criarConceito(titulo, ids) {
+  try {
+    const r = await post(urlNota(), { titulo, corpo: "", sub: "conceito", liga: ids });
+    await recarregar(null);
+    toast(t("design.created", { x: titulo }), acaoNotas({ arqs: [arqDe(r.no)] }, true));
+  } catch (e) { toast(e.message); }
+}
+/** Põe (add) ou tira (rem) imagens de um conceito; o desfazer volta a lista de antes. */
+async function ligarConceito(x, add, rem) {
+  const antes = mapa.arestas.filter((a) => a.de === x.id && a.tipo === "anota").map((a) => a.para);
+  add = add.filter((id) => !antes.includes(id));
+  if (!add.length && !rem.length) return toast(t("design.already", { x: x.titulo }));
+  const depois = [...new Set([...antes, ...add])].filter((id) => !rem.includes(id));
+  const gravar = (liga) => post(urlNota(x.arquivo), { liga }, "PATCH").then(() => recarregar(null));
+  try {
+    await gravar(depois);
+    toast(rem.length ? t("design.removed", { x: x.titulo }) : t("design.added", { n: add.length, x: x.titulo }), { rotulo: t("colab.undo"), desfaz: true, fazer: () => gravar(antes), refazer: () => gravar(depois) });
+  } catch (e) { toast(e.message); }
 }
 
 // ---------- quadro: o que cada gesto faz ----------
@@ -2023,6 +2066,31 @@ function reorganizar() {
   }
   reenquadrar = true; G.d3ReheatSimulation(); acordar(1200); toast(t("view.reorganized"));
 }
+/** Painel da física: cada controle muda a força na hora (o mapa reage enquanto arrasta); Padrão volta ao da casa. */
+const FIS_CTL = [["repulsao", 0, 3, 0.05], ["ima", 0, 1.6, 0.05], ["espaco", 0.5, 2.5, 0.05], ["colisao", 0, 2, 0.05], ["gravidade", 0, 0.3, 0.01], ["atrito", 0.1, 0.9, 0.02]];
+const fisVal = (k) => (k === "espaco" ? ESPACO : FIS[k]);
+const fisTxt = (k, v) => (k === "gravidade" ? (v ? Math.round(v * 100) : t("fis.off")) : k === "atrito" ? Math.round(v * 100) + "%" : Math.round(v * 100) + "%");
+function pintarFisica() {
+  $("fisica").innerHTML = `<h3>${t("fis.title")}</h3>${cru(FIS_CTL.map(([k, min, max, passo]) => `<label class="fz" title="${esc(t(`fis.${k}H`))}"><span>${esc(t(`fis.${k}`))}</span><output>${esc(fisTxt(k, fisVal(k)))}</output><input type="range" data-k="${esc(k)}" min="${esc(min)}" max="${esc(max)}" step="${esc(passo)}" value="${esc(fisVal(k))}" /></label>`).join(""))}
+    <div class="fzAcoes"><button class="btn sec" data-f="padrao">${t("fis.reset")}</button><button class="btn" data-f="reorganizar"><img data-icon="ph:shuffle" data-cor="#0c0c0c" alt="" />${t("fis.reorganize")}</button></div>`;
+  iconesEm($("fisica"));
+}
+let fisRaf = 0;
+$("fisica").addEventListener("input", (e) => {
+  const k = e.target.dataset.k; if (!k) return; const v = Number(e.target.value);
+  if (k === "espaco") { ESPACO = v; try { localStorage.setItem("atlas.espaco", ESPACO); } catch {} } else { FIS[k] = v; try { localStorage.setItem("atlas.fisica", JSON.stringify(FIS)); } catch {} }
+  e.target.previousElementSibling.textContent = fisTxt(k, v);
+  cancelAnimationFrame(fisRaf); fisRaf = requestAnimationFrame(() => { forcas(); acordar(900); });
+});
+$("fisica").addEventListener("click", (e) => {
+  const f = e.target.closest("[data-f]")?.dataset.f;
+  if (f === "reorganizar") reorganizar();
+  if (f === "padrao") { FIS = { ...FIS_PADRAO }; ESPACO = 1; try { localStorage.removeItem("atlas.fisica"); localStorage.setItem("atlas.espaco", 1); } catch {} pintarFisica(); reenquadrar = true; forcas(); acordar(900); toast(t("fis.resetDone")); }
+});
+function alternarFisica(abrir = $("fisica").hidden) { if (abrir) pintarFisica(); $("fisica").hidden = !abrir; $("fisicaBtn").setAttribute("aria-expanded", String(abrir)); }
+$("fisicaBtn").onclick = () => alternarFisica();
+document.addEventListener("pointerdown", (e) => { if (!$("fisica").hidden && !e.target.closest("#fisica, #fisicaBtn")) alternarFisica(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("fisica").hidden) alternarFisica(false); });
 for (const ev of ["pointerdown", "wheel"]) $("grafo").addEventListener(ev, () => (mexeu = true), { passive: true, once: true });
 const revelar = (forcar) => {
   if (revelado) return;
@@ -2125,7 +2193,7 @@ const camadas = iniciarCamadas({ // ganchos da paleta, do menu de contexto e da 
   $, t, EU, slug, G, glifo: glifoHTML, rotuloTipo, trocarVisao, setMarca, mostrarTudo, irPrevia, irPara, toast, abrir, focar, sairFoco, liberar, noGrafo: () => noGrafo(),
   mapa: () => mapa, AG: () => AG, visao: () => visao, selecionado: () => selecionado, marcaUnica: () => (F.f.marca.length === 1 ? F.f.marca[0] : null), focoNo: () => focoNo, fixos: () => fixos,
   nos: () => mapa.nos.filter((n) => emEscopo(n)), trocarIcone: (n) => escolherIcone({ id: `no:${n.id}`, nome: n.titulo }), colab: (acao, n, arg) => C().acoes[acao](n, arg), mencoes: () => MENCOES, ocultos: () => mapa.ocultos || [],
-  novaNota, espacar, reorganizar, lerImagensIA, desfazer: () => andarHist("desfazer"), refazer: () => andarHist("refazer"), marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
+  novaNota, espacar, reorganizar, fisica: () => alternarFisica(), lerImagensIA, desfazer: () => andarHist("desfazer"), refazer: () => andarHist("refazer"), marcas: () => { const e = mapa.agencia ? escopo() : null; return (AG || mapa).nos.filter((n) => n.raizMarca && (!e || e.marcas.has(n.marca))).map((n) => ({ slug: n.marca, titulo: n.titulo, semMapa: !!n.semMapa, no: n })); },
 });
 lerMencoes();
 window.__map = { G, modo: () => MODO, irPara, abaCapturar, trocarVisao, setMarca, setLente: (p) => $("lente").__escolher(p) }; // gancho de teste (Playwright)

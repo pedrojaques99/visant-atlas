@@ -3,8 +3,8 @@
 import { marked } from "/ui/vendor/marked.esm.js";
 import DOMPurify from "/ui/vendor/purify.es.mjs";
 
-export const SUBTIPOS = ["ideia", "citacao", "fonte", "diario", "checklist"];
-export const ICONE_SUB = { ideia: "ph:lightbulb-filament", citacao: "ph:quotes", fonte: "ph:book-open-text", diario: "ph:calendar-dots", checklist: "ph:list-checks" };
+export const SUBTIPOS = ["ideia", "conceito", "citacao", "fonte", "diario", "checklist"];
+export const ICONE_SUB = { ideia: "ph:lightbulb-filament", conceito: "ph:palette", citacao: "ph:quotes", fonte: "ph:book-open-text", diario: "ph:calendar-dots", checklist: "ph:list-checks" };
 
 const escA = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 

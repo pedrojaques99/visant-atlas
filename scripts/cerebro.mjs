@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, existsSync, readdirSync, renameSync, mkdir
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 
-export const SUBTIPOS = ["ideia", "citacao", "fonte", "diario", "checklist"];
+export const SUBTIPOS = ["ideia", "conceito", "citacao", "fonte", "diario", "checklist"];
 const MAX_CORPO = 200_000; // ~ um capítulo; o livro inteiro mora no PDF, não na nota
 const LIXEIRA = ".lixeira";
 
