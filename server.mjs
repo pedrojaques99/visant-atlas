@@ -269,8 +269,9 @@ function agencia() {
     if (t.liga && t.cliente) arestas.push({ de: t.id, para: raizDe(t.cliente), tipo: "de" });
     arestas.push({ de: `p:${t.resp}`, para: t.id, tipo: "faz" });
   }
-  const lic = JSON.parse(readFileSync(join(ws().dados, "_licoes.json"), "utf8"));
-  for (const l of lic.licoes) {
+  const arqLic = join(ws().dados, "_licoes.json"); // workspace novo ainda não tem lições: sem o arquivo, a lista de marcas quebrava
+  const lic = existsSync(arqLic) ? JSON.parse(readFileSync(arqLic, "utf8")) : { licoes: [] };
+  for (const l of lic.licoes || []) {
     if (l.status === "descartada") continue;
     nos.push({ id: `l:${l.id}`, tipo: "licao", licaoId: l.id, titulo: l.titulo, texto: l.texto, status: l.status, marcas: [...new Set(l.liga.map((r) => r.split(":")[0]))] });
     for (const r of l.liga) arestas.push({ de: `l:${l.id}`, para: r, tipo: "vem de" });
