@@ -110,14 +110,16 @@ const guardar = () => { try { localStorage.setItem(LS, JSON.stringify({ agrupar:
 export function desenharDesign(raiz, c) {
   const { mapa, t, esc, cru, srcImg, corCss } = c;
   const todas = c.imagens();
-  const projetos = mapa.nos.filter((n) => n.tipo === "projeto");
+  // projeto entra no escopo só se tem imagem (na agência há projetos de naming, estratégia: sem nada pra ver aqui)
+  const idsImg = new Set(todas.map((n) => n.id));
+  const membrosProj = (id) => { const m = vizinhos(mapa.arestas, id); for (const x of [...m]) for (const v of vizinhos(mapa.arestas, x)) if (idsImg.has(v)) m.add(v); return new Set([...m].filter((x) => idsImg.has(x))); };
+  const projetos = mapa.nos.filter((n) => n.tipo === "projeto").map((p) => ({ p, m: membrosProj(p.id) })).filter((x) => x.m.size).sort((a, b) => b.m.size - a.m.size).map((x) => ({ id: x.p.id, titulo: x.p.titulo, _imgs: x.m })); // cópia: não pendura nada no nó do mapa
   if (E.proj && !projetos.some((p) => p.id === E.proj)) E.proj = "";
   const conceitos = mapa.nos.filter((n) => n.tipo === "nota" && n.sub === "conceito");
   if (E.conceito && !conceitos.some((x) => x.id === E.conceito)) E.conceito = "";
   const membrosDe = (id) => vizinhos(mapa.arestas, id);
-  const doProj = E.proj ? membrosDe(E.proj) : null;
   // um projeto também puxa o que se liga às peças dele (referência que inspirou a peça, por exemplo)
-  if (doProj) for (const id of [...doProj]) for (const v of membrosDe(id)) if (todas.some((n) => n.id === v)) doProj.add(v);
+  const doProj = E.proj ? projetos.find((p) => p.id === E.proj)._imgs : null;
   const base = doProj ? todas.filter((n) => doProj.has(n.id)) : todas;
   const membros = E.conceito ? membrosDe(E.conceito) : null;
   const vis = base.filter((n) => passa(n, { tags: E.tags, cor: E.cor, membros }));
@@ -128,7 +130,7 @@ export function desenharDesign(raiz, c) {
   const conc = conceitosDe(vis.length ? vis : base);
   const semLeitura = base.filter((n) => !n.imgTags).length;
 
-  const projDe = (n) => { const ps = projetos.filter((p) => membrosDe(p.id).has(n.id)).map((p) => p.titulo); return ps.length ? ps : [""]; };
+  const projDe = (n) => { const ps = projetos.filter((p) => p._imgs.has(n.id)).map((p) => p.titulo); return ps.length ? ps : [""]; };
   const chaveDe = { conceito: (n) => n.imgTags?.estilo?.[0] || "", cor: (n) => (n.imgCores?.[0] ? familia(n.imgCores[0]) : ""), projeto: projDe, tipo: (n) => c.tipoNome(n) };
   const grupos = agrupar(vis, chaveDe[E.agrupar], { ordem: E.agrupar === "cor" ? ORDEM_FAMILIA : null });
   const nomeGrupo = (k) => k === "" ? t(E.agrupar === "projeto" ? "design.noProject" : E.agrupar === "conceito" ? "view.noStyle" : "design.none") : E.agrupar === "cor" ? t(`design.hue.${k}`) : k;
@@ -168,7 +170,7 @@ export function desenharDesign(raiz, c) {
 
   raiz.innerHTML = `<div class="dz">
     <div class="dzTopo">
-      <visant-segmented class="dzEscopo" aria-label="${esc(t("design.scope"))}"><button value="" aria-pressed="${esc(!E.proj)}">${esc(t("design.scope.all"))}<small>${esc(todas.length)}</small></button>${cru(projetos.map((p) => `<button value="${esc(p.id)}" aria-pressed="${esc(E.proj === p.id)}">${esc(p.titulo)}</button>`).join(""))}</visant-segmented>
+      <visant-segmented class="dzEscopo" aria-label="${esc(t("design.scope"))}"><button value="" aria-pressed="${esc(!E.proj)}">${esc(t("design.scope.all"))}<small>${esc(todas.length)}</small></button>${cru(projetos.map((p) => `<button value="${esc(p.id)}" aria-pressed="${esc(E.proj === p.id)}">${esc(p.titulo)}<small>${esc(p._imgs.size)}</small></button>`).join(""))}</visant-segmented>
       <div class="dzAgrupar" role="group" aria-label="${esc(t("design.group"))}"><span>${esc(t("design.group"))}</span><visant-segmented class="seg">${cru(AGRUPAR.map((a) => `<button value="${esc(a)}" aria-pressed="${esc(E.agrupar === a)}">${esc(t(`design.group.${a}`))}</button>`).join(""))}</visant-segmented></div>
     </div>
     ${base.length ? `<section class="dzDirecao">
