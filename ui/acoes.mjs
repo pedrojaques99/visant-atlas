@@ -126,6 +126,9 @@ export const ACOES = [
 const global = (a) => (a.alvos ?? ["global"]).includes("global");
 const liberada = (a, c, no, onde) => permitida(a, c) && (!a.quando || a.quando(c, no, onde));
 
+/** O que o item diz além do nome: texto, o quê, porquê, e o que a leitura da imagem achou (descrição e tags de estilo, clima…). */
+export const textoExtra = (n) => [n.oque, n.texto, n.porque, n.imgDescricao, ...Object.values(n.imgTags || {}).flat()].filter((x) => typeof x === "string" && x).join(" · ");
+
 /** Linhas da paleta: ações globais (e as expandidas), depois um nó por linha. `chave` é o que fica nos recentes. */
 export function itensDaPaleta(c) {
   const itens = [];
@@ -135,10 +138,14 @@ export function itensDaPaleta(c) {
     if (a.expandir) for (const x of a.expandir(c)) itens.push({ chave: `acao:${a.id}:${x.arg}`, grupo: GRUPO(a.grupo), rotulo: x.rotulo, sub: x.sub, no: x.no, haystack: x.rotulo, executar: () => a.executar(c, null, x.arg) });
     else if (a.executar) { const rotulo = c.t(`acao.${a.id}`); itens.push({ chave: `acao:${a.id}`, grupo: GRUPO(a.grupo), rotulo, haystack: rotulo, executar: () => a.executar(c, null) }); }
   }
+  // conceito da marca (voz, arquétipo, conceito: os elementos dela) entra na busca da própria marca: "acolhedor" acha a Comunicart
+  const daMarca = new Map();
+  for (const n of c.nos) if (n.tipo === "elemento" && n.marca && !n.raizMarca) { const x = textoExtra(n); if (x) daMarca.set(n.marca, [daMarca.get(n.marca), x].filter(Boolean).join(" · ")); }
   for (const n of c.nos) {
     if (!n.titulo) continue;
     const tipo = c.rotuloTipo(n), marca = n.marcaNome && !n.raizMarca ? n.marcaNome : "";
-    itens.push({ chave: `no:${n.id}`, grupo: "nos", rotulo: n.titulo, sub: [tipo, marca].filter(Boolean).join(" · "), no: n, haystack: `${n.titulo} ${marca} ${tipo} ${n.id}`, executar: () => c.app.irPara(n.id) });
+    const extra = [textoExtra(n), n.raizMarca ? daMarca.get(n.marca) : ""].filter(Boolean).join(" · ");
+    itens.push({ chave: `no:${n.id}`, grupo: "nos", rotulo: n.titulo, sub: [tipo, marca].filter(Boolean).join(" · "), extra, no: n, haystack: `${n.titulo} ${marca} ${tipo} ${n.id} ${extra}`, executar: () => c.app.irPara(n.id) });
   }
   return itens;
 }

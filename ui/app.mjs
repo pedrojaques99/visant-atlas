@@ -451,6 +451,7 @@ const G = new ForceGraph($("grafo")).minZoom(0.06).maxZoom(12)
   .onNodeClick((n) => emEscopo(n) && irPara(n.id))
   .onBackgroundClick(() => { sairFoco(); fechar(); })
   .onBackgroundRightClick((ev) => camadas.menuFundo(ev))
+  .onNodeDrag((n) => { congelarResto(n); G.d3AlphaTarget(0.06); }) // o force-graph pede 0,3 a cada movimento: aqui baixa pra só a vizinhança acomodar
   .onNodeDragEnd((n, tr) => soltar(n, tr))
   .onNodeRightClick((n, ev) => emEscopo(n) && camadas.menuNo(n, ev)) // o menu tem "soltar a posição" quando o nó está fixo
   // a física começa já arrumada (aquecimento fora da tela) e assenta o resto visível; total de ticks igual ao de antes (220)
@@ -644,6 +645,23 @@ function dadosGrafo() {
 const chaveFixos = () => `atlas.pos.${slug}`;
 let fixos = {}; try { fixos = JSON.parse(localStorage.getItem(chaveFixos())) || {}; } catch {}
 const gravarFixos = () => { try { localStorage.setItem(chaveFixos(), JSON.stringify(fixos)); } catch {} };
+// Arrastar mexe só a vizinhança: o nó e quem liga direto nele acomodam; o resto do mapa fica onde está
+// (preso no lugar só enquanto a física assenta; ao parar, solta de novo, sem velocidade, então nada anda sozinho).
+let congelados = null, congeladoPor = null;
+function congelarResto(n) {
+  if (congelados && congeladoPor === n.id) return;
+  descongelar(); congeladoPor = n.id; // arrastou outro antes do mapa assentar: a vizinhança agora é a deste
+  const viz = new Set([n.id]);
+  for (const l of G.graphData().links) { const a = l.source?.id ?? l.source, b = l.target?.id ?? l.target; if (a === n.id) viz.add(b); if (b === n.id) viz.add(a); }
+  congelados = [];
+  for (const o of G.graphData().nodes) if (!viz.has(o.id) && o.fx == null && Number.isFinite(o.x)) { o.fx = o.x; o.fy = o.y; congelados.push(o); }
+}
+function descongelar() {
+  if (!congelados) return;
+  for (const o of congelados) if (!fixos[o.id] && o.fx === o.x) { o.fx = o.fy = undefined; o.vx = o.vy = 0; }
+  congelados = null;
+}
+{ const reaquecer = G.d3ReheatSimulation; G.d3ReheatSimulation = (...a) => { descongelar(); return reaquecer.apply(G, a); }; } // qualquer outra arrumação (filtro, visão, reorganizar) solta antes
 /** Põe um nó num lugar (desfazer/refazer do arrastar): fixo = [x, y] fixa ali; sem fixo, volta pro xy e a física decide. */
 function posicionar(id, fixo, xy) {
   const n = G.graphData().nodes.find((x) => x.id === id); if (!n) return;
@@ -2018,6 +2036,7 @@ const revelar = (forcar) => {
 G.onEngineTick(revelar); setTimeout(() => revelar(true), 1500);
 // quando a física assenta: se o grafo cresceu além da tela e ninguém mexeu na câmera, um ajuste suave (passagem, 600ms)
 G.onEngineStop(() => {
+  descongelar();
   if (reenquadrar) { reenquadrar = false; if (noGrafo()) enquadrar(600, 110, (n) => emEscopo(n) && visivel(n)); return; }
   if (mexeu || selecionado || focoNo || !noGrafo() || params.get("no")) return;
   const f = (n) => emEscopo(n) && visivel(n), bb = caixaUtil(f); if (!bb) return;

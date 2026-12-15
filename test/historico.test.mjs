@@ -53,3 +53,20 @@ test("membro do board ↔ pessoa do Atlas: nome igual ou apelido único; dois Pe
   const ps = [{ id: "pedro", nome: "Pedro Jaques", casa: ["Pedro Jaques", "Pedro"] }, { id: "flavia", nome: "Flávia", casa: ["Flávia", "Flavia"] }];
   assert.deepEqual(membrosComPessoa(ms, ps).map((m) => m.pessoa), ["pedro", null, "flavia", null]);
 });
+
+import { itensDaPaleta } from "../ui/acoes.mjs";
+import { agrupar } from "../ui/ranque.mjs";
+test("paleta acha pelo conceito: tag da imagem e voz da marca (que leva à marca), nome primeiro", () => {
+  const nos = [
+    { id: "comunicart:raiz", titulo: "Comunicart", raizMarca: true, marca: "comunicart" },
+    { id: "m-voz", titulo: "Voz", tipo: "elemento", marca: "comunicart", texto: "Próxima e acolhedora, sem perder a seriedade." },
+    { id: "ref1", titulo: "Sala de espera", tipo: "referencia", imgTags: { clima: ["acolhedor", "quente"] } },
+    { id: "x", titulo: "Acolhedor demais", tipo: "nota" },
+    { id: "y", titulo: "Outra", tipo: "nota" },
+  ];
+  const c = { nos, t: (k) => k, rotuloTipo: (n) => n.tipo || "", app: {}, permite: [], marcas: [], eu: {} };
+  const linhas = agrupar(itensDaPaleta(c), "acolhedor").find((g) => g.grupo === "nos").linhas.map((l) => l.item.no.id);
+  assert.equal(linhas[0], "x"); // casa pelo nome: primeiro
+  for (const id of ["comunicart:raiz", "m-voz", "ref1"]) assert.ok(linhas.includes(id), id);
+  assert.ok(!linhas.includes("y"));
+});

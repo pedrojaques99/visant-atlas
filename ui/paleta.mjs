@@ -1,7 +1,7 @@
 // Paleta Ctrl/⌘+K: <dialog> nativo com combobox + listbox (aria-activedescendant). O foco fica no campo; ↑↓ move a opção, Enter roda, Esc fecha.
 import { el, teclas, destacado, dialogoNativo } from "./camada-dom.mjs";
 import { itensDaPaleta } from "./acoes.mjs";
-import { agrupar, registrarRecente } from "./ranque.mjs";
+import { agrupar, registrarRecente, faixas as faixasDe } from "./ranque.mjs";
 
 const chaveRecentes = (slug) => `atlas.recentes.${slug}`;
 const lerRecentes = (slug) => { try { const l = JSON.parse(localStorage.getItem(chaveRecentes(slug))); return Array.isArray(l) ? l.filter((c) => typeof c === "string") : []; } catch { return []; } };
@@ -39,6 +39,16 @@ export function criarPaleta({ contexto, glifo }) {
     if (i >= 0) ui.campo.setAttribute("aria-activedescendant", `paleta-op-${i}`); else ui.campo.removeAttribute("aria-activedescendant");
   }
 
+  // achou pelo que o item diz (tag da imagem, voz da marca), não pelo nome: o subtítulo mostra o trecho que bateu, destacado
+  function sub(item, q, fx) {
+    const base = item.sub || "";
+    if (!q.trim() || fx?.length || !item.extra) return base && el("span", { class: "pSub", texto: base });
+    const f = faixasDe(item.extra, q); if (!f.length) return base && el("span", { class: "pSub", texto: base });
+    const ini = Math.max(0, f[0][0] - 28), fim = Math.min(item.extra.length, f[f.length - 1][1] + 40), corte = item.extra.slice(ini, fim);
+    const trecho = (ini ? "…" : "") + corte + (fim < item.extra.length ? "…" : ""), d = ini ? 1 - ini : -ini;
+    return el("span", { class: "pSub" }, base ? `${base} · ` : "", destacado(trecho, f.map(([a, b]) => [a + d, b + d]).filter(([a, b]) => a >= 0 && b <= trecho.length)));
+  }
+
   function pintar() {
     const q = ui.campo.value, grupos = agrupar(itens, q, lerRecentes(c.slug));
     linhas = []; ui.lista.replaceChildren();
@@ -49,7 +59,7 @@ export function criarPaleta({ contexto, glifo }) {
         const i = linhas.push(item) - 1;
         const gl = el("span", { class: "gl", "aria-hidden": "true" }); if (item.no) gl.append(glifo(item.no, 14));
         caixa.append(el("div", { class: "pOp", id: `paleta-op-${i}`, role: "option", "aria-selected": "false", "data-i": i },
-          gl, el("span", { class: "pTexto" }, el("span", { class: "pRotulo" }, destacado(item.rotulo, faixas)), item.sub && el("span", { class: "pSub", texto: item.sub }))));
+          gl, el("span", { class: "pTexto" }, el("span", { class: "pRotulo" }, destacado(item.rotulo, faixas)), sub(item, q, faixas))));
       }
       ui.lista.append(tit, caixa);
     }
