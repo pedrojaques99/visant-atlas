@@ -29,12 +29,13 @@ test("paleta local uma vez por arquivo; tags pela Visant uma vez; erro de crédi
       const lista = imagensDosMapas([mapa]);
       assert.equal(await lerPaletas(lista), 1); assert.equal(await lerPaletas(lista), 0, "a mesma imagem não é lida de novo");
       assert.ok(lerImagens()["/midia/roane/a.jpg"].cores.length >= 1);
-      globalThis.fetch = async (url, o) => { chamadas.push([url, o.headers.authorization]); return url.endsWith("/describe-image")
+      globalThis.fetch = async (url, o) => { chamadas.push([url, o.headers.authorization, JSON.parse(o.body).context]); return url.endsWith("/describe-image")
         ? new Response(JSON.stringify({ description: "mesa de madeira escura" }), { status: 200 })
         : new Response(JSON.stringify({ json: { descricao: "Mesa de madeira", estilo: ["Artesanal", "minimalista"], categoria: "Mobiliário", material: ["madeira"], clima: ["quente"], tecnica: [] } }), { status: 200 }); };
       const r = await lerTags(lista, leitorVisant(async () => "tk", { api: "https://api.exemplo" }));
       assert.deepEqual(r, { lidas: 1, faltam: 0 });
       assert.deepEqual(chamadas.map(([u, a]) => [u, a]), [["https://api.exemplo/api/ai/describe-image", "Bearer tk"], ["https://api.exemplo/api/ai/json", "Bearer tk"]]);
+      assert.match(chamadas[0][2], /Título no mapa: ".+"; tipo de nó: .+; marca: roane/, "a descrição recebe o que o mapa já sabe da peça");
       const x = lerImagens()["/midia/roane/a.jpg"];
       assert.deepEqual(x.tags.estilo, ["artesanal", "minimalista"]); assert.deepEqual(x.tags.categoria, ["mobiliário"]); assert.ok(x.cores.length, "a paleta fica");
       chamadas.length = 0; assert.deepEqual(await lerTags(lista, leitorVisant(async () => "tk", { api: "https://api.exemplo" })), { lidas: 0, faltam: 0 }); assert.equal(chamadas.length, 0, "não cobra de novo");

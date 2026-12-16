@@ -86,11 +86,14 @@ const SCHEMA = {
 const limpa = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((s) => String(s).toLowerCase().trim()).filter((s) => s && s.length < 40).slice(0, 5);
 
 /** Leitor pela IA da Visant (nuvem): describe-image + /api/ai/json com o token da conta (crédito de quem pede). */
+/** O que o mapa já sabe da imagem, pra descrição da Visant reconhecer a peça (livro, mockup) em vez de descrever genérico. */
+export const contextoDe = (it) => [it.titulo && `Título no mapa: "${String(it.titulo).slice(0, 200)}"`, it.tipo && `tipo de nó: ${it.tipo}`, it.marca && `marca: ${it.marca}`].filter(Boolean).join("; ").slice(0, 500);
+
 export function leitorVisant(token, { api = process.env.VISANT_API || "https://api.visantlabs.com" } = {}) {
   const base = api.replace(/\/$/, "");
   return async (it, buf) => {
     const auth = { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${await token()}` };
-    const r1 = await fetch(`${base}/api/ai/describe-image`, { method: "POST", headers: auth, body: JSON.stringify({ image: { base64: buf.toString("base64"), mimeType: "image/jpeg" } }) });
+    const r1 = await fetch(`${base}/api/ai/describe-image`, { method: "POST", headers: auth, body: JSON.stringify({ image: { base64: buf.toString("base64"), mimeType: "image/jpeg" }, context: contextoDe(it) }) });
     if (r1.status === 401 || r1.status === 403) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" });
     if (r1.status === 402) throw Object.assign(new Error("sem créditos"), { codigo: "semCreditos" });
     if (!r1.ok) throw Object.assign(new Error(`describe ${r1.status}`), { codigo: `describe ${r1.status}` });

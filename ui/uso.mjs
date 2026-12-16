@@ -30,7 +30,7 @@ export function criarUso({ t, esc, cru, dialogo, toast }) {
       <p class="usoDe">${esc(r.todos ? t("usage.scopeAll") : t("usage.scopeMe", { x: r.eu || "" }))}</p>
       <div class="usoKpis">
         ${cru(kpi(t("usage.kActions"), fmt(T.acoes), T.itens ? t("usage.items", { n: fmt(T.itens) }) : ""))}
-        ${cru(kpi(t("usage.kCredits"), fmt(T.creditos, 1), t("usage.visantAi")))}
+        ${cru(kpi(t("usage.kCredits"), fmt(T.creditos, 1), !T.creditos && r.provedor.some((x) => x.chave.startsWith("visant")) ? t("usage.notCharged") : t("usage.visantAi")))}
         ${cru(kpi(t("usage.kTokens"), (T.tokens >= 1000 ? fmt(T.tokens / 1000, 1) + "k" : fmt(T.tokens)), T.usd ? t("usage.usd", { n: fmt(T.usd, 2) }) : ""))}
         ${cru(kpi(t("usage.kFails"), fmt(T.falhas), T.acoes ? fmt((T.falhas / T.acoes) * 100) + "%" : ""))}
       </div>

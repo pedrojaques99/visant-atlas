@@ -649,7 +649,8 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       const pedido = await corpo(req).catch(() => ({})), so = typeof pedido.img === "string" ? pedido.img : null;
       const doMapa = m[1] === "agencia" ? mapasDoWorkspace() : [{ ...lerMapa(m[1]), marca: m[1] }];
       if (so && !doMapa.some((mp) => mp.nos.some((n) => n.img === so))) return json(res, 404, { erro: "imagem não é deste mapa" });
-      const lista = so ? [{ img: so, titulo: doMapa.flatMap((mp) => mp.nos).find((n) => n.img === so).titulo, marca: m[1] }] : imagensDosMapas(doMapa);
+      const noSo = so && doMapa.flatMap((mp) => mp.nos).find((n) => n.img === so);
+      const lista = so ? [{ img: so, titulo: noSo.titulo, tipo: noSo.tipo, marca: m[1] }] : imagensDosMapas(doMapa);
       conferir(); await lerPaletas(lista.filter((x) => x.img.startsWith("/midia/")));
       let leitor;
       if (NUVEM) { // nuvem: IA da Visant, crédito da conta de quem pede
