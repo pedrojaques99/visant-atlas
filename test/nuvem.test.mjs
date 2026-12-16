@@ -22,6 +22,7 @@ async function subir(env = {}) {
     [chaveSessao("sid-a")]: { perfil: { sub: "conta-a", nome: "A" }, ate: longe },
     [chaveSessao("sid-b")]: { perfil: { sub: "conta-b", nome: "B" }, ate: longe },
     [chaveSessao("sid-c")]: { perfil: { sub: "conta-c", nome: "C" }, ate: longe },
+    [chaveSessao("sid-d")]: { perfil: { sub: "conta-d", nome: "D" }, ate: longe },
   }));
   servidores.push({ dir });
   const s = await subirServidor({ ATLAS_MODO: "nuvem", NUVEM_DIR: dir, ATLAS_URL_PUBLICA: ORIGEM, ATLAS_SEGREDO: SEGREDO, ATLAS_MAX_UPLOAD_MB: "0.05", ATLAS_TAXA_MIN: "60", ...env });
@@ -138,6 +139,29 @@ test("cloud invites: owner creates, the invite is bound to the first account tha
   // sair apaga a sessão e todos os cookies do Atlas (o sid-b morre aqui: fica por último)
   const sai = await pede("/api/auth/visant/sair", null, { method: "POST", headers: { cookie: b.ck } });
   assert.deepEqual(sai.headers.getSetCookie().map((x) => x.split(";")[0]).sort(), ["__Host-atlas_visant=", "atlas_como=", "atlas_convite=", "atlas_t=", "atlas_w="]);
+});
+
+test("workspace switcher: an account lists its own + accepted invites, switches without the invite link, revoke closes it", async () => {
+  const r = await (await pede("/api/convites", "sid-a", { method: "POST", body: JSON.stringify({ pessoa: "lia", cargo: "freelancer" }) })).json();
+  const b = await aceitar(r.link, "sid-d"); assert.equal(b.status, 200);
+  const lista = await (await pede("/api/workspaces", "sid-d")).json();
+  assert.deepEqual(lista.workspaces.map((x) => x.id).sort(), [id("conta-a"), id("conta-d")].sort());
+  assert.equal(lista.workspaces.find((x) => x.id === id("conta-a")).cargo, "Freelancer");
+  // voltou pro dele (cookies do convite apagados) e volta pra agência só pelo menu, sem o link
+  await pede("/api/workspace/meu", "sid-d", { method: "POST" });
+  const abre = await pede("/api/workspace/abrir", "sid-d", { method: "POST", body: JSON.stringify({ w: id("conta-a") }) });
+  assert.equal(abre.status, 204);
+  const ck = `__Host-atlas_visant=sid-d; ${abre.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => !/=$/.test(c)).join("; ")}`;
+  assert.doesNotMatch(ck, /atlas_t=/, "no invite link in the cookie");
+  const eu = await (await pede("/api/eu", null, { headers: { cookie: ck } })).json();
+  assert.equal(eu.workspace, id("conta-a")); assert.equal(eu.pessoa, "lia"); assert.equal(eu.convida, false);
+  // C forja o atlas_w de A: abre o dele; e não consegue trocar pra A
+  assert.equal((await (await pede("/api/eu", null, { headers: { cookie: ck.replace("sid-d", "sid-c") } })).json()).workspace, id("conta-c"));
+  assert.equal((await pede("/api/workspace/abrir", "sid-c", { method: "POST", body: JSON.stringify({ w: id("conta-a") }) })).status, 404);
+  assert.equal((await pede("/api/workspace/abrir", "sid-d", { method: "POST", body: JSON.stringify({ w: "../../x" }) })).status, 404);
+  // revogado: o cookie não abre mais a agência
+  assert.equal((await pede("/api/convites/lia", "sid-a", { method: "DELETE" })).status, 200);
+  assert.equal((await (await pede("/api/eu", null, { headers: { cookie: ck } })).json()).workspace, id("conta-d"));
 });
 
 test("an invited freelancer cannot write: decisions, icons and pending items stay as they were on disk", async () => {

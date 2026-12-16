@@ -147,6 +147,13 @@
   .menuConta > :is(button, a) { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; text-decoration: none; border-radius: var(--r-in); cursor: pointer; }
   .menuConta > :is(button, a):hover, .menuConta > :is(button, a):focus-visible { background: var(--panel3); outline: none; }
   .menuConta img { width: 15px; opacity: .75; flex: none; }
+  /* trocar de workspace: o atual marcado pelo check (cor + sinal), cargo em cinza embaixo do nome */
+  .wsLista { display: flex; flex-direction: column; gap: 1px; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .wsLista > small { padding: 6px 10px 2px; color: var(--muted); font-size: 11px; }
+  .wsLista button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; border-radius: var(--r-in); cursor: pointer; }
+  .wsLista button span { display: grid; } .wsLista button span small { color: var(--muted); font-size: 11px; }
+  .wsLista button:hover, .wsLista button:focus-visible { background: var(--panel3); outline: none; }
+  .wsLista button[aria-checked="true"] { background: var(--panel2); cursor: default; } .wsLista button[aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--muted); }
   /* aviso "N atualizações da nuvem" (só no Atlas local, só com atualização): chip quieto, o acento é o azul da marca */
   #nuvemAviso:empty { display: none; } #nuvemAviso:not(:empty) { margin-left: auto; } #nuvemAviso:not(:empty) + .direita { margin-left: 0; }
   .dock.nuvem { height: var(--h-dock); box-sizing: border-box; display: flex; align-items: center; gap: 7px; padding: 0 12px 0 10px; font-size: 13px; color: var(--text); cursor: pointer; transition: color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
@@ -411,6 +418,15 @@
   .imgLida dl { display: grid; gap: 6px; margin: 0; } .imgLida .eixo { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: start; }
   .imgLida dt { color: var(--muted); font-size: 11px; padding-top: 4px; } .imgLida dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
   .imgLida .chip.tg { cursor: pointer; border: 0; font: inherit; font-size: 11.5px; } .imgLida .chip.tg:hover { background: var(--panel3); color: var(--text); }
+  /* ações rápidas da imagem: tag à mão (× aparece no hover/foco), ler com IA, levar pra marca */
+  .imgLida .chipTag { display: inline-flex; align-items: center; }
+  .imgLida .tira { width: 16px; border: 0; padding: 0; background: none; color: var(--muted); opacity: .45; cursor: pointer; font-size: 13px; line-height: 1; transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); } /* sempre lá (toque não tem hover), discreto */
+  .imgLida .chipTag:hover .tira, .imgLida .tira:focus-visible { opacity: 1; } .imgLida .tira:hover { color: var(--text); }
+  .imgAcoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .imgAcoes .btn.mini { margin: 0; height: 28px; padding: 0 10px; font-size: 12px; backdrop-filter: none; background: var(--panel3); }
+  .imgAcoes .levar { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .imgAcoes select, .novaTag select, .novaTag input { font: inherit; font-size: 12px; color: var(--text); background: var(--panel2); border: 0; box-shadow: var(--contorno); border-radius: 8px; padding: 5px 8px; }
+  .novaTag { flex-basis: 100%; display: flex; gap: 6px; } .novaTag[hidden] { display: none; } .novaTag input { flex: 1; min-width: 0; }
   .swatches span { flex: 1; height: 36px; border-radius: var(--r-control); }
   /* diretrizes visuais da marca: paleta com o porquê + galeria de referências, tudo clicável até o nó */
   .dvLista { display: grid; gap: 8px; }
@@ -723,6 +739,16 @@
   .dzC.on small { color: inherit; opacity: .6; }
   .dzLer { align-self: flex-start; }
   .dzConcLista { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  /* sugestões da biblioteca pra marca */
+  .dzSug h3 small { margin-left: 8px; }
+  .dzSugLista { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
+  .dzSugItem { position: relative; margin: 0; border-radius: var(--r-in); overflow: hidden; background: var(--panel); box-shadow: var(--contorno); display: flex; flex-direction: column; }
+  .dzSugItem img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--panel2); }
+  .dzSugItem figcaption { display: grid; gap: 2px; padding: 8px 10px 4px; font-size: 12px; } .dzSugItem figcaption b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dzSugItem figcaption span { color: var(--muted); font-size: 11px; line-height: 1.35; }
+  .dzSugAcoes { display: flex; align-items: center; justify-content: space-between; padding: 4px 10px 10px; }
+  .dzSugAcoes .btn.mini { margin: 0; height: 28px; padding: 0 10px; font-size: 12px; } .dzSugAcoes .lnk { text-decoration: none; font-size: 16px; padding: 2px 4px; }
+  .dzSug > .lnk { margin-top: 10px; }
   .dzConc { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: var(--r); background: var(--panel); box-shadow: var(--contorno); transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
   .dzConc.on { box-shadow: inset 0 0 0 1px var(--text); }
   .dzConc.alvo { background: var(--panel3); box-shadow: inset 0 0 0 1px var(--brand); }

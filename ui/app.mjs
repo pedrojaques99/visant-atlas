@@ -800,6 +800,25 @@ function desenhar(n, ctx, k) {
   ctx.globalAlpha = 1;
 }
 
+// mapa grande nasce já perto do lugar: cada nó sem posição vai pra perto do pai (hub no anel em volta da raiz, filho
+// num girassol em volta do hub). Sem isso, 1k+ nós saíam todos do meio e a física acabava com eles ainda a caminho do
+// hub, em leques e riscos retos (o mapa "rígido")
+function semear(nodes, arestas) {
+  const por = new Map(nodes.map((n) => [n.id, n])), pai = new Map(), filhos = new Map();
+  for (const a of arestas) if (!pai.has(a.de) && por.has(a.para)) { pai.set(a.de, a.para); (filhos.get(a.para) || filhos.set(a.para, []).get(a.para)).push(a.de); }
+  const raiz = nodes.find((n) => n.raiz); if (!raiz) return;
+  if (!Number.isFinite(raiz.x)) { raiz.x = 0; raiz.y = 0; }
+  const hubs = filhos.get(raiz.id) || [], ouro = Math.PI * (3 - Math.sqrt(5));
+  const raioDe = (id) => 30 * Math.sqrt((filhos.get(id) || []).length + 1) * ESPACO; // girassol: área cresce com os filhos
+  const anel = Math.max(300, hubs.reduce((s, h) => s + raioDe(h) * 2.2, 0) / (2 * Math.PI)); // perímetro que cabe todos os hubs
+  let ang = 0; const tot = hubs.reduce((s, h) => s + raioDe(h), 0) || 1;
+  for (const h of hubs) {
+    const n = por.get(h), fatia = (raioDe(h) / tot) * 2 * Math.PI; ang += fatia / 2;
+    if (!Number.isFinite(n.x)) { n.x = raiz.x + Math.cos(ang) * anel; n.y = raiz.y + Math.sin(ang) * anel; }
+    ang += fatia / 2;
+    (filhos.get(h) || []).forEach((f, i) => { const c = por.get(f); if (Number.isFinite(c.x)) return; const r = 30 * Math.sqrt(i + 1) * ESPACO, a = i * ouro; c.x = n.x + Math.cos(a) * r; c.y = n.y + Math.sin(a) * r; });
+  }
+}
 function dadosGrafo() {
   const antigos = Object.fromEntries((G.graphData().nodes || []).map((n) => [n.id, n]));
   const nodes = mapa.nos.map((n) => { const o = antigos[n.id]; return o ? Object.assign(o, n) : { ...n }; });
@@ -811,6 +830,7 @@ function dadosGrafo() {
     anel.forEach((n, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / anel.length; n.fx = Math.cos(a) * 400; n.fy = Math.sin(a) * 400; });
   }
   if (visao !== "camadas") for (const n of nodes) { const f = fixos[n.id]; if (f && !Number.isFinite(n.x)) { n.x = f[0]; n.y = f[1]; } } // nasce onde a pessoa deixou; a mola segura ali
+  if (nodes.length > 600) semear(nodes, mapa.arestas);
   nodes.sort((a, b) => (a.raiz || a.raizMarca ? 1 : 0) - (b.raiz || b.raizMarca ? 1 : 0)); // raízes por último: o nome da marca fica por cima das miniaturas
   return { nodes, links: mapa.arestas.map((a) => ({ source: a.de, target: a.para, tipo: a.tipo })) };
 }
@@ -1243,7 +1263,33 @@ function quadro() {
 }
 
 // ---------- design: moodboard vivo da marca (ui/design.mjs) ----------
+// sugestões da biblioteca pra marca aberta (scripts/sugerir-refs.mjs): busca uma vez por mapa; dispensar fica neste navegador
+const SUG = { slug: null, de: null, lista: [] };
+const chaveDispensa = () => `atlas.sug.fora.${slug}`;
+const dispensadas = () => { try { return new Set(JSON.parse(localStorage.getItem(chaveDispensa()) || "[]")); } catch { return new Set(); } };
+function sugestoesVisiveis() {
+  if (mapa.agencia || SUG.slug !== slug) return [];
+  const fora = dispensadas(), ja = new Set(mapa.nos.map((n) => n.img).filter(Boolean));
+  return SUG.lista.filter((x) => !fora.has(x.id) && !ja.has(x.img));
+}
+async function buscarSugestoes() {
+  if (mapa.agencia || SUG.slug === slug) return;
+  SUG.slug = slug; SUG.lista = [];
+  try { const r = await fetch(`/api/mapa/${encodeURIComponent(slug)}/sugestoes?n=36`); if (!r.ok) return; const d = await r.json(); SUG.de = d.de; SUG.lista = d.sugestoes || []; }
+  catch { return; }
+  if (visao === "design" && SUG.lista.length) designVista();
+}
+async function levarSugestao(id) {
+  const x = SUG.lista.find((s) => s.id === id); if (!x) return;
+  try { await post(`/api/mapa/${encodeURIComponent(slug)}/referencia`, { de: SUG.de, id, motivos: x.motivos }); await recarregar(null); toast(t("img.toBrandDone", { x: mapa.marca || slug })); }
+  catch (e) { toast(e.message || t("img.toBrandFail")); designVista(); }
+}
+function dispensarSugestao(id) {
+  const f = dispensadas(); f.add(id); try { localStorage.setItem(chaveDispensa(), JSON.stringify([...f])); } catch {}
+  designVista();
+}
 function designVista() {
+  buscarSugestoes();
   let el = $("quadro").querySelector(":scope > .dzRaiz");
   if (!el) { $("quadro").innerHTML = ""; el = document.createElement("div"); el.className = "dzRaiz"; $("quadro").append(el); }
   const rolagem = $("quadro").scrollTop;
@@ -1253,6 +1299,7 @@ function designVista() {
     tipoNome: (n) => (n.tipo === "nota" ? t(`note.sub.${n.sub || "ideia"}`) : tipoDe(n)?.nome || n.tipo),
     lerImagens: pode("capturar") ? lerImagensIA : null,
     criarConceito, ligarConceito,
+    sugestoes: sugestoesVisiveis(), levarSugestao, dispensarSugestao, mini: noTamanho,
   });
   $("quadro").scrollTop = rolagem;
 }
@@ -1717,10 +1764,48 @@ function clientesCom(tipo, valor) {
 
 // ---------- painel ----------
 /** O que a leitura da imagem achou: as cores da peça e as tags por eixo; tag clicada vira busca no mapa. */
+const EIXOS_IMG = ["estilo", "categoria", "material", "clima", "tecnica"];
+const editaImg = (no) => !!no.img && !mapa.agencia && pode("capturar");
 function imagemHTML(no) {
   const cores = (no.imgCores || []).map((c) => `<button class="cor" data-cor-img="${esc(c)}" style="background:${corCss(c)}" title="${esc(c)}"></button>`).join("");
-  const eixos = Object.entries(no.imgTags || {}).filter(([, v]) => v?.length).map(([k, v]) => `<div class="eixo"><dt>${esc(t(`img.tag.${k}`))}</dt><dd>${v.map((x) => `<button class="chip tg" data-tag="${esc(x)}">${esc(x)}</button>`).join("")}</dd></div>`).join("");
-  return `<div class="imgLida">${cores ? `<div class="paleta">${cru(cores)}</div>` : ""}${no.imgDescricao ? `<p class="desc">${esc(no.imgDescricao)}</p>` : ""}${eixos ? `<dl>${cru(eixos)}</dl>` : ""}</div>`;
+  const ed = editaImg(no), tira = (k, x) => (ed ? `<button class="tira" data-tira="${esc(k)}|${esc(x)}" title="${esc(t("img.tagRemove", { x }))}" aria-label="${esc(t("img.tagRemove", { x }))}">×</button>` : "");
+  const eixos = Object.entries(no.imgTags || {}).filter(([, v]) => v?.length).map(([k, v]) => `<div class="eixo"><dt>${esc(t(`img.tag.${k}`))}</dt><dd>${v.map((x) => `<span class="chipTag"><button class="chip tg" data-tag="${esc(x)}">${esc(x)}</button>${cru(tira(k, x))}</span>`).join("")}</dd></div>`).join("");
+  // ações rápidas da imagem: a IA lê (ou relê), tag à mão, e — numa biblioteca — levar a referência pra uma marca
+  const marcas = no.tipo === "referencia" ? (lista || []).filter((x) => x.slug !== slug && x.slug !== "agencia") : [];
+  const acoes = ed ? `<div class="imgAcoes">
+    <button class="btn sec mini" data-ler-img>${esc(t(no.imgTags ? "img.reread" : "img.readOne"))}</button>
+    <button class="btn sec mini" data-nova-tag aria-expanded="false">${esc(t("img.tagAdd"))}</button>
+    ${marcas.length ? `<label class="levar"><span>${esc(t("img.toBrand"))}</span><select data-levar><option value="">${esc(t("img.toBrandPick"))}</option>${marcas.map((x) => `<option value="${esc(x.slug)}">${esc(x.marca || x.slug)}</option>`).join("")}</select></label>` : ""}
+    <form class="novaTag" hidden><select name="eixo">${EIXOS_IMG.map((k) => `<option value="${esc(k)}">${esc(t(`img.tag.${k}`))}</option>`).join("")}</select><input name="tag" maxlength="40" placeholder="${esc(t("img.tagPlaceholder"))}" autocomplete="off" /><button class="btn mini">${esc(t("img.tagSave"))}</button></form>
+  </div>` : "";
+  return `<div class="imgLida">${cores ? `<div class="paleta">${cru(cores)}</div>` : ""}${no.imgDescricao ? `<p class="desc">${esc(no.imgDescricao)}</p>` : ""}${eixos ? `<dl>${cru(eixos)}</dl>` : ""}${cru(acoes)}</div>`;
+}
+/** Liga as ações rápidas do painel da imagem (imagemHTML). */
+function ligarAcoesImg(raiz, no) {
+  const q = (s) => raiz.querySelector(s), tagsAgora = () => ({ ...(mapa.nos.find((x) => x.id === no.id)?.imgTags || {}) });
+  const gravarTags = async (tags) => {
+    try { const r = await post(`/api/mapa/${encodeURIComponent(slug)}/imagem`, { img: no.img, tags }, "PATCH"); for (const x of mapa.nos) if (x.img === no.img) x.imgTags = r.tags; abrir(no); }
+    catch { toast(t("img.tagFail")); }
+  };
+  q("[data-ler-img]")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = t("img.readingOne");
+    const r = await fetch(`/api/mapa/${encodeURIComponent(slug)}/imagens/ler`, { method: "POST", body: JSON.stringify({ img: no.img, forcar: !!no.imgTags }) }).catch(() => null);
+    if (!r?.ok) { b.disabled = false; b.textContent = t(no.imgTags ? "img.reread" : "img.readOne"); return toast(t(r?.status === 402 ? "img.noCredits" : r?.status === 401 ? (EU.nuvem ? "img.needLogin" : "img.needClaude") : r?.status === 424 ? "img.needClaude" : "img.fail")); }
+    await recarregar(); const novo = mapa.nos.find((x) => x.id === no.id); if (novo) abrir(novo); toast(t("img.readDone"));
+  });
+  q("[data-nova-tag]")?.addEventListener("click", (e) => { const f = q(".novaTag"); f.hidden = !f.hidden; e.currentTarget.setAttribute("aria-expanded", String(!f.hidden)); if (!f.hidden) f.tag.focus(); });
+  q(".novaTag")?.addEventListener("submit", (e) => {
+    e.preventDefault(); const f = e.currentTarget, v = f.tag.value.trim().toLowerCase(); if (!v) return;
+    const tags = tagsAgora(); tags[f.eixo.value] = [...(tags[f.eixo.value] || []), v]; gravarTags(tags);
+  });
+  raiz.querySelectorAll("[data-tira]").forEach((b) => b.addEventListener("click", () => {
+    const [k, x] = b.dataset.tira.split("|"), tags = tagsAgora(); tags[k] = (tags[k] || []).filter((y) => y !== x); gravarTags(tags);
+  }));
+  q("[data-levar]")?.addEventListener("change", async (e) => {
+    const sel = e.currentTarget, para = sel.value; if (!para) return; sel.value = "";
+    try { await post(`/api/mapa/${encodeURIComponent(para)}/referencia`, { de: slug, id: no.id }); const nome = lista.find((x) => x.slug === para)?.marca || para; toast(t("img.toBrandDone", { x: nome }), { rotulo: t("img.toBrandOpen"), fazer: () => (location.href = `/?mapa=${encodeURIComponent(para)}&no=${encodeURIComponent(no.id)}`) }); }
+    catch { toast(t("img.toBrandFail")); }
+  });
 }
 /** Ler as imagens do mapa: paleta local + tags pela IA da Visant, na conta de quem pede. */
 async function lerImagensIA() {
@@ -1768,7 +1853,7 @@ function abrir(n) {
   if (srcImg(no.img)) { const im = imgs[no.id]; h += `<img class="img fade" src="${srcImg(no.img)}" alt="" decoding="async"${pronta(im) ? ` style="aspect-ratio:${esc(im.naturalWidth)}/${esc(im.naturalHeight)}"` : ""} />`; }
   else if (srcImg(logoDe(no))) h += `<img class="img logo fade" src="${srcImg(logoDe(no))}" alt="${esc(t("panel.logo", { x: no.titulo }))}" decoding="async" />`;
   if (no.ficha) h += fichaHTML(no.ficha, no.equipe, no.nota?.fichaOculta);
-  if (no.imgTags || no.imgCores) h += imagemHTML(no);
+  if (no.imgTags || no.imgCores || editaImg(no)) h += imagemHTML(no);
   if (Array.isArray(no.cores)) h += `<div class="swatches">${no.cores.map((c) => `<span style="background:${corCss(c)}" title="${esc(c)}"></span>`).join("")}</div>`;
   const chips = [];
   if (no.tipo === "decisao") {
@@ -1820,6 +1905,7 @@ function abrir(n) {
   if (ligs.length) h += `<div class="ligacoes sec" data-rail="git-fork" data-rotulo="${t("panel.links")}" data-n="${ligs.length}"><h3>${t("panel.links")} <b>${ligs.length}</b></h3><div class="segL" id="segL"></div><div id="ligs"></div></div>`;
   $("pCorpo").innerHTML = `<div data-rail="info" data-rotulo="${t("panel.summary")}">${cru(h)}</div>`;
   $("pCorpo").querySelectorAll("[data-tag]").forEach((b) => (b.onclick = () => { $("busca").value = b.dataset.tag; F.aplicar({ q: b.dataset.tag }); toast(t("img.searching", { x: b.dataset.tag })); }));
+  ligarAcoesImg($("pCorpo"), no);
   $("pCorpo").querySelectorAll("[data-cor-img]").forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.corImg); toast(t("acao.copiado")); } catch {} }));
   // o resumo é o primeiro bloco do corpo; as seções que estavam dentro dele sobem a irmãs pra rolagem achar cada uma
   const resumo = $("pCorpo").firstElementChild; for (const el of [...resumo.querySelectorAll(":scope > [data-rail], :scope > .ficha > [data-rail]")]) $("pCorpo").append(el);
@@ -2241,6 +2327,8 @@ ligarNavegacao(G, $("grafo"), { ativo: () => noGrafo(), minZoom: 0.06, maxZoom: 
 }
 topo(); legenda();
 { const aq = aquecePara(mapa.nos.length); G.warmupTicks(aq).cooldownTicks(220 - aq); } // total de ticks igual ao de antes (220)
+// mapa grande: a física para quando assenta (alpha mínimo), não numa contagem fixa de passos; teto de 15 s na tela
+if (mapa.nos.length > 600) G.cooldownTicks(Infinity).cooldownTime(15000);
 G.graphData(dadosGrafo());
 glifoEm($("marcaGlifo"), mapa.nos.find((n) => n.raiz));
 forcas();
@@ -2325,10 +2413,14 @@ G.onEngineStop(() => {
   const dono = EU.convida && !EU.previa; // dono do workspace: baixar o zip e trocar o workspace por um zip (ida e volta local ↔ nuvem)
   const fora = !!(r?.conta && EU.nuvem && EU.meu && EU.workspace !== EU.meu); // num workspace de convite
   const item = (id, icone, rotulo) => `<button type="button" role="menuitem" id="${esc(id)}"><img data-icon="${esc(icone)}" alt="" /><span>${esc(rotulo)}</span></button>`;
+  // nuvem: o workspace da conta (projetos pessoais, só ela vê) e os das agências que a convidaram, trocáveis aqui
+  const wss = r?.conta && EU.nuvem ? ((await fetch("/api/workspaces").then((x) => (x.ok ? x.json() : null)).catch(() => null))?.workspaces || []) : [];
+  const trocaWs = wss.length > 1 ? `<div class="wsLista" role="group" aria-label="${esc(t("account.workspaces"))}"><small>${esc(t("account.workspaces"))}</small>${cru(wss.map((w) => `<button type="button" role="menuitemradio" aria-checked="${esc(w.id === EU.workspace)}" data-ws="${esc(w.id)}"><img data-icon="${w.meu ? "ph:house" : "ph:buildings"}" alt="" /><span>${esc(w.meu ? t("account.myWs") : w.nome)}${w.cargo ? `<small>${esc(w.cargo)}</small>` : ""}</span></button>`).join(""))}</div>` : "";
   const itens = [
+    trocaWs,
     dono ? item("btnZip", "ph:download-simple", t("account.zip")) : "",
     dono ? item("btnImportar", "ph:upload-simple", t("account.import")) : "",
-    fora ? item("btnMeu", "ph:house", t("account.mine")) : "",
+    fora && !trocaWs ? item("btnMeu", "ph:house", t("account.mine")) : "",
     r?.conta ? item("btnIdioma", "ph:translate", LANG === "en" ? t("lang.pt") : t("lang.en")) : "",
     r?.conta ? item("btnSair", "ph:sign-out", t("account.signOut")) : "",
   ].join("");
@@ -2369,7 +2461,12 @@ G.onEngineStop(() => {
     });
     painel.addEventListener("click", (e) => { if (e.target.closest("button")) abre(false); });
   }
-  if (fora) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
+  el.querySelectorAll("[data-ws]").forEach((b) => (b.onclick = async () => {
+    if (b.dataset.ws === EU.workspace) return;
+    const x = await fetch("/api/workspace/abrir", { method: "POST", body: JSON.stringify({ w: b.dataset.ws }) }).catch(() => null);
+    if (x?.ok) location.href = "/"; else toast(t("account.wsFail"));
+  }));
+  if (fora && $("btnMeu")) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
   if (r?.conta) $("btnSair").onclick = async () => { await fetch("/api/auth/visant/sair", { method: "POST" }).catch(() => {}); location.reload(); };
   if (dono) {
     $("btnZip").onclick = () => { location.href = "/api/workspace/zip"; };

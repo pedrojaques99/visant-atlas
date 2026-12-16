@@ -24,7 +24,8 @@
     "vendor:libs": "node scripts/vendor-libs.mjs",
     "imagens": "node scripts/imagens.mjs",
     "lint": "eslint .",
-    "perf": "node scripts/perf.mjs"
+    "perf": "node scripts/perf.mjs",
+    "reagrupar": "node scripts/reagrupar-referencias.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { ws } from "./lugar.mjs";
 import { arqImagens, lerImagens } from "./imagens.mjs";
+import { agruparSemNicho, tituloDeArquivo } from "./sugerir-refs.mjs";
 
 const API = process.env.VISANT_API || "https://api.visantlabs.com";
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -84,7 +85,7 @@ async function preparar(x) {
       imgs[img] = { ...(temLocal && { digital: createHash("sha1").update(readFileSync(local)).digest("hex").slice(0, 16) }), cores: await paleta(buf) }; conta.lidas++;
     }
     Object.assign(imgs[img], { descricao: String(x.description || "").slice(0, 300), tags, em: imgs[img].em || new Date().toISOString().slice(0, 10) });
-    nos.push({ id, tipo: "referencia", titulo: [tags.categoria[0], tags.estilo[0]].filter(Boolean).join(" · ") || String(x.name || id).replace(/_/g, " "), // o nome do arquivo não diz nada; o que a peça é + o estilo diz
+    nos.push({ id, tipo: "referencia", titulo: [tags.categoria[0], tags.estilo[0]].filter(Boolean).join(" · ") || tituloDeArquivo(x.name || id), // o nome do arquivo não diz nada; o que a peça é + o estilo diz
       original: x.name, texto: String(x.description || "").slice(0, 280), fonte: [x.studio, x.country].filter(Boolean).join(" · ") || "Visant Labs", img,
       ...(x.sourceUrl && { url: x.sourceUrl }), _nicho: uniq(d.niche)[0] || "sem nicho" });
   } catch (e) { console.warn(`\n  pulou ${x.name}: ${e.message}`); }
@@ -98,6 +99,7 @@ const destino = join(ws().dados, `${MAPA}.json`); mkdirSync(ws().dados, { recurs
 const antes = existsSync(destino) ? JSON.parse(readFileSync(destino, "utf8")) : { nos: [], arestas: [] };
 const deste = (id) => id === "raiz" || id.startsWith("ref-") || id.startsWith("nicho-");
 const meus = antes.nos.filter((n) => !deste(n.id)), minhas = antes.arestas.filter((a) => !deste(a.de) || !deste(a.para));
+const emSerie = agruparSemNicho(nos); // sem nicho da Visant: a série do arquivo ("HM PRINT 001…035") vira o grupo
 const porNicho = {}; for (const n of nos) porNicho[n._nicho] = (porNicho[n._nicho] || 0) + 1;
 const nichoDe = (x) => (porNicho[x] >= 3 ? x : "outros");
 const nichos = [...new Set(nos.map((n) => nichoDe(n._nicho)))].sort();
@@ -109,4 +111,4 @@ for (const n of nos) { arestas.push({ de: n.id, para: `nicho-${slug(nichoDe(n._n
 const mapa = { ...antes, slug: MAPA, marca: MAPA, base: "Visant Labs · biblioteca de referências", atualizado: new Date().toISOString(), nos: [raiz, ...hubs, ...nos, ...meus], arestas: [...arestas, ...minhas], pendentes: antes.pendentes || [] };
 writeFileSync(destino + ".tmp", JSON.stringify(mapa, null, 2)); renameSync(destino + ".tmp", destino);
 writeFileSync(arqImagens() + ".tmp", JSON.stringify(imgs, null, 2)); renameSync(arqImagens() + ".tmp", arqImagens());
-console.log(`pronto: ${nos.length} referências, ${nichos.length} nichos, ${meus.length} nós seus mantidos → ${destino}`);
+console.log(`pronto: ${nos.length} referências, ${nichos.length} nichos (${emSerie} agrupadas por série), ${meus.length} nós seus mantidos → ${destino}`);

@@ -89,9 +89,19 @@ try {
     r.perfilFisica = [...self].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, v]) => `${((v / tot) * 100).toFixed(1)}% ${k}`);
   }
 
+  // rótulos: depois do zoom de leitura, nenhum par aceso se cobre em mais de 5% da área (o "emaranhado" da imagem #26)
+  const foca = () => p.evaluate(() => { const G = window.__map.G, hub = G.graphData().nodes.find((n) => n.id.startsWith("nicho-")); G.centerAt(hub.x, hub.y); G.zoom(1.1); });
+  await foca(); await p.waitForTimeout(1500); await foca(); await p.waitForTimeout(1500); // o mapa se reenquadra quando a física assenta
+  r.rotulos = await p.evaluate(() => {
+    const ls = window.__map.G.graphData().nodes.filter((n) => n.__lab && n.__ra > 0.5).map((n) => n.__lab); let cobre = 0;
+    for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) { const a = ls[i], o = ls[j], ix = Math.min(a[0] + a[2], o[0] + o[2]) - Math.max(a[0], o[0]), iy = Math.min(a[1] + a[3], o[1] + o[3]) - Math.max(a[1], o[1]); if (ix > 0 && iy > 0 && ix * iy > 0.05 * Math.min(a[2] * a[3], o[2] * o[3])) cobre++; }
+    return { acesos: ls.length, cobre, k: +window.__map.G.zoom().toFixed(2) };
+  });
+
   r.erros = erros.length; r.pedidosFora = fora.length; r.imagensInteiras = new Set(inteiras).size;
   if (erros.length) falhas.push(`erro na página: ${erros[0]}`);
   if (fora.length) falhas.push(`pedido pra fora do Atlas: ${fora[0]}`);
+  if (r.rotulos.cobre) falhas.push(`${r.rotulos.cobre} pares de rótulos se cobrindo (de ${r.rotulos.acesos} acesos)`);
   if (inteiras.length) falhas.push(`imagem de nó baixada inteira (sem /api/mini): ${inteiras[0]}`);
   if (GPU) {
     if (r.pan.qps < ORCAMENTO.panQps) falhas.push(`pan ${r.pan.qps} qps (< ${ORCAMENTO.panQps})`);
