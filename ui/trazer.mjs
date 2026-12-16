@@ -67,7 +67,7 @@ export function criarFila(c) {
       const r = it.url ? await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...liga }, body: JSON.stringify({ url: it.url }) })
         : await fetch(url, { method: "POST", headers: { "x-arquivo": encodeURIComponent(nome), "content-type": it.arquivo.type || "application/octet-stream", ...liga }, body: it.arquivo });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { it.estado = "erro"; it.erro = r.status === 413 ? t("drop.tooBig") : r.status === 415 ? t("bring.unsupported") : d.codigo === "enderecoInterno" ? t("bring.internal") : d.erro || t("drop.fail"); return desenhar(it); }
+      if (!r.ok) { it.estado = "erro"; it.erro = r.status === 413 ? t("drop.tooBig") : r.status === 415 ? t("bring.unsupported") : d.codigo === "enderecoInterno" ? t("bring.internal") : d.codigo === "privado" ? t("bring.private") : d.erro || t("drop.fail"); return desenhar(it); }
       if (d.pdf) { it.estado = "feito"; it.pdf = true; it.titulo = nome; it.nota = d.erro ? t("drop.pdfNoRead") : t("bring.pdfDone", { n: d.nos?.length || 0 }); desenhar(it); return; }
       Object.assign(it, { no: d.no, titulo: d.no.titulo, duplicado: d.duplicado, relacoes: d.relacoes || [] });
       if (!it.mexeu) it.marcadas = new Set(it.relacoes.filter((x) => x.forte).map((x) => x.id));

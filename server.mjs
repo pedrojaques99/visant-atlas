@@ -699,7 +699,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
         memo().clear();
         const completo = mapaCompleto(m[1]);
         return json(res, 200, { no: completo.nos.find((n) => n.id === no.id) || no, duplicado: !!ja, relacoes: relacoesSugeridas(completo.nos.find((n) => n.id === no.id) || no, completo) });
-      } catch (e) { return json(res, e.codigo === "enderecoInterno" || e.codigo === "linkInvalido" ? 400 : e.codigo === "naoSuportado" ? 415 : e.codigo === "grande" ? 413 : e.status || 502, { erro: e.message, codigo: e.codigo }); }
+      } catch (e) { return json(res, e.codigo === "enderecoInterno" || e.codigo === "linkInvalido" ? 400 : e.codigo === "privado" ? 422 : e.codigo === "naoSuportado" ? 415 : e.codigo === "grande" ? 413 : e.status || 502, { erro: e.message, codigo: e.codigo }); }
     }
     // relações sugeridas de um nó (de novo, depois que a IA leu as tags)
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/relacoes\/([^/]+)$/)) && req.method === "GET") {

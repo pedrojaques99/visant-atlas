@@ -772,5 +772,6 @@
   "bring.s.ready": "ready to confirm",
   "bring.s.saving": "saving",
   "bring.s.done": "done",
-  "bring.s.error": "failed"
+  "bring.s.error": "failed",
+  "bring.private": "Private or login-only link: use the public one (in Figma, Share → anyone with the link)"
 }

@@ -17,6 +17,7 @@ async function site() {
     if (req.url === "/pagina") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(`<html><head><title>Fallback</title><meta property="og:title" content="Loja Bontempo"><meta property="og:description" content="Madeira escura e pedra clara."><meta property="og:image" content="/capa.jpg"><meta property="og:site_name" content="Bontempo"></head></html>`); }
     if (req.url === "/foto.jpg") { res.writeHead(200, { "content-type": "image/jpeg" }); return res.end(jpg); }
     if (req.url === "/pula") { res.writeHead(302, { location: "/pagina" }); return res.end(); }
+    if (req.url === "/fechado") { res.writeHead(404); return res.end(); }
     res.writeHead(200, { "content-type": "application/zip" }); res.end("PK");
   });
   await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
@@ -37,6 +38,7 @@ test("link: lê Open Graph (com redirecionamento), imagem direta; recusa endere�
     assert.equal(p.img, null, "imagem http não vira link (a tela só pede https pela mini)");
     const i = await lerLink(`${s.base}/foto.jpg`, { permitirLocal: true }); assert.equal(i.tipo, "imagem"); assert.ok(i.buf.length > 100);
     await assert.rejects(lerLink(`${s.base}/zip`, { permitirLocal: true }), (e) => e.codigo === "naoSuportado");
+    await assert.rejects(lerLink(`${s.base}/fechado`, { permitirLocal: true }), (e) => e.codigo === "privado");
     await assert.rejects(lerLink(`${s.base}/pagina`), (e) => e.codigo === "enderecoInterno", "sem permitirLocal, 127.0.0.1 é recusado");
     await assert.rejects(lerLink(s.base.replace("127.0.0.1", "localhost") + "/pagina"), (e) => e.codigo === "enderecoInterno", "nome que resolve pra interno: barrado no DNS");
     await assert.rejects(lerLink(`http://[::ffff:127.0.0.1]:1/x`), (e) => e.codigo === "enderecoInterno");

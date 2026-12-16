@@ -772,5 +772,6 @@
   "bring.s.ready": "pronto pra confirmar",
   "bring.s.saving": "gravando",
   "bring.s.done": "feito",
-  "bring.s.error": "falhou"
+  "bring.s.error": "falhou",
+  "bring.private": "Link privado ou que pede login: use o link público (no Figma, Compartilhar → qualquer pessoa com o link)"
 }

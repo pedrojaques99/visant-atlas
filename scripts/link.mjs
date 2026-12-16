@@ -45,7 +45,7 @@ export async function lerLink(entrada, { permitirLocal = false, tempo = 12000 } 
       headers: { "user-agent": "Mozilla/5.0 (compatible; VisantAtlas/1.0; +https://atlas.visantlabs.com)", accept: "text/html,image/*;q=0.9,*/*;q=0.5" } })
       .catch((e) => { throw e.cause?.codigo ? e.cause : erro("origem", `não deu pra abrir o link (${e.cause?.code || e.message})`); });
     if (r.status >= 300 && r.status < 400 && r.headers.get("location")) { url = new URL(r.headers.get("location"), url); await r.body?.cancel(); continue; }
-    if (!r.ok) { await r.body?.cancel(); throw erro("origem", `o site respondeu ${r.status}`); }
+    if (!r.ok) { await r.body?.cancel(); throw erro([401, 403, 404].includes(r.status) ? "privado" : "origem", `o site respondeu ${r.status}`); } // privado: arquivo do Figma/Drive sem link público, ou página que pede login
     const tipo = (r.headers.get("content-type") || "").toLowerCase();
     if (tipo.startsWith("image/")) {
       const buf = await lerAte(r, TETO_IMG);
