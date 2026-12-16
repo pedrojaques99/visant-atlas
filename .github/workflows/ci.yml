@@ -22,7 +22,7 @@ jobs:
   # nome não declarado e outros erros que só apareciam no navegador (eslint.config.mjs) + o mapa grande de verdade
   # (scripts/perf.mjs: 1300 nós sintéticos; sem placa de vídeo, cobra erro na página e miniatura, e informa os qps)
   lint-perf:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # o Playwright 1.56 não instala o Chromium no 26.04 (o ubuntu-latest de agora)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
