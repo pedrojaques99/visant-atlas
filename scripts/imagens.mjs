@@ -85,27 +85,16 @@ const SCHEMA = {
 };
 const limpa = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((s) => String(s).toLowerCase().trim()).filter((s) => s && s.length < 40).slice(0, 5);
 
-/** Leitor pela IA da Visant (nuvem): describe-image + /api/ai/json com o token da conta (crédito de quem pede). */
-/** O que o mapa já sabe da imagem, pra descrição da Visant reconhecer a peça (livro, mockup) em vez de descrever genérico. */
+/** O que o mapa já sabe da imagem: ajuda a IA a reconhecer a peça (livro, mockup) em vez de descrever genérico. */
 export const contextoDe = (it) => [it.titulo && `Título no mapa: "${String(it.titulo).slice(0, 200)}"`, it.tipo && `tipo de nó: ${it.tipo}`, it.marca && `marca: ${it.marca}`].filter(Boolean).join("; ").slice(0, 500);
 
-export function leitorVisant(token, { api = process.env.VISANT_API || "https://api.visantlabs.com" } = {}) {
-  const base = api.replace(/\/$/, "");
-  return async (it, buf) => {
-    const auth = { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${await token()}` };
-    const r1 = await fetch(`${base}/api/ai/describe-image`, { method: "POST", headers: auth, body: JSON.stringify({ image: { base64: buf.toString("base64"), mimeType: "image/jpeg" }, context: contextoDe(it) }) });
-    if (r1.status === 401 || r1.status === 403) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" });
-    if (r1.status === 402) throw Object.assign(new Error("sem créditos"), { codigo: "semCreditos" });
-    if (!r1.ok) throw Object.assign(new Error(`describe ${r1.status}`), { codigo: `describe ${r1.status}` });
-    const d1 = await r1.json(), { description = "" } = d1;
-    anotar({ provedor: "visant", modelo: d1.usage?.model, creditos: d1.usage?.credits ?? d1.creditsUsed, tokensIn: d1.usage?.inputTokens, tokensOut: d1.usage?.outputTokens });
-    const prompt = `Classifique esta imagem de um projeto de branding pelas palavras da descrição. Responda em português, palavras curtas e minúsculas.\nNo mapa ela se chama "${it.titulo}" (${it.tipo}).\nDescrição: ${String(description).slice(0, 4000)}`;
-    const r2 = await fetch(`${base}/api/ai/json`, { method: "POST", headers: auth, body: JSON.stringify({ prompt, schema: SCHEMA, temperature: 0.2 }) });
-    if (r2.status === 402) throw Object.assign(new Error("sem créditos"), { codigo: "semCreditos" });
-    if (!r2.ok) throw Object.assign(new Error(`json ${r2.status}`), { codigo: `json ${r2.status}` });
-    const d2 = await r2.json(); anotar({ provedor: "visant", modelo: d2.usage?.model, creditos: d2.usage?.credits, tokensIn: d2.usage?.inputTokens, tokensOut: d2.usage?.outputTokens });
-    return d2.json || {};
-  };
+/**
+ * Leitor pela IA da Visant (nuvem), numa chamada só: /api/ai/json lê a imagem e o contexto juntos, como o Claude local faz.
+ * Antes eram duas (describe-image → json): a descrição genérica perdia o que a peça é, e custava 1 crédito a mais.
+ */
+export function leitorVisant(token, { api } = {}) {
+  return (it, buf) => visantJson(token, { api, schema: SCHEMA, images: [`data:image/jpeg;base64,${buf.toString("base64")}`],
+    prompt: `Leia a imagem anexada e classifique-a. ${contextoDe(it)}. Responda em português, palavras curtas e minúsculas.` });
 }
 
 /**
@@ -136,8 +125,8 @@ export function leitorClaude(opcoes = {}) {
 }
 
 /** /api/ai/json da Visant com o token de quem pede (nuvem). */
-export async function visantJson(token, { prompt, schema, api = process.env.VISANT_API || "https://api.visantlabs.com" }) {
-  const r = await fetch(`${api.replace(/\/$/, "")}/api/ai/json`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${await token()}` }, body: JSON.stringify({ prompt, schema, temperature: 0.2 }) });
+export async function visantJson(token, { prompt, schema, images, api = process.env.VISANT_API || "https://api.visantlabs.com" }) {
+  const r = await fetch(`${api.replace(/\/$/, "")}/api/ai/json`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${await token()}` }, body: JSON.stringify({ prompt, schema, temperature: 0.2, ...(images?.length && { images }) }) });
   if (r.status === 401 || r.status === 403) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" });
   if (r.status === 402) throw Object.assign(new Error("sem créditos"), { codigo: "semCreditos" });
   if (!r.ok) throw Object.assign(new Error(`json ${r.status}`), { codigo: `json ${r.status}` });
