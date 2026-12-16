@@ -77,12 +77,16 @@ const SCHEMA = {
   properties: {
     descricao: { type: "string", description: "uma frase, em português, do que a imagem mostra" },
     estilo: { type: "array", items: { type: "string" }, description: "2 a 4 estilos visuais (ex.: minimalista, editorial, brutalista, artesanal, retrô)" },
-    categoria: { type: "string", description: "o que a peça é (ex.: logotipo, embalagem, fotografia de produto, interior, tipografia, paleta, post, papelaria)" },
+    categoria: { type: "string", description: "o que a peça é como objeto de design, não o que a arte mostra (ex.: livro, capa de livro, embalagem, cartaz, logotipo, post, papelaria, site, interior, fotografia de produto, paleta)" },
     material: { type: "array", items: { type: "string" }, description: "materiais ou texturas visíveis (ex.: madeira, papel, metal, tecido); vazio se não houver" },
     clima: { type: "array", items: { type: "string" }, description: "1 a 3 climas (ex.: quente, sóbrio, lúdico, luxuoso)" },
-    tecnica: { type: "array", items: { type: "string" }, description: "técnicas visuais (ex.: fotografia, ilustração, 3D, colagem, tipografia); vazio se não houver" },
+    tecnica: { type: "array", items: { type: "string" }, description: "técnicas visuais (ex.: mockup, fotografia, ilustração, pintura, 3D, colagem, tipografia); vazio se não houver" },
   },
 };
+/** O mesmo pedido pras duas IAs: primeiro a peça como objeto (é um livro? um mockup?), depois a arte. */
+const pedidoLeitura = (onde, it) => `Leia ${onde} e classifique a peça. ${contextoDe(it)}.
+Primeiro identifique o objeto de design: se é um mockup (livro, embalagem, tela, cartaz em cena), diga o objeto em categoria, inclua "mockup" em técnica e os materiais do objeto (ex.: capa dura, papel) em material.
+Depois a arte: estilo e clima descrevem a imagem ou ilustração aplicada na peça. Responda em português, palavras curtas e minúsculas.`;
 const limpa = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((s) => String(s).toLowerCase().trim()).filter((s) => s && s.length < 40).slice(0, 5);
 
 /** O que o mapa já sabe da imagem: ajuda a IA a reconhecer a peça (livro, mockup) em vez de descrever genérico. */
@@ -94,7 +98,7 @@ export const contextoDe = (it) => [it.titulo && `Título no mapa: "${String(it.t
  */
 export function leitorVisant(token, { api } = {}) {
   return (it, buf) => visantJson(token, { api, schema: SCHEMA, images: [`data:image/jpeg;base64,${buf.toString("base64")}`],
-    prompt: `Leia a imagem anexada e classifique-a. ${contextoDe(it)}. Responda em português, palavras curtas e minúsculas.` });
+    prompt: pedidoLeitura("a imagem anexada", it) });
 }
 
 /**
@@ -121,7 +125,7 @@ export async function claudeJson({ prompt, schema, arquivos = {}, sistema, bin =
 /** Leitor de imagem pelo Claude Code da máquina (local). */
 export function leitorClaude(opcoes = {}) {
   return (it, buf) => claudeJson({ ...opcoes, schema: SCHEMA, arquivos: { "imagem.jpg": buf }, sistema: "Você classifica imagens de projetos de branding.",
-    prompt: `Leia a imagem imagem.jpg e classifique-a. No mapa ela se chama "${String(it.titulo).replace(/"/g, "'")}" (${it.tipo}). Responda em português, palavras curtas e minúsculas.` });
+    prompt: pedidoLeitura("a imagem imagem.jpg", it) });
 }
 
 /** /api/ai/json da Visant com o token de quem pede (nuvem). */
