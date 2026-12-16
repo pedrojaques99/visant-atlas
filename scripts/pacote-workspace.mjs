@@ -30,6 +30,7 @@ const RESERVADO = /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(\..*)?$/i;
 const PULA = (rel) => {
   const r = rel.toLowerCase(), nome = r.split("/").at(-1);
   return nome.startsWith("sessoes") || r === "dados/_acessos.json" || nome.endsWith(".tmp") || nome.startsWith(".env")
+    || r.startsWith(".cache/") // miniaturas geradas pelo servidor (scripts/miniatura.mjs): refeitas sob demanda
     || nome === ".nuvem-base.json" // o retrato da última sincronia com a nuvem é só desta máquina (scripts/nuvem-local.mjs)
     || ["._ds_store", ".ds_store", "thumbs.db", "desktop.ini"].includes(nome) || r.startsWith("__macosx/");
 };

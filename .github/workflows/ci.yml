@@ -19,6 +19,19 @@ jobs:
       - run: npm test
         timeout-minutes: 5 # um servidor ou socket esquecido trava o runner: falha rápido em vez de 15 min
       - run: npm run doctor
+  # nome não declarado e outros erros que só apareciam no navegador (eslint.config.mjs) + o mapa grande de verdade
+  # (scripts/perf.mjs: 1300 nós sintéticos; sem placa de vídeo, cobra erro na página e miniatura, e informa os qps)
+  lint-perf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run lint
+      - run: npx playwright install --with-deps chromium
+      - run: npm run perf
+        timeout-minutes: 5
   secrets:
     runs-on: ubuntu-latest
     steps:

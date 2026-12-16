@@ -14,6 +14,7 @@ import { RAIZ, NUVEM, ws, noWorkspace, semear, config } from "./scripts/lugar.mj
 import { chamar, temCredencial, membrosComPessoa } from "./scripts/board-mcp.mjs";
 import { gerarJson, iaPronta } from "./scripts/ia.mjs";
 import { slugValido } from "./ui/seguro.mjs";
+import { miniatura, LADOS } from "./scripts/miniatura.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
 import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPrevia, cookie, origemLocal, COOKIE, COMO, WS, CONVITE } from "./scripts/identidade.mjs";
 import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.mjs";
@@ -236,6 +237,13 @@ ${recusadas}`;
 /** Ficha do board (cadastro, comercial, contratos, links) do cliente ligado a este mapa. */
 const equipeDe = (slug) => { try { return lerBoard().clientes.find((c) => c.mapa === slug || c.id === slug)?.equipe || []; } catch { return []; } }; // equipe do projeto = Responsáveis das tasks no board (sync-board); o Atlas só espelha, não edita
 const fichaDe = (slug) => { try { return lerBoard().clientes.find((c) => c.mapa === slug || c.id === slug)?.ficha; } catch { return undefined; } };
+// URLs https que são imagem de nó num mapa (a lista que /api/mini aceita), relidas quando o mapa muda
+const imagensRemotas = (slug) => {
+  const f = slug === "agencia" ? null : arqMapa(slug), sig = f ? assinatura([f]) : "", m = memo().get(`remotas:${slug}`);
+  if (m?.sig === sig) return m.v;
+  let v = new Set(); try { if (f) v = new Set(lerMapa(slug).nos.map((n) => n.img).filter((x) => /^https:/.test(x || ""))); } catch {}
+  memo().set(`remotas:${slug}`, { sig, v }); return v;
+};
 const marcas = () => readdirSync(ws().dados).filter((f) => f.endsWith(".json") && !f.startsWith("_")).map((f) => f.slice(0, -5));
 
 /** Mapa da agência: todas as marcas + demandas do board + lições. Ids ganham o prefixo da marca ("orla:d-sem-cliche"). */
@@ -549,6 +557,31 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       if (icone) ic[tipo] = icone; else delete ic[tipo];
       conferir(); const arq = join(ws().dados, "_icones.json"); writeFileSync(arq + ".tmp", JSON.stringify(ic, null, 2)); renameSync(arq + ".tmp", arq);
       return json(res, 200, ic);
+    }
+    // miniatura do nó (scripts/miniatura.mjs). Local: a mesma regra de /midia/ (marca só pra quem vê). Remota: só uma URL
+    // que é imagem de um nó de mapa que a pessoa vê — o servidor nunca vira proxy de qualquer endereço
+    if (p === "/api/mini" && req.method === "GET") {
+      const lado = +url.searchParams.get("w"), u = url.searchParams.get("u") || "";
+      if (!LADOS.includes(lado)) return json(res, 400, { erro: "tamanho inválido" });
+      let arq = null, remota = false;
+      if (u.startsWith("/midia/")) {
+        arq = dentro(ws().midia, u.slice("/midia/".length));
+        if (!arq) return json(res, 404, { erro: "não achei" });
+        const pasta = relative(ws().midia, arq).split(sep)[0];
+        if (!pasta.startsWith("_") && !veMarca(q, pasta, board())) return json(res, 403, { erro: "sem acesso" });
+        if (!existsSync(arq) || statSync(arq).isDirectory()) return json(res, 404, { erro: "não achei" });
+      } else if (/^https:\/\//.test(u)) {
+        const b = board(); if (!["agencia", ...marcas()].some((s) => (s === "agencia" || veMarca(q, s, b)) && imagensRemotas(s).has(u))) return json(res, 404, { erro: "não achei" });
+        remota = true;
+      } else return json(res, 400, { erro: "fonte inválida" });
+      const chave = `mini:${u}:${lado}`, m = memo().get(chave);
+      let pk = m?.sig === (arq ? assinatura([arq]) : "r") ? m.p : null;
+      if (!pk) {
+        try { pk = pacote(await miniatura(ws().raiz, arq || u, lado), "image/webp"); }
+        catch (e) { return json(res, e.status || 502, { erro: "não deu pra gerar a miniatura" }); }
+        memo().set(chave, { sig: arq ? assinatura([arq]) : "r", p: pk });
+      }
+      return entregar(req, res, pk, remota ? "public, max-age=604800, immutable" : "public, max-age=300, stale-while-revalidate=86400", remota, MIDIA_SEGURA);
     }
     if (p === "/api/mapas") { const b = board(); return json(res, 200, ["agencia", ...marcas().filter((s) => veMarca(q, s, b))]); }
     // índice do seletor: nome, logo e raiz de cada mapa, sem baixar os mapas inteiros

@@ -220,6 +220,7 @@ const filaBase = new Set(); let baseAgendada = false;
 const ocioso = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 10 }), 50));
 function base(im) {
   if (im.__base) return im.__base;
+  if (Math.max(im.naturalWidth, im.naturalHeight) <= 384) return (im.__base = im); // miniatura do servidor já chega no tamanho
   filaBase.add(im);
   if (!baseAgendada) { baseAgendada = true; ocioso(fazerBases, { timeout: 1000 }); }
   return null;
@@ -267,9 +268,16 @@ function criarMiniaturas() {
   }
   if (filaMini.size) acordar(200);
 }
+// imagem raster de nó vem do servidor já no tamanho do canvas (scripts/miniatura.mjs: webp ≤384 px, mesma origem).
+// SVG e data: seguem como estão; se a miniatura falhar (servidor sem sharp, origem fora), cai pra original uma vez
+const RASTER = /\.(jpe?g|png|webp|gif|avif)(\?|$)/i;
+const noTamanho = (src) => (/^https:/.test(src) && !/\.svg(\?|$)/i.test(src)) || (src.startsWith("/midia/") && RASTER.test(src)) ? `/api/mini?w=384&u=${encodeURIComponent(src)}` : src;
 function carregar(cache, chave, src) {
   if (!src || cache[chave] || !imgValida(src)) return cache[chave];
-  const im = new Image(); im.decoding = "async"; im.src = src; cache[chave] = im;
+  const im = new Image(); im.decoding = "async"; cache[chave] = im;
+  const mini = cache === imgs ? noTamanho(src) : src;
+  if (mini !== src) im.onerror = () => { im.onerror = null; im.src = src; };
+  im.src = mini;
   // chegou: só redesenha (com crossfade no canvas). Reaquecer a física a cada imagem sacudia o grafo dezenas de vezes no boot.
   im.onload = () => { if (cache === logos) im.__escuro = escuro(im); im.__t = performance.now(); redesenhar(); };
   return im;
@@ -650,6 +658,10 @@ function forcas() {
   // gravidade: puxa tudo pro centro (0 = desligada, o padrão da casa)
   G.d3Force("gravX", FIS.gravidade ? forceX(0).strength(FIS.gravidade) : null); G.d3Force("gravY", FIS.gravidade ? forceY(0).strength(FIS.gravidade) : null);
   G.d3Force("collide").radius(G.d3Force("collide").radius()); // relê o raio com o ESPACO atual
+  // mapa grande (1k+ nós): repulsão de Barnes-Hut mais grossa e uma passada de colisão. Medido com 1290 nós: a física
+  // rodando foi de 35 pra 57 qps; o layout assentado fica igual a olho. Mapa pequeno mantém a precisão (e as 2 passadas)
+  const grande = (G.graphData().nodes || []).length > 600;
+  G.d3Force("charge").theta(grande ? 1.5 : 0.9); G.d3Force("collide").iterations(grande ? 1 : 2);
   // tela larga, grafo alto: uma gravidade só vertical, na medida do formato da tela, deixa a constelação no formato de onde ela vai morar
   const largura = Math.max(0, innerWidth / Math.max(1, innerHeight - 140) - 1);
   // só em quem não tem pai: o filho de um projeto segue o projeto; com a força nele também, o filho ficava num cabo de guerra
