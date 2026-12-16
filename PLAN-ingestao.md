@@ -53,7 +53,7 @@ Soltar ou colar (arquivo, vários arquivos, URL, várias URLs) em qualquer lugar
 
 1. **Feito (16/12/26, branch `trazer`)**: rotas `trazer`, `ligar` e reclassificar; o motor de relações; a fila com cartões; colar e soltar URL e arquivo no grafo e no Design; botão Trazer; testes (SSRF, classificação, relações) e verificação ponta a ponta numa cópia do workspace.
 2. Feito junto: ferramenta MCP `atlas_trazer` (traz, devolve relações, só liga o que a pessoa aceitou). Vídeo do YouTube/Vimeo já entram pelo Open Graph (título + thumb, conferido), e arquivo público do Figma também (conferido com um da Community). Link privado (401/403/404) vira aviso claro na fila, pedindo o link público.
-3. Depois, se doer: a fila em segundo plano no servidor (fechar a aba no meio perde só o que ainda não foi enviado; o que entrou já está no mapa, ligado à marca).
+3. Fechar a aba no meio: o navegador avisa antes, e link ainda não enviado fica guardado e volta pra fila na próxima vez (arquivo o navegador não deixa guardar; o aviso segura). O que já entrou está no mapa, ligado à marca. Fila no servidor só se isso não bastar.
 
 ## O que não muda
 

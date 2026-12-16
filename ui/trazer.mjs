@@ -8,6 +8,10 @@ export const urlsDe = (texto) => [...new Set(String(texto || "").match(/https?:\
 export function criarFila(c) {
   const { t, esc, cru, toast, srcImg, corCss, mini } = c;
   const itens = []; let el = null, andando = 0;
+  const chave = () => `atlas.trazer.${c.slug()}`, VIVOS = ["fila", "enviando", "lendo"];
+  // link ainda não enviado sobrevive a fechar a aba (arquivo não: o navegador não deixa guardar; aí o aviso ao fechar segura)
+  const guardar = () => { try { const us = itens.filter((x) => x.url && VIVOS.includes(x.estado) && !x.no).map((x) => x.url); us.length ? localStorage.setItem(chave(), JSON.stringify(us)) : localStorage.removeItem(chave()); } catch { /* sem storage: segue */ } };
+  addEventListener("beforeunload", (e) => { if (itens.some((x) => VIVOS.includes(x.estado))) { guardar(); e.preventDefault(); } });
 
   function montar() {
     if (el) return el;
@@ -37,7 +41,11 @@ export function criarFila(c) {
     c.iconesEm?.(el);
     return el;
   }
-  const abrir = () => { montar().hidden = false; el.querySelector("input[name=url]").focus({ preventScroll: true }); };
+  const abrir = () => {
+    montar().hidden = false; el.querySelector("input[name=url]").focus({ preventScroll: true });
+    let ficou = []; try { ficou = JSON.parse(localStorage.getItem(chave()) || "[]"); localStorage.removeItem(chave()); } catch { /* nada guardado */ }
+    if (ficou.length) { adicionar({ texto: ficou.join("\n") }); toast(t("bring.resumed", { n: ficou.length })); }
+  };
   function fechar() {
     if (!el) return;
     el.hidden = true;
@@ -123,6 +131,7 @@ export function criarFila(c) {
     </li>`;
   }
   function desenhar(it) {
+    guardar();
     if (!el) return;
     const li = el.querySelector(`li[data-chave="${CSS.escape(it.chave)}"]`);
     if (li) li.outerHTML = cartao(it); else desenharTudo();

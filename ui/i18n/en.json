@@ -773,5 +773,6 @@
   "bring.s.saving": "saving",
   "bring.s.done": "done",
   "bring.s.error": "failed",
-  "bring.private": "Private or login-only link: use the public one (in Figma, Share → anyone with the link)"
+  "bring.private": "Private or login-only link: use the public one (in Figma, Share → anyone with the link)",
+  "bring.resumed": "{n} link(s) that didn't make it in are back in the queue"
 }
