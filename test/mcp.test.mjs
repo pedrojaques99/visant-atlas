@@ -14,7 +14,7 @@ let dir, S, mcp;
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "atlas-mcp-"));
   cpSync(join(RAIZ, "exemplo"), dir, { recursive: true });
-  S = await subirServidor({ ATLAS_DIR: dir });
+  S = await subirServidor({ ATLAS_DIR: dir, ATLAS_LINK_LOCAL: "1" }); // o teste do atlas_trazer lê um site falso em 127.0.0.1
   mcp = new Client({ name: "teste", version: "0" });
   await mcp.connect(new StdioClientTransport({ command: process.execPath, args: [join(RAIZ, "scripts", "atlas-mcp.mjs")], env: { ...process.env, ATLAS_URL: S.base } }));
 });
@@ -22,9 +22,9 @@ after(async () => { await mcp?.close(); await S?.parar(); rmSync(dir, { recursiv
 
 const chama = async (name, args = {}) => { const r = await mcp.callTool({ name, arguments: args }); return { erro: !!r.isError, txt: r.content[0].text }; };
 
-test("lists the ten tools", async () => {
+test("lists the eleven tools", async () => {
   const nomes = (await mcp.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(nomes, ["atlas_buscar", "atlas_direcao", "atlas_em_aberto", "atlas_marca", "atlas_marcas", "atlas_mover_tarefa", "atlas_referencias_brief", "atlas_registrar_decisao", "atlas_responder", "atlas_sugerir"]);
+  assert.deepEqual(nomes, ["atlas_buscar", "atlas_direcao", "atlas_em_aberto", "atlas_marca", "atlas_marcas", "atlas_mover_tarefa", "atlas_referencias_brief", "atlas_registrar_decisao", "atlas_responder", "atlas_sugerir", "atlas_trazer"]);
 });
 test("atlas_marca summarizes vetoes, taste and open questions", async () => {
   const r = JSON.parse((await chama("atlas_marca", { marca: "orla" })).txt);
@@ -80,4 +80,19 @@ test("suggest, accept (becomes a decision tied to its base), discard (remembered
 test("in-app suggest without AI configured says so instead of failing", async () => {
   const r = await fetch(`${S.base}/api/mapa/orla/sugerir`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   if (r.status === 400) assert.equal((await r.json()).codigo, "semIA");
+});
+
+test("atlas_trazer: brings a page as a reference, returns relations, links only what it is told", async () => {
+  const { createServer } = await import("node:http");
+  const site = createServer((req, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end('<meta property="og:title" content="Praia de pedra clara"><meta property="og:description" content="Areia, pedra e mar">'); });
+  await new Promise((ok) => site.listen(0, "127.0.0.1", ok));
+  try {
+    const url = `http://127.0.0.1:${site.address().port}/p`;
+    const a = JSON.parse((await chama("atlas_trazer", { marca: "orla", url })).txt);
+    assert.equal(a.no.titulo, "Praia de pedra clara"); assert.deepEqual(a.ligadas, []); assert.ok(Array.isArray(a.relacoes));
+    const alvo = a.relacoes[0]?.id || JSON.parse(readFileSync(join(dir, "dados", "orla.json"), "utf8")).nos.find((n) => n.tipo === "projeto" || n.tipo === "elemento")?.id;
+    const b = JSON.parse((await chama("atlas_trazer", { marca: "orla", url, ligar: [alvo] })).txt);
+    assert.equal(b.jaEstava, true, "a segunda chamada não duplica"); assert.deepEqual(b.ligadas, [alvo]);
+    assert.ok((await chama("atlas_trazer", { marca: "orla", url: "file:///etc/passwd" })).erro);
+  } finally { await new Promise((ok) => site.close(ok)); }
 });
