@@ -806,5 +806,6 @@
   "usage.t.extrair": "Decisões extraídas",
   "usage.t.sugerir": "Direção sugerida",
   "usage.credits1": "crédito",
-  "usage.actions1": "ação"
+  "usage.actions1": "ação",
+  "usage.notCharged": "IA da Visant, sem cobrança (conta admin ou imagem repetida)"
 }

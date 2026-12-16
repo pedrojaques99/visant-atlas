@@ -806,5 +806,6 @@
   "usage.t.extrair": "Decisions extracted",
   "usage.t.sugerir": "Direction suggested",
   "usage.credits1": "credit",
-  "usage.actions1": "action"
+  "usage.actions1": "action",
+  "usage.notCharged": "Visant AI, not charged (admin account or repeated image)"
 }
