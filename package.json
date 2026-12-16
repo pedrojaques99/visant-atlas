@@ -22,7 +22,9 @@
     "mcp:entrar": "node scripts/mcp-entrar.mjs",
     "exportar": "node scripts/exportar.mjs",
     "vendor:libs": "node scripts/vendor-libs.mjs",
-    "imagens": "node scripts/imagens.mjs"
+    "imagens": "node scripts/imagens.mjs",
+    "lint": "eslint .",
+    "perf": "node scripts/perf.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
@@ -50,8 +52,11 @@
     "@leeoniya/ufuzzy": "1.0.19",
     "d3-force": "3.0.1",
     "dompurify": "^3.5.1",
+    "eslint": "^9.39.5",
     "force-graph": "1.49.6",
+    "globals": "^16.5.0",
     "marked": "^16.4.2",
+    "playwright": "^1.56.0",
     "sortablejs": "1.15.7",
     "tinykeys": "4.0.1"
   }
