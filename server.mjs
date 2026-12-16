@@ -25,6 +25,7 @@ import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags,
 import { sugerir as sugerirRefs, tituloDeArquivo } from "./scripts/sugerir-refs.mjs";
 import { soltar, guardar, IMAGENS } from "./scripts/soltar.mjs";
 import { lerLink } from "./scripts/link.mjs";
+import { medir, registrar, lerUso, resumoUso } from "./scripts/uso.mjs";
 import { relacoesSugeridas, tipoLigacao } from "./scripts/relacoes.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
@@ -483,6 +484,8 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     const proibido = (perm) => !!perm && !q.permite.has(perm) && json(res, 403, { erro: `Seu acesso não permite isto (${perm}).` });
     // dono na máquina: resposta inteira do cache; qualquer outro: a mesma resposta podada pro que pode ver
     const euPessoa = (b) => q.pessoa || (local ? (b.pessoas || []).find((x) => x.papel === "dono")?.id || null : null); // o dono (na máquina ou entrado na nuvem) é a pessoa "dono" do board
+    // uso e gasto (PLAN-uso.md): quem pediu, pelo nome do board quando há pessoa
+    const usoMeta = (tipo, mapa, extra) => { const b = board(), id = euPessoa(b); return { tipo, mapa, quem: (b.pessoas || []).find((x) => x.id === id)?.nome || (() => { const c = entrar.conta(req); return c?.nome || c?.usuario; })() || id || q.nome || q.cargo, cargo: q.cargo, ...extra }; };
     const entregue = (slug, mp) => { const v = aplicarNotas(mp, lerNotas(), slug); return local ? v : podarMapa(v, q); };
     const servirMapa = (pk) => (local ? entregar(req, res, pk) : json(res, 200, podarMapa(JSON.parse(pk.buf), q)));
     if (req.method !== "GET" && req.method !== "HEAD") {
@@ -569,6 +572,12 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       return json(res, 200, { ...quemDe(q), eu: euPessoa(board()), pessoas: pessoas.map((x) => ({ id: x.id, nome: x.nome })), local: local && !NUVEM, convida: !!local, ...(NUVEM && { nuvem: true, workspace: basename(ws().raiz), meu: idWorkspace(sub) }), previa: previa ? { como: previa.como, de: quemDe(previa.de) } : null,
         opcoesPrevia: (previa?.de || q).permite.has("previa") ? opcoesPrevia(lerAcessos(), nomeDe) : [] });
     }
+    // uso e gasto (PLAN-uso.md): admin (ou o dono na máquina) vê o workspace inteiro; os outros, só o próprio uso
+    if (p === "/api/uso" && req.method === "GET") {
+      const dias = Math.min(366, Math.max(1, parseInt(url.searchParams.get("dias")) || 30)), todos = local || q.cargo === "admin";
+      const eu = usoMeta("", "").quem, evs = lerUso({ dias }).filter((x) => todos || x.quem === eu);
+      return json(res, 200, { dias, todos, eu, ...resumoUso(evs), recentes: evs.slice(-40).reverse() });
+    }
     // ícone de cada categoria (tipo → nome no Phosphor), em dados/_icones.json
     if (p === "/api/icones" && req.method === "GET") return json(res, 200, lerIcones());
     // ---------- notas: renomear, marcar, grifar, ocultar, comentar (scripts/notas.mjs) ----------
@@ -649,7 +658,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
         try { await comToken(); } catch { return json(res, 401, { erro: "Entre com a sua conta da Visant para ler as imagens com IA.", codigo: "semSessao" }); }
         leitor = leitorVisant(comToken);
       } else leitor = leitorClaude(); // local: o Claude Code da máquina, na assinatura de quem usa (sem API)
-      const r = await lerTags(lista, leitor, { forcar: !!(so && pedido.forcar) }).catch((e) => ({ lidas: 0, faltam: lista.length, erro: e.codigo || e.message }));
+      const r = await medir(usoMeta("imagens:ler", m[1], { provedor: NUVEM ? "visant" : "claude" }), () => lerTags(lista, leitor, { forcar: !!(so && pedido.forcar) }).catch((e) => ({ lidas: 0, faltam: lista.length, erro: e.codigo || e.message })));
       memo().clear();
       return json(res, r.erro && !r.lidas ? (r.erro === "semCreditos" ? 402 : r.erro === "semSessao" ? 401 : r.erro === "semClaude" ? 424 : 502) : 200, { ...r, total: lista.length, por: NUVEM ? "visant" : "claude" });
     }
@@ -675,7 +684,7 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
             const tk = ws().tokenVisant || (() => entrar.tokenPara(req));
             const comToken = async () => { const x = await tk(); if (!x) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" }); return x; };
             const perguntar = NUVEM ? (x) => visantJson(comToken, x) : (x) => claudeJson({ ...x, sistema: "Você faz fichas de leitura para um estúdio de branding.", prazo: 300000 });
-            const r = await soltar({ slug: m[1], pastaNotas: notasDe(m[1]), nome, buf, liga, perguntar }); memo().clear();
+            const r = await medir(usoMeta("trazer:pdf", m[1], { itens: 1 }), () => soltar({ slug: m[1], pastaNotas: notasDe(m[1]), nome, buf, liga, perguntar })); memo().clear();
             return json(res, 200, { pdf: true, nos: r.nos, erro: r.erro, relacoes: [] });
           }
           if (!IMAGENS.includes(extname(nome).toLowerCase())) return json(res, 415, { erro: "Esse arquivo não entra (imagem ou PDF).", codigo: "naoSuportado" });
@@ -697,9 +706,10 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
         }
         if (no.img) await lerPaletas([{ img: no.img }]).catch(() => {});
         memo().clear();
+        registrar({ ...usoMeta(item.url ? "trazer:link" : "trazer:arquivo", m[1]), itens: 1, ok: true, ...(ja && { duplicado: true }) });
         const completo = mapaCompleto(m[1]);
         return json(res, 200, { no: completo.nos.find((n) => n.id === no.id) || no, duplicado: !!ja, relacoes: relacoesSugeridas(completo.nos.find((n) => n.id === no.id) || no, completo) });
-      } catch (e) { return json(res, e.codigo === "enderecoInterno" || e.codigo === "linkInvalido" ? 400 : e.codigo === "privado" ? 422 : e.codigo === "naoSuportado" ? 415 : e.codigo === "grande" ? 413 : e.status || 502, { erro: e.message, codigo: e.codigo }); }
+      } catch (e) { registrar({ ...usoMeta("trazer", m[1]), ok: false, erro: e.codigo || String(e.message).slice(0, 80) }); return json(res, e.codigo === "enderecoInterno" || e.codigo === "linkInvalido" ? 400 : e.codigo === "privado" ? 422 : e.codigo === "naoSuportado" ? 415 : e.codigo === "grande" ? 413 : e.status || 502, { erro: e.message, codigo: e.codigo }); }
     }
     // relações sugeridas de um nó (de novo, depois que a IA leu as tags)
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/relacoes\/([^/]+)$/)) && req.method === "GET") {
@@ -783,11 +793,11 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
         const tk = ws().tokenVisant || (() => entrar.tokenPara(req));
         const comToken = async () => { const x = await tk(); if (!x) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" }); return x; };
         const perguntar = NUVEM ? (x) => visantJson(comToken, x) : (x) => claudeJson({ ...x, sistema: "Você faz fichas de leitura para um estúdio de branding.", prazo: 300000 });
-        const r = await soltar({ slug: m[1], pastaNotas: notasDe(m[1]), nome, buf, liga, perguntar });
+        const r = await medir(usoMeta(/\.pdf$/i.test(nome) ? "soltar:pdf" : "soltar:imagem", m[1], { itens: 1 }), () => soltar({ slug: m[1], pastaNotas: notasDe(m[1]), nome, buf, liga, perguntar }));
         if (r.img) { // imagem: paleta já (local, de graça); tags já só no local (assinatura de quem usa); na nuvem fica pro "Ler as imagens com IA"
           const lista = [{ img: r.img, titulo: nome, tipo: "nota" }];
           await lerPaletas(lista).catch(() => {});
-          if (!NUVEM) r.tags = !(await lerTags(lista, leitorClaude()).catch((e) => ({ erro: e.message }))).erro;
+          if (!NUVEM) r.tags = !(await medir(usoMeta("imagens:ler", m[1], { provedor: "claude" }), () => lerTags(lista, leitorClaude()).catch((e) => ({ erro: e.message })))).erro;
         }
         memo().clear();
         return json(res, 200, { ...r, por: NUVEM ? "visant" : "claude" });
@@ -850,13 +860,13 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/extrair$/)) && req.method === "POST") {
       const mapa = lerMapa(m[1]); const { texto, origem } = await corpo(req);
       if (!texto?.trim()) return json(res, 400, { erro: "cole algum texto" });
-      const novas = await extrair(mapa, texto, origem);
+      const novas = await medir(usoMeta("extrair", m[1]), () => extrair(mapa, texto, origem));
       mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: entregue(m[1], mapa) });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/sugerir$/)) && req.method === "POST") {
       if (!iaPronta()) return json(res, 400, { erro: "Nenhuma IA configurada no Atlas", codigo: "semIA" });
       const mapa = lerMapa(m[1]), { eixo } = await corpo(req);
-      const novas = await sugerir(mapa, eixoValido(eixo) ? eixo : null);
+      const novas = await medir(usoMeta("sugerir", m[1]), () => sugerir(mapa, eixoValido(eixo) ? eixo : null));
       mapa.pendentes = [...(mapa.pendentes || []), ...novas]; gravarMapa(m[1], mapa); return json(res, 200, { novas, mapa: entregue(m[1], mapa) });
     }
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/sugestao$/)) && req.method === "POST") { // o agente (MCP) sugere; a pessoa aceita na árvore

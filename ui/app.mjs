@@ -11,6 +11,7 @@ import { COR_GRIFO } from "/ui/notas.mjs";
 import { ligarNavegacao } from "/ui/navegar.mjs";
 import { criarHistorico } from "/ui/historico.mjs"; // Ctrl+Z / Ctrl+Shift+Z: uma pilha pro mapa inteiro
 import { painelNota, ICONE_SUB } from "/ui/cerebro.mjs"; // segundo cérebro: notas .md no painel
+import { criarUso } from "/ui/uso.mjs"; // uso e gasto: IA e ingestão por membro, tipo, mapa e dia
 import { criarFila, urlsDe } from "/ui/trazer.mjs"; // trazer mídia e link: fila com leitura e relações sugeridas
 import { DIMS, PRAZOS, passa, passaDim, casaTexto, quantos, mesclar, agrupar as agruparDem, AGRUPAR, ORDENAR } from "/ui/filtros.mjs";
 
@@ -2437,6 +2438,7 @@ G.onEngineStop(() => {
   const trocaWs = wss.length > 1 ? `<div class="wsLista" role="group" aria-label="${esc(t("account.workspaces"))}"><small>${esc(t("account.workspaces"))}</small>${cru(wss.map((w) => `<button type="button" role="menuitemradio" aria-checked="${esc(w.id === EU.workspace)}" data-ws="${esc(w.id)}"><img data-icon="${w.meu ? "ph:house" : "ph:buildings"}" alt="" /><span>${esc(w.meu ? t("account.myWs") : w.nome)}${w.cargo ? `<small>${esc(w.cargo)}</small>` : ""}</span></button>`).join(""))}</div>` : "";
   const itens = [
     trocaWs,
+    r?.conta || dono ? item("btnUso", "ph:chart-bar", t("usage.title")) : "",
     dono ? item("btnZip", "ph:download-simple", t("account.zip")) : "",
     dono ? item("btnImportar", "ph:upload-simple", t("account.import")) : "",
     fora && !trocaWs ? item("btnMeu", "ph:house", t("account.mine")) : "",
@@ -2486,6 +2488,7 @@ G.onEngineStop(() => {
     if (x?.ok) location.href = "/"; else toast(t("account.wsFail"));
   }));
   if (fora && $("btnMeu")) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
+  $("btnUso") && ($("btnUso").onclick = () => { painel.hidden = true; gatilho?.setAttribute("aria-expanded", "false"); criarUso({ t, esc, cru, dialogo, toast }).abrir(); });
   if (r?.conta) $("btnSair").onclick = async () => { await fetch("/api/auth/visant/sair", { method: "POST" }).catch(() => {}); location.reload(); };
   if (dono) {
     $("btnZip").onclick = () => { location.href = "/api/workspace/zip"; };
