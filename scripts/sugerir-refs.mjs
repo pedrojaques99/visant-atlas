@@ -70,7 +70,7 @@ export function afinidadeCor(cores = [], paleta = []) {
   cores.slice(0, 5).forEach((c, i) => { const p = 1 / (i + 1), d = Math.min(...paleta.map((x) => distancia(x.cor, c))); s += p * Math.max(0, 1 - d / 160); w += p; });
   return s / w;
 }
-const serieDe = (n) => sem(n.original || n.titulo).replace(/\.[a-z]+$/, "").replace(/[_-]+/g, " ").replace(/\b(preview|mockups?|copy|final|media)\b/g, " ").replace(/\d+/g, " ").replace(/\s+/g, " ").trim();
+export const serieDe = (n) => sem(n.original || n.titulo).replace(/\.[a-z]+$/, "").replace(/[_-]+/g, " ").replace(/\b(preview|mockups?|copy|final|m[ée]dia)\b/g, " ").replace(/\d+/g, " ").replace(/\s+/g, " ").trim();
 
 /**
  * Referências da `biblioteca` (mapa com nós tipo "referencia", imgTags/imgCores/imgDescricao aplicados) que combinam
@@ -108,4 +108,21 @@ export function sugerir(marca, biblioteca, { n = 24, porSerie = 2 } = {}) {
     if (saida.length >= n) break;
   }
   return saida;
+}
+
+/** Título legível de um nome de arquivo: "HM_PRINT_035preview.jpg" → "HM Print 035". */
+export function tituloDeArquivo(nome) {
+  const t = String(nome || "").replace(/\.[a-z0-9]{2,4}$/i, "").replace(/[_-]+/g, " ").replace(/(preview|mockups?|copy|final|m[ée]dia)\b/gi, " ").replace(/\s+/g, " ").trim();
+  return t.replace(/\b([A-Za-zÀ-ÿ]{4,})\b/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase()) || String(nome || "");
+}
+/**
+ * Referências sem nicho da Visant (`_nicho === "sem nicho"`) agrupadas pela série do nome do arquivo: série com `minimo`+
+ * vira o nicho (com nome legível); o resto fica em "sem nicho". Muda os nós no lugar; devolve quantas ganharam série.
+ */
+export function agruparSemNicho(nos, { minimo = 3 } = {}) {
+  const soltos = nos.filter((n) => n._nicho === "sem nicho"), por = new Map();
+  for (const n of soltos) { const k = serieDe(n); if (k.length >= 3) por.set(k, [...(por.get(k) || []), n]); }
+  let k = 0; // nome do grupo sem número na ponta: "12 Blend Coffee 03" → "Blend Coffee"
+  for (const [, grupo] of por) if (grupo.length >= minimo) { const nome = tituloDeArquivo(grupo[0].original || grupo[0].titulo).replace(/^\d+\s+|\s*\d+\s*$/g, "").trim(); for (const n of grupo) { n._nicho = nome; k++; } }
+  return k;
 }

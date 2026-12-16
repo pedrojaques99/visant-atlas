@@ -48,3 +48,12 @@ test("rotas: sugestões, levar pra marca (sem duplicar) e tag editada à mão", 
     assert.equal((await patch("/midia/roane/outra.jpg", { material: ["x"] })).status, 404, "só imagem do mapa");
   } finally { await s.parar(); }
 });
+
+test("sem nicho: série do arquivo vira grupo (3+), título legível", async () => {
+  const { agruparSemNicho, tituloDeArquivo } = await import("../scripts/sugerir-refs.mjs");
+  assert.equal(tituloDeArquivo("HM_PRINT_035preview.jpg"), "HM Print 035");
+  assert.equal(tituloDeArquivo("12-blend-coffee-mockup Média"), "12 Blend Coffee");
+  const nos = [...[1, 2, 3, 4].map((i) => ({ original: `HM PRINT 00${i}preview`, _nicho: "sem nicho" })), { original: "solta.png", _nicho: "sem nicho" }, { original: "HM PRINT 009", _nicho: "tech" }];
+  assert.equal(agruparSemNicho(nos), 4);
+  assert.deepEqual(nos.map((n) => n._nicho), ["HM Print", "HM Print", "HM Print", "HM Print", "sem nicho", "tech"]);
+});
