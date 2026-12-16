@@ -53,7 +53,7 @@ function interpolacaoSegura(e) {
 }
 
 test("every ${…} in a page template that builds HTML goes through an approved helper", () => {
-  const arquivos = ["app.mjs", "direcao.mjs", "boot.js", "filtros-ui.mjs", "acoes.mjs", "ranque.mjs", "paleta.mjs", "menu-contexto.mjs", "ajuda.mjs", "camadas.mjs", "camada-dom.mjs"];
+  const arquivos = ["app.mjs", "direcao.mjs", "boot.js", "filtros-ui.mjs", "acoes.mjs", "ranque.mjs", "paleta.mjs", "menu-contexto.mjs", "ajuda.mjs", "camadas.mjs", "camada-dom.mjs", "trazer.mjs"];
   const cruas = [];
   for (const a of arquivos) {
     const ts = templates(readFileSync(join(RAIZ, "ui", a), "utf8"));

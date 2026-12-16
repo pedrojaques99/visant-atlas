@@ -22,8 +22,10 @@ import { aplicarNotas, mudar as mudarNota, comentar, descomentar, chaveValida, m
 import { sincronizar } from "./scripts/sync-board.mjs";
 import { pastaNotas, lerCerebro, arquivosDoCerebro, aplicarCerebro, gravarNota, apagarNota, restaurarNota, idNota } from "./scripts/cerebro.mjs";
 import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags, leitorVisant, leitorClaude, arqImagens, claudeJson, visantJson, editarTags, lerImagens } from "./scripts/imagens.mjs";
-import { sugerir as sugerirRefs } from "./scripts/sugerir-refs.mjs";
-import { soltar } from "./scripts/soltar.mjs";
+import { sugerir as sugerirRefs, tituloDeArquivo } from "./scripts/sugerir-refs.mjs";
+import { soltar, guardar, IMAGENS } from "./scripts/soltar.mjs";
+import { lerLink } from "./scripts/link.mjs";
+import { relacoesSugeridas, tipoLigacao } from "./scripts/relacoes.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
 const PORTA = process.env.PORT ? Number(process.env.PORT) : 5208; // 0 = porta livre (testes)
@@ -245,6 +247,9 @@ const imagensRemotas = (slug) => {
   let v = new Set(); try { if (f) v = new Set(lerMapa(slug).nos.map((n) => n.img).filter((x) => /^https:/.test(x || ""))); } catch {}
   memo().set(`remotas:${slug}`, { sig, v }); return v;
 };
+const slugDe = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+/** O mapa como a tela vê (notas, conceitos, leitura das imagens aplicados): base das relações sugeridas. */
+const mapaCompleto = (slug) => aplicarImagens(aplicarNotas(aplicarCerebro(lerMapa(slug), lerCerebro(pastaNotas(ws().raiz, slug))), lerNotas(), slug));
 // a biblioteca de referências do workspace: o mapa (que não é a própria marca) com mais nós "referencia", se tiver 50+
 const bibliotecaPadrao = (slug) => {
   const c = memo().get("biblioteca"), sig = assinatura(todosDados());
@@ -647,6 +652,88 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
       const r = await lerTags(lista, leitor, { forcar: !!(so && pedido.forcar) }).catch((e) => ({ lidas: 0, faltam: lista.length, erro: e.codigo || e.message }));
       memo().clear();
       return json(res, r.erro && !r.lidas ? (r.erro === "semCreditos" ? 402 : r.erro === "semSessao" ? 401 : r.erro === "semClaude" ? 424 : 502) : 200, { ...r, total: lista.length, por: NUVEM ? "visant" : "claude" });
+    }
+    // ---------- trazer: uma porta pra mídia e link (PLAN-ingestao.md) ----------
+    // arquivo (x-arquivo) ou { url }: cria o nó já classificado, lê a paleta e devolve as relações sugeridas.
+    // O PDF segue o caminho do soltar (fonte + citações). A IA lê as tags depois, pela rota de imagens (a fila chama sozinha).
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/trazer$/)) && req.method === "POST") {
+      if (m[1] === "agencia" || !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
+      if (proibido("capturar")) return;
+      const liga = String(req.headers["x-liga"] || "").slice(0, 200) || undefined;
+      try {
+        let item; // { titulo, texto, fonte, url, img, buf, nome }
+        if (String(req.headers["content-type"] || "").includes("application/json")) {
+          const d = await corpo(req), l = await lerLink(d.url, { permitirLocal: process.env.ATLAS_LINK_LOCAL === "1" && !NUVEM });
+          item = { titulo: l.titulo, texto: l.descricao, fonte: l.site, url: l.url, img: l.img, buf: l.img ? null : l.buf, nome: l.titulo };
+          if (l.tipo === "imagem" && !l.img) item.nome = `${l.site}.jpg`;
+        } else {
+          const nome = decodeURIComponent(String(req.headers["x-arquivo"] || "")).slice(0, 200);
+          if (!nome) return json(res, 400, { erro: "falta o nome do arquivo" });
+          const buf = await corpoBruto(req, MB(process.env.ATLAS_MAX_SOLTAR_MB, 40), 120_000);
+          if (/\.pdf$/i.test(nome)) { // PDF: o caminho de sempre (fonte + citações)
+            conferir();
+            const tk = ws().tokenVisant || (() => entrar.tokenPara(req));
+            const comToken = async () => { const x = await tk(); if (!x) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" }); return x; };
+            const perguntar = NUVEM ? (x) => visantJson(comToken, x) : (x) => claudeJson({ ...x, sistema: "Você faz fichas de leitura para um estúdio de branding.", prazo: 300000 });
+            const r = await soltar({ slug: m[1], pastaNotas: notasDe(m[1]), nome, buf, liga, perguntar }); memo().clear();
+            return json(res, 200, { pdf: true, nos: r.nos, erro: r.erro, relacoes: [] });
+          }
+          if (!IMAGENS.includes(extname(nome).toLowerCase())) return json(res, 415, { erro: "Esse arquivo não entra (imagem ou PDF).", codigo: "naoSuportado" });
+          item = { titulo: tituloDeArquivo(nome), texto: "", fonte: "Trazida por arquivo", buf, nome };
+        }
+        conferir();
+        const mapa = lerMapa(m[1]), raiz = mapa.nos.find((n) => n.raiz);
+        if (item.buf) item.img = guardar(m[1], item.nome, item.buf);
+        const ja = mapa.nos.find((n) => (item.url && n.url === item.url) || (item.img && n.img === item.img));
+        let no = ja;
+        if (!no) {
+          const base = slugDe(item.titulo).slice(0, 40) || "item";
+          no = { id: `trz-${base}-${Date.now().toString(36)}`, tipo: "referencia", titulo: item.titulo, ...(item.texto && { texto: item.texto }), fonte: item.fonte, ...(item.url && { url: item.url }), ...(item.img && { img: item.img }), trazido: new Date().toISOString().slice(0, 10) };
+          const alvo = liga && mapa.nos.find((n) => n.id === liga);
+          mapa.nos.push(no);
+          if (alvo) mapa.arestas.push({ de: no.id, para: alvo.id, tipo: tipoLigacao(alvo) });
+          else if (raiz) mapa.arestas.push({ de: no.id, para: raiz.id, tipo: "inspira" }); // provisória: sai quando a pessoa confirma onde mora
+          gravarMapa(m[1], mapa);
+        }
+        if (no.img) await lerPaletas([{ img: no.img }]).catch(() => {});
+        memo().clear();
+        const completo = mapaCompleto(m[1]);
+        return json(res, 200, { no: completo.nos.find((n) => n.id === no.id) || no, duplicado: !!ja, relacoes: relacoesSugeridas(completo.nos.find((n) => n.id === no.id) || no, completo) });
+      } catch (e) { return json(res, e.codigo === "enderecoInterno" || e.codigo === "linkInvalido" ? 400 : e.codigo === "naoSuportado" ? 415 : e.codigo === "grande" ? 413 : e.status || 502, { erro: e.message, codigo: e.codigo }); }
+    }
+    // relações sugeridas de um nó (de novo, depois que a IA leu as tags)
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/relacoes\/([^/]+)$/)) && req.method === "GET") {
+      if (m[1] === "agencia" || !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
+      const completo = mapaCompleto(m[1]), no = completo.nos.find((n) => n.id === decodeURIComponent(m[2]));
+      if (!no) return json(res, 404, { erro: "nó não existe" });
+      return json(res, 200, { no, relacoes: relacoesSugeridas(no, completo) });
+    }
+    // grava as ligações confirmadas na fila: { de, para: [ids] }; tira a ligação provisória com a raiz
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/ligar$/)) && req.method === "POST") {
+      if (m[1] === "agencia" || !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
+      if (proibido("capturar")) return;
+      const d = await corpo(req); conferir();
+      const mapa = lerMapa(m[1]), de = mapa.nos.find((n) => n.id === d.de), raiz = mapa.nos.find((n) => n.raiz);
+      if (!de) return json(res, 404, { erro: "nó não existe" });
+      const feitas = [];
+      for (const id of (Array.isArray(d.para) ? d.para : []).slice(0, 12)) {
+        const alvo = mapa.nos.find((n) => n.id === id); if (!alvo || alvo.id === de.id) continue;
+        if (!mapa.arestas.some((a) => (a.de === de.id && a.para === alvo.id) || (a.de === alvo.id && a.para === de.id))) mapa.arestas.push({ de: de.id, para: alvo.id, tipo: tipoLigacao(alvo) });
+        feitas.push(alvo.id);
+      }
+      if ((feitas.length || d.conceito) && raiz) mapa.arestas = mapa.arestas.filter((a) => !(a.de === de.id && a.para === raiz.id));
+      gravarMapa(m[1], mapa); memo().clear();
+      return json(res, 200, { ligadas: feitas });
+    }
+    // reclassificar o que entrou: referência ↔ peça (o resto do tipo vem de onde o nó nasce)
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/no\/([^/]+)\/tipo$/)) && req.method === "PATCH") {
+      if (m[1] === "agencia" || !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
+      if (proibido("capturar")) return;
+      const d = await corpo(req); conferir();
+      const mapa = lerMapa(m[1]), no = mapa.nos.find((n) => n.id === decodeURIComponent(m[2]));
+      if (!no || !["referencia", "peca"].includes(no.tipo) || !["referencia", "peca"].includes(d.tipo)) return json(res, 400, { erro: "só referência ↔ peça" });
+      no.tipo = d.tipo; gravarMapa(m[1], mapa); memo().clear();
+      return json(res, 200, { no });
     }
     // tags de uma imagem editadas à mão (ação rápida do painel)
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/imagem$/)) && req.method === "PATCH") {

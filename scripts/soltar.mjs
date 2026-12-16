@@ -3,7 +3,7 @@
 //   PDF    → guardado na mídia + nota "fonte" (título, autor, ano, resumo, tags) + uma nota "citação" por trecho que vale guardar,
 //            cada citação (título = o começo do trecho) ligada à fonte por [[título]]. O texto sai do PDF aqui (unpdf, pdf.js); quem lê é o `perguntar`
 //            (local: o Claude Code de quem usa; nuvem: a IA da Visant). Sem leitura, a fonte entra só com o começo do texto.
-import { mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, extname } from "node:path";
 import { ws } from "./lugar.mjs";
 import { gravarNota, idNota } from "./cerebro.mjs";
@@ -15,8 +15,9 @@ const limpaNome = (s) => String(s).normalize("NFC").replace(/\.{2,}/g, ".").repl
 export function guardar(pasta, nome, buf) {
   const ext = extname(nome).toLowerCase(), base = limpaNome(nome.slice(0, nome.length - ext.length));
   const dir = join(ws().midia, pasta, "notas"); mkdirSync(dir, { recursive: true });
-  let f = `${base}${ext}`, i = 2; while (existsSync(join(dir, f))) f = `${base} ${i++}${ext}`;
-  writeFileSync(join(dir, f), buf);
+  let f = `${base}${ext}`, i = 2;
+  while (existsSync(join(dir, f))) { if (readFileSync(join(dir, f)).equals(buf)) break; f = `${base} ${i++}${ext}`; } // o mesmo arquivo de novo: reaproveita (o nó duplicado é pego pelo img)
+  if (!existsSync(join(dir, f))) writeFileSync(join(dir, f), buf);
   return `/midia/${pasta}/notas/${f.split("/").map(encodeURIComponent).join("/")}`;
 }
 

@@ -1,63 +1,61 @@
-# Plano: segundo cérebro no Atlas (referências, citações, ideias, diário, imagens)
+# Trazer mídia e links pro mapa: uma porta, pipeline inteligente, relações sugeridas
 
-Pedido do dono (14/12/26): cada pessoa usa do jeito que quiser, como no Obsidian. Referências, citações, ideias, checklists, diários e imagens ficam relacionados entre si, no computador e na nuvem. Solta um livro ou PDF e o Atlas já lê, taggeia e preenche os metadados.
+Pedido: "facilite a ui ux do user ingest media e links com categorizacao e analise completa em seguida pipeline inteligente e com rotas e relacionais".
 
-## Decisão: formato aberto, sem depender do Obsidian
+## Hoje (levantado em 16/12/26)
 
-- **O núcleo é do Atlas.** Editor, mapa, leitura de arquivos, busca, nuvem e permissões funcionam sem nenhum app de fora.
-- **O formato é o mesmo que o Obsidian lê.** Cada item é um arquivo `.md` com cabeçalho YAML (frontmatter) e ligações `[[assim]]`, numa pasta por projeto. Quem já usa Obsidian aponta o app para a mesma pasta e pronto. Essa compatibilidade não custa código extra: é só o formato.
-- **Não misturar.** O Atlas não tenta entender os plugins do Obsidian (Dataview, Canvas, Tasks). Ele lê o Markdown padrão, o cabeçalho e as ligações. O que for de plugin fica intocado no arquivo e é mostrado como texto.
-- **Não ser intrusivo.** As chaves que o Atlas escreve no cabeçalho começam com `atlas_` (por exemplo `atlas_tags`, `atlas_fonte`). Ele nunca reescreve o corpo que a pessoa escreveu.
+- Só arquivo entra (soltar ou Ctrl+V de imagem). **Link nenhum**: colar URL ou texto no mapa não faz nada.
+- Imagem solta vira sempre **nota/ideia**, nunca referência ou peça, e não dá pra reclassificar.
+- Cai na **raiz** se não for solta em cima de um nó. Nada pergunta projeto ou conceito.
+- **Um por vez**, com um toast por arquivo; um lote de PDFs trava por minutos.
+- A IA lê a imagem num passo separado e manual (na nuvem).
+- As tags **não viram relação**: nada sugere "parecida com", "do projeto X" ou "do conceito Y".
+- O modo Design (o moodboard) não aceita soltar arquivo.
 
-Por que arquivos e não só um banco de dados: a pessoa é dona dos dados, funciona sem internet, dá para versionar no git, nada se perde se o Atlas sumir, e a integração com o Obsidian vem de graça. O banco é um **índice** derivado dos arquivos (refeito a qualquer hora), nunca a fonte.
+## Uma porta só: "Trazer"
 
-## Tipos de item (todos `.md`, o tipo vai no cabeçalho)
+Soltar ou colar (arquivo, vários arquivos, URL, várias URLs) em qualquer lugar: no grafo, no Design ou no botão **Trazer** do dock. Abre uma **fila** à direita, com um cartão por item:
 
-| Tipo | Exemplo | Liga com |
-|---|---|---|
-| fonte | livro, PDF, artigo, link | citações, imagens |
-| citação | trecho com página | fonte, ideias, decisões |
-| ideia | nota solta | qualquer item |
-| diário | um dia | o que foi tocado no dia |
-| checklist | `- [ ]` padrão do Markdown | projeto, tarefa do board |
-| imagem | arquivo na pasta `midia/` com nota ao lado | fonte, decisão |
+```
+[thumb]  Bontempo — loja BH            ● lendo…  ✓ paleta  ✓ tags
+         Referência ▾  (Peça · Nota)
+         Ligar a:  [✓ Projeto Loja]  [✓ Conceito Caleidoscópio]  [ Ref. "Madeira escura" ]
+                                                     [Pronto]   [×]
+```
 
-As decisões de marca que já existem no Atlas continuam como estão. Elas só ganham ligação com esses itens.
+1. **Receber**: o arquivo ou a URL entra e o cartão aparece na hora, com thumb.
+2. **Classificar** (padrão inteligente, um clique pra trocar):
+   - imagem: Referência;
+   - PDF: Fonte (com as citações, como hoje);
+   - link de página: Referência (com a imagem e o título da página);
+   - link direto de imagem: Referência.
+3. **Analisar**: paleta sempre (local, de graça), e descrição e tags pela IA, que lê sozinha logo em seguida, sem botão. Local: Claude Code. Nuvem: IA da Visant, no crédito de quem traz; sem crédito o item entra sem tags e o cartão diz isso.
+4. **Relacionar**: o servidor sugere ligações a projeto, conceito, elemento e referências parecidas, com o motivo ("madeira · paleta próxima"). As mais fortes já vêm marcadas.
+5. **Confirmar**: "Pronto" grava as ligações marcadas. Fechar a fila sem confirmar deixa o item ligado à raiz, como hoje.
 
-## Onde fica
+## Rotas
 
-- **No computador:** `workspace/notas/<projeto>/*.md` e `workspace/notas/<projeto>/midia/`. O índice local (SQLite ou o JSON de hoje) é refeito a partir dos arquivos.
-- **Na nuvem:** a mesma pasta, por projeto, com visibilidade privada, do time ou pública (reaproveita `_acessos.json`).
-- **Conflito:** o original de uma fonte (o PDF) nunca muda. Notas de projeto colaborativo são juntadas item por item, e se duas pessoas mexerem no mesmo arquivo, fica a última e guarda-se a anterior.
+| Rota | Faz |
+|---|---|
+| `POST /api/mapa/:slug/trazer` | `{ url }`, ou o arquivo no corpo (`x-arquivo`). Cria o nó já classificado, lê a paleta e devolve `{ no, relacoes }` |
+| `POST /api/mapa/:slug/imagens/ler` + `GET /api/mapa/:slug/relacoes/:id` | A fila pede a leitura da IA pela rota de imagens que já existia (`{ img }`) e depois recalcula as relações com as tags |
+| `POST /api/mapa/:slug/ligar` | `{ de, para: [...] }`: grava as ligações confirmadas (tipo pela dupla: referência→projeto/elemento/peça = `inspira`; referência↔referência = `compartilha`; conceito = o conceito passa a anotar a imagem) |
+| `PATCH /api/mapa/:slug/no/:id/tipo` | `{ tipo }`: referência ↔ peça (`/no/:id` sem sufixo já é a rota do MCP que responde perguntas) |
 
-## Leitura de arquivos (o pedido do livro)
+## Inteligência (sem inventar roda)
 
-O que dá para reaproveitar:
-
-| Peça | Onde | Serve para |
-|---|---|---|
-| `extract_pymupdf.py` | `vsn-agent/hermes-agent/skills/productivity/ocr-and-documents/scripts/` | texto, sumário e imagens no computador, leve |
-| `extract_marker.py` | mesmo lugar | OCR de livro escaneado (~3–5 GB, opcional, oferecido uma vez) |
-| `tokenizePdf`, `parsePdf` | `visantlabs-os/server/lib/` | blocos por página, títulos, imagens (sem IA) |
-| `document-extract`, `pdf-to-images`, `ai-describe-image` | MCP da Visant Labs | o mesmo trabalho na nuvem, com o crédito Visant de quem entrou |
-
-Fluxo: arrastar o arquivo para o projeto. Aparece um item "lendo…" na hora. Sai uma nota de fonte com título, autor, ano, capítulos, tags, resumo e 3 a 5 imagens. As citações viram sugestões que a pessoa aceita ou descarta. No computador é de graça; na nuvem mostra o custo antes e pede um clique.
-
-## Segurança
-
-- O arquivo enviado é lido por um processo separado, com limite de tamanho e de páginas, tipo checado pelo conteúdo e nome saneado.
-- O texto extraído é dado, não instrução para a IA.
-- O token Visant do usuário nunca vai para o workspace.
-- A nuvem só serve um projeto a quem tem acesso a ele. Público é só leitura.
+- **Link**: `open-graph-scraper` (o mais usado; só faz o parse do HTML). Quem busca a página é o nosso `fetch`, com guarda contra SSRF: o host resolvido não pode ser privado, loopback ou link-local (`ipaddr.js`), cada redirecionamento é conferido, com timeout, teto de tamanho e só http(s).
+- **Relações**: `scripts/relacoes.mjs`, puro, reaproveitando o motor das sugestões (`sugerir-refs.mjs`: idf das tags, distância de paleta e os termos em português da marca). Compara o item novo com cada projeto, conceito, elemento e referência do mapa (texto, tags e paleta dos vizinhos de cada um). Devolve as 6 melhores com o motivo.
+- **Imagem do link**: fica como URL https no nó; a tela sempre pede pela `/api/mini` (a mini já só busca imagem que é de um nó do mapa).
+- **Guarda única**: `scripts/link.mjs` (`lerLink`, `baixarImagem`) é o único lugar que busca coisa de terceiro. A leitura de paleta/tags (`bytesDe`) e a miniatura usam o mesmo leitor, porque o `og:image` vem de página alheia. IP escrito no link é conferido antes; nome é conferido no DNS, na hora de conectar. `ATLAS_LINK_LOCAL=1` libera 127.0.0.1 só fora da nuvem, pros testes.
 
 ## Fases
 
-1. **Notas no formato aberto:** pasta por projeto, leitura e escrita de `.md` com cabeçalho e `[[ligações]]`, itens aparecendo no mapa e ligados às decisões, um editor simples no painel. Teste: abrir a mesma pasta no Obsidian e ver tudo.
-2. **Ler PDF no computador:** PyMuPDF gera a nota de fonte e as citações sugeridas; tags pela cascata barata ou sem IA.
-3. **Ler na nuvem com crédito Visant.**
-4. **Projetos privados, do time e públicos na nuvem**, com a junção item por item.
-5. **Opcional:** Marker para escaneados, busca por sentido, diário automático.
+1. **Feito (16/12/26, branch `trazer`)**: rotas `trazer`, `ligar` e reclassificar; o motor de relações; a fila com cartões; colar e soltar URL e arquivo no grafo e no Design; botão Trazer; testes (SSRF, classificação, relações) e verificação ponta a ponta numa cópia do workspace.
+2. Depois: a fila em segundo plano no servidor (fechar a aba não perde); vídeo (YouTube/Vimeo com thumb); Figma; ferramenta MCP `atlas_trazer`.
 
-## Ainda em aberto
-- Formatos além de PDF na fase 2 (EPUB, DOCX, imagem)?
-- Lista de projetos vivos do board: aguardando a tool pedida à sessão do board.
+## O que não muda
+
+- O PDF continua virando fonte com citações (o caminho `soltar` atual, chamado pela fila).
+- Ninguém sem a permissão `capturar` traz nada.
+- Nada vai pra URL pública: a imagem local fica na mídia da marca.
