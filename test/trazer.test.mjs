@@ -89,5 +89,9 @@ test("rotas: trazer link e arquivo, não duplicar, ligar (tira a provisória da 
     assert.equal((await (await fetch(`${s.base}/api/mapa/roane/no/${f.no.id}/tipo`, { method: "PATCH", body: JSON.stringify({ tipo: "peca" }) })).json()).no.tipo, "peca");
     assert.equal((await fetch(`${s.base}/api/mapa/roane/no/pj-loja/tipo`, { method: "PATCH", body: JSON.stringify({ tipo: "peca" }) })).status, 400);
     assert.equal((await (await fetch(`${s.base}/api/mapa/roane/relacoes/${a.no.id}`)).json()).no.id, a.no.id);
+    const uso = await (await fetch(`${s.base}/api/uso?dias=7`)).json();
+    assert.ok(uso.todos, "o dono na máquina vê tudo");
+    assert.ok(uso.tipo.some((x) => x.chave === "trazer:link" && x.acoes >= 2) && uso.tipo.some((x) => x.chave === "trazer:arquivo"), "cada entrada vira uma linha de uso");
+    assert.ok(uso.tipo.some((x) => x.chave === "trazer" && x.falhas >= 1), "a recusa também (arquivo .exe, endereço interno)");
   } finally { await s.parar(); await sem.parar(); await w.parar(); }
 });

@@ -5,6 +5,7 @@
 //   visant    → a API da Visant com o token da conta (Entrar com Visant, escopo generate): gasta créditos da conta.
 //               Na nuvem (ATLAS_MODO=nuvem) é o único: o config da conta e as chaves do servidor não entram.
 // O schema é JSON Schema comum; cada provedor recebe no formato que aceita.
+import { anotar } from "./uso.mjs";
 import { config, ws, NUVEM } from "./lugar.mjs";
 
 const PADRAO = { gemini: "gemini-2.5-flash", anthropic: "claude-opus-5-5", openai: "gpt-4.1-mini" };
@@ -35,7 +36,8 @@ export async function gerarJson(prompt, schema) {
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, responseMimeType: "application/json", responseSchema: paraGemini(schema) } }),
     });
     if (!r.ok) throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 200)}`);
-    return JSON.parse((await r.json()).candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+    const d = await r.json(); anotar({ provedor: "gemini", modelo, tokensIn: d.usageMetadata?.promptTokenCount, tokensOut: d.usageMetadata?.candidatesTokenCount });
+    return JSON.parse(d.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
   }
 
   if (ia.provedor === "anthropic") {
@@ -46,6 +48,7 @@ export async function gerarJson(prompt, schema) {
       messages: [{ role: "user", content: prompt }],
       output_config: { format: { type: "json_schema", schema } },
     });
+    anotar({ provedor: "anthropic", modelo, tokensIn: res.usage?.input_tokens, tokensOut: res.usage?.output_tokens });
     if (res.stop_reason === "refusal") throw new Error("A IA recusou o pedido");
     return JSON.parse(res.content.find((b) => b.type === "text")?.text || "{}");
   }
@@ -56,7 +59,8 @@ export async function gerarJson(prompt, schema) {
       body: JSON.stringify({ model: modelo, temperature: 0.2, messages: [{ role: "user", content: prompt }], response_format: { type: "json_schema", json_schema: { name: "saida", strict: true, schema } } }),
     });
     if (!r.ok) throw new Error(`IA ${r.status}: ${(await r.text()).slice(0, 200)}`);
-    return JSON.parse((await r.json()).choices?.[0]?.message?.content || "{}");
+    const d = await r.json(); anotar({ provedor: "openai", modelo, tokensIn: d.usage?.prompt_tokens, tokensOut: d.usage?.completion_tokens });
+    return JSON.parse(d.choices?.[0]?.message?.content || "{}");
   }
   throw new Error(`Provedor de IA desconhecido: ${ia.provedor}`);
 }
@@ -81,5 +85,6 @@ async function gerarVisant(prompt, schema, model) {
   if (r.status === 401 || r.status === 403) throw Object.assign(new Error("A conta da Visant não autorizou a IA. Entre de novo."), { status: 401, codigo: "semSessao" });
   if (!r.ok) throw Object.assign(new Error(`IA da Visant ${r.status}`), { status: 502 });
   const d = await r.json();
+  anotar({ provedor: "visant", modelo: d.usage?.model, creditos: d.usage?.credits, tokensIn: d.usage?.inputTokens, tokensOut: d.usage?.outputTokens });
   return d.json ?? {};
 }

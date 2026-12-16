@@ -5,6 +5,7 @@
 //   npm run imagens -- --tags  → descrição e tags com o Claude Code da máquina (a assinatura de quem usa, sem API)
 //   POST /api/mapa/<slug>/imagens/ler → o mesmo pelo Atlas: local usa o Claude Code; na nuvem, a IA da Visant (crédito da conta)
 import { baixarImagem } from "./link.mjs";
+import { anotar } from "./uso.mjs";
 import * as fs from "node:fs";
 import { readFileSync, writeFileSync, existsSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -93,12 +94,14 @@ export function leitorVisant(token, { api = process.env.VISANT_API || "https://a
     if (r1.status === 401 || r1.status === 403) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" });
     if (r1.status === 402) throw Object.assign(new Error("sem créditos"), { codigo: "semCreditos" });
     if (!r1.ok) throw Object.assign(new Error(`describe ${r1.status}`), { codigo: `describe ${r1.status}` });
-    const { description = "" } = await r1.json();
+    const d1 = await r1.json(), { description = "" } = d1;
+    anotar({ provedor: "visant", modelo: d1.usage?.model, creditos: d1.usage?.credits ?? d1.creditsUsed, tokensIn: d1.usage?.inputTokens, tokensOut: d1.usage?.outputTokens });
     const prompt = `Classifique esta imagem de um projeto de branding pelas palavras da descrição. Responda em português, palavras curtas e minúsculas.\nNo mapa ela se chama "${it.titulo}" (${it.tipo}).\nDescrição: ${String(description).slice(0, 4000)}`;
     const r2 = await fetch(`${base}/api/ai/json`, { method: "POST", headers: auth, body: JSON.stringify({ prompt, schema: SCHEMA, temperature: 0.2 }) });
     if (r2.status === 402) throw Object.assign(new Error("sem créditos"), { codigo: "semCreditos" });
     if (!r2.ok) throw Object.assign(new Error(`json ${r2.status}`), { codigo: `json ${r2.status}` });
-    return (await r2.json()).json || {};
+    const d2 = await r2.json(); anotar({ provedor: "visant", modelo: d2.usage?.model, creditos: d2.usage?.credits, tokensIn: d2.usage?.inputTokens, tokensOut: d2.usage?.outputTokens });
+    return d2.json || {};
   };
 }
 
@@ -117,6 +120,7 @@ export async function claudeJson({ prompt, schema, arquivos = {}, sistema, bin =
     const saida = await new Promise((ok, erro) => execFile(bin, args, { cwd: dir, timeout: prazo, maxBuffer: 8 << 20, windowsHide: true },
       (e, out) => (e && !out ? erro(Object.assign(new Error(e.code === "ENOENT" ? "Claude Code não encontrado" : e.message), { codigo: e.code === "ENOENT" ? "semClaude" : "claude" })) : ok(out))));
     const j = JSON.parse(saida);
+    anotar({ provedor: "claude", modelo, usd: j.total_cost_usd, tokensIn: (j.usage?.input_tokens || 0) + (j.usage?.cache_read_input_tokens || 0), tokensOut: j.usage?.output_tokens }); // assinatura de quem usa: usd é o equivalente, não cobrança
     if (j.is_error) throw Object.assign(new Error(String(j.result || "erro do Claude").slice(0, 200)), { codigo: /log ?in|auth/i.test(j.result || "") ? "semSessao" : "claude" });
     return j.structured_output || JSON.parse(j.result || "{}");
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -134,7 +138,8 @@ export async function visantJson(token, { prompt, schema, api = process.env.VISA
   if (r.status === 401 || r.status === 403) throw Object.assign(new Error("sem sessão"), { codigo: "semSessao" });
   if (r.status === 402) throw Object.assign(new Error("sem créditos"), { codigo: "semCreditos" });
   if (!r.ok) throw Object.assign(new Error(`json ${r.status}`), { codigo: `json ${r.status}` });
-  return (await r.json()).json || {};
+  const d = await r.json(); anotar({ provedor: "visant", modelo: d.usage?.model, creditos: d.usage?.credits, tokensIn: d.usage?.inputTokens, tokensOut: d.usage?.outputTokens });
+  return d.json || {};
 }
 
 /**
