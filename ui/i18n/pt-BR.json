@@ -732,5 +732,8 @@
   "design.suggestAdded": "Na marca",
   "design.suggestSkip": "Dispensar",
   "design.suggestMore": "Ver mais",
-  "design.suggestColor": "paleta próxima"
+  "design.suggestColor": "paleta próxima",
+  "account.workspaces": "Workspaces",
+  "account.wsFail": "Não deu para abrir esse workspace",
+  "account.myWs": "Meu workspace"
 }

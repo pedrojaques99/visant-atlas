@@ -732,5 +732,8 @@
   "design.suggestAdded": "In the brand",
   "design.suggestSkip": "Dismiss",
   "design.suggestMore": "Show more",
-  "design.suggestColor": "close palette"
+  "design.suggestColor": "close palette",
+  "account.workspaces": "Workspaces",
+  "account.wsFail": "Couldn't open that workspace",
+  "account.myWs": "My workspace"
 }

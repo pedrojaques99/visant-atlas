@@ -17,7 +17,7 @@ import { slugValido } from "./ui/seguro.mjs";
 import { miniatura, LADOS } from "./scripts/miniatura.mjs";
 import { EIXOS, eixoValido, eixoDoTexto, resumoArvore } from "./ui/direcao.mjs";
 import { identificar, trocarToken, veMarca, lerAcessos, gravarAcessos, opcoesPrevia, cookie, origemLocal, COOKIE, COMO, WS, CONVITE } from "./scripts/identidade.mjs";
-import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.mjs";
+import { podarMapa, convidar, revogar, pessoaDoToken, pessoaDoSub } from "./scripts/acessos.mjs";
 import { aplicarNotas, mudar as mudarNota, comentar, descomentar, chaveValida, marcaDaChave, mencoesDe } from "./scripts/notas.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
 import { pastaNotas, lerCerebro, arquivosDoCerebro, aplicarCerebro, gravarNota, apagarNota, restaurarNota, idNota } from "./scripts/cerebro.mjs";
@@ -372,11 +372,26 @@ function rotaConvite(req, res, p, conta) {
   if (p === "/api/convite" && req.method === "GET") return json(res, 200, { org: c.org, cargo: c.cargo });
   if (p === "/api/convite/aceitar" && req.method === "POST") {
     noWorkspace(join(NUVEM_DIR, c.w), () => { const a = lerAcessos(); a.tokens[c.pessoa].sub = conta.sub; gravarAcessos(a); });
+    vistosWs.delete(conta.sub); // a lista de workspaces já mostra o novo
     const ano = `HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${SEGURO}`;
     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "set-cookie": [`${COOKIE}=${encodeURIComponent(c.t)}; ${ano}`, `${WS}=${c.w}; ${ano}`, apaga(CONVITE), apaga(COMO)] });
     return res.end(JSON.stringify({ ok: true }));
   }
   return json(res, 404, { erro: "não achei" });
+}
+/** Workspaces que a conta abre: o dela e os de convites que ela aceitou. Varre NUVEM_DIR (lembra por 30 s por conta). */
+const vistosWs = new Map();
+function workspacesDa(sub) {
+  const c = vistosWs.get(sub); if (c && c.ate > Date.now()) return c.v;
+  const meu = idWorkspace(sub), v = [{ id: meu, nome: "Meu workspace", meu: true }];
+  for (const e of readdirSync(NUVEM_DIR, { withFileTypes: true })) {
+    if (!e.isDirectory() || e.name === meu || !/^[a-f0-9]{32}$/.test(e.name) || !existsSync(join(NUVEM_DIR, e.name, "atlas.config.json"))) continue;
+    const x = noWorkspace(join(NUVEM_DIR, e.name), () => { const a = lerAcessos(), pessoa = pessoaDoSub(a, sub); return pessoa && { id: e.name, nome: config().org?.nome || "Workspace", cargo: a.cargos[a.pessoas[pessoa]?.cargo]?.nome || "" }; });
+    if (x) v.push(x);
+  }
+  if (vistosWs.size > 5000) vistosWs.clear();
+  vistosWs.set(sub, { ate: Date.now() + 30000, v });
+  return v;
 }
 const importando = new Set(); // raiz do workspace que está trocando agora (uma troca por workspace)
 // Local: avisa das atualizações da nuvem (ATLAS_URL + o login do MCP). A URL vem só do ambiente, nunca de um pedido.
@@ -420,16 +435,27 @@ async function nuvem(req, res, url) {
   if (p === "/api/convite" || p.startsWith("/api/convite/")) return rotaConvite(req, res, p, conta);
   // voltar pro meu workspace: esquece o workspace de convite (e a prévia)
   if (p === "/api/workspace/meu" && req.method === "POST") { res.writeHead(204, { "set-cookie": [apaga(WS), apaga(COOKIE), apaga(COMO)] }); return res.end(); }
+  // trocar de workspace (freelancer com projetos próprios + o da agência): o seu e os de convites que esta conta aceitou
+  if (p === "/api/workspaces" && req.method === "GET") return json(res, 200, { atual: idWorkspace(conta.sub), workspaces: workspacesDa(conta.sub) });
+  if (p === "/api/workspace/abrir" && req.method === "POST") {
+    const { w } = await corpo(req).catch(() => ({}));
+    if (w === idWorkspace(conta.sub)) { res.writeHead(204, { "set-cookie": [apaga(WS), apaga(COOKIE), apaga(COMO)] }); return res.end(); }
+    if (!workspacesDa(conta.sub).some((x) => x.id === w)) return json(res, 404, { erro: "Workspace não encontrado." });
+    // sem o link pessoal no cookie a conta é reconhecida pelo convite que ela aceitou (o mesmo caminho do Bearer)
+    res.writeHead(204, { "set-cookie": [`${WS}=${w}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${SEGURO}`, apaga(COOKIE), apaga(COMO)] }); return res.end();
+  }
   if ((p === "/" || p === "/ui/index.html") && cookie(req, CONVITE)) return entregar(req, res, cacheado("convite", [join(RAIZ, "ui", "index.html")], PEDE_ACEITE, TIPOS[".html"], memoUi));
   // workspace de convite: pelo cookie atlas_w (tela) ou pelo cabeçalho X-Atlas-Workspace (Bearer)
   const meu = idWorkspace(conta.sub), outro = bearer ? String(req.headers["x-atlas-workspace"] || "") : cookie(req, WS);
   let raiz = join(NUVEM_DIR, meu), dono = true;
-  // o workspace de quem convidou só abre com o convite aceito por esta conta (o token preso a ela; no Bearer, o sub)
+  // o workspace de quem convidou só abre com o convite aceito por esta conta: o link pessoal preso a ela (cookie atlas_t)
+  // ou, sem ele (Bearer, ou trocou de workspace pelo menu), o convite que esta conta aceitou (o sub gravado no aceite)
+  const porSub = bearer || !cookie(req, COOKIE);
   if (outro && outro !== meu && /^[a-f0-9]{32}$/.test(outro) && existsSync(join(NUVEM_DIR, outro, "atlas.config.json"))
-    && noWorkspace(join(NUVEM_DIR, outro), () => !!identificar(req, { dono: false, sub: conta.sub, porSub: bearer }).q)) { raiz = join(NUVEM_DIR, outro); dono = false; }
+    && noWorkspace(join(NUVEM_DIR, outro), () => !!identificar(req, { dono: false, sub: conta.sub, porSub }).q)) { raiz = join(NUVEM_DIR, outro); dono = false; }
   if (dono && !existsSync(join(raiz, "atlas.config.json"))) semear(raiz);
   const tokenVisant = () => entrar.tokenPara(req); // a IA cobra de quem pede (Bearer: token trocado pro Labs)
-  return noWorkspace(raiz, () => atenderNaGeracao(req, res, url, { dono, sub: conta.sub, porSub: bearer }), { tokenVisant });
+  return noWorkspace(raiz, () => atenderNaGeracao(req, res, url, { dono, sub: conta.sub, porSub }), { tokenVisant });
 }
 
 const atenderNaGeracao = (...a) => pedido.run({ g: geracao() }, () => atender(...a));

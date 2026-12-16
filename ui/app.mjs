@@ -2413,10 +2413,14 @@ G.onEngineStop(() => {
   const dono = EU.convida && !EU.previa; // dono do workspace: baixar o zip e trocar o workspace por um zip (ida e volta local ↔ nuvem)
   const fora = !!(r?.conta && EU.nuvem && EU.meu && EU.workspace !== EU.meu); // num workspace de convite
   const item = (id, icone, rotulo) => `<button type="button" role="menuitem" id="${esc(id)}"><img data-icon="${esc(icone)}" alt="" /><span>${esc(rotulo)}</span></button>`;
+  // nuvem: o workspace da conta (projetos pessoais, só ela vê) e os das agências que a convidaram, trocáveis aqui
+  const wss = r?.conta && EU.nuvem ? ((await fetch("/api/workspaces").then((x) => (x.ok ? x.json() : null)).catch(() => null))?.workspaces || []) : [];
+  const trocaWs = wss.length > 1 ? `<div class="wsLista" role="group" aria-label="${esc(t("account.workspaces"))}"><small>${esc(t("account.workspaces"))}</small>${cru(wss.map((w) => `<button type="button" role="menuitemradio" aria-checked="${esc(w.id === EU.workspace)}" data-ws="${esc(w.id)}"><img data-icon="${w.meu ? "ph:house" : "ph:buildings"}" alt="" /><span>${esc(w.meu ? t("account.myWs") : w.nome)}${w.cargo ? `<small>${esc(w.cargo)}</small>` : ""}</span></button>`).join(""))}</div>` : "";
   const itens = [
+    trocaWs,
     dono ? item("btnZip", "ph:download-simple", t("account.zip")) : "",
     dono ? item("btnImportar", "ph:upload-simple", t("account.import")) : "",
-    fora ? item("btnMeu", "ph:house", t("account.mine")) : "",
+    fora && !trocaWs ? item("btnMeu", "ph:house", t("account.mine")) : "",
     r?.conta ? item("btnIdioma", "ph:translate", LANG === "en" ? t("lang.pt") : t("lang.en")) : "",
     r?.conta ? item("btnSair", "ph:sign-out", t("account.signOut")) : "",
   ].join("");
@@ -2457,7 +2461,12 @@ G.onEngineStop(() => {
     });
     painel.addEventListener("click", (e) => { if (e.target.closest("button")) abre(false); });
   }
-  if (fora) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
+  el.querySelectorAll("[data-ws]").forEach((b) => (b.onclick = async () => {
+    if (b.dataset.ws === EU.workspace) return;
+    const x = await fetch("/api/workspace/abrir", { method: "POST", body: JSON.stringify({ w: b.dataset.ws }) }).catch(() => null);
+    if (x?.ok) location.href = "/"; else toast(t("account.wsFail"));
+  }));
+  if (fora && $("btnMeu")) $("btnMeu").onclick = async () => { await fetch("/api/workspace/meu", { method: "POST" }).catch(() => {}); location.href = "/"; };
   if (r?.conta) $("btnSair").onclick = async () => { await fetch("/api/auth/visant/sair", { method: "POST" }).catch(() => {}); location.reload(); };
   if (dono) {
     $("btnZip").onclick = () => { location.href = "/api/workspace/zip"; };

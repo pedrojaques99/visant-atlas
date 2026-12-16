@@ -147,6 +147,13 @@
   .menuConta > :is(button, a) { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; text-decoration: none; border-radius: var(--r-in); cursor: pointer; }
   .menuConta > :is(button, a):hover, .menuConta > :is(button, a):focus-visible { background: var(--panel3); outline: none; }
   .menuConta img { width: 15px; opacity: .75; flex: none; }
+  /* trocar de workspace: o atual marcado pelo check (cor + sinal), cargo em cinza embaixo do nome */
+  .wsLista { display: flex; flex-direction: column; gap: 1px; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .wsLista > small { padding: 6px 10px 2px; color: var(--muted); font-size: 11px; }
+  .wsLista button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; border-radius: var(--r-in); cursor: pointer; }
+  .wsLista button span { display: grid; } .wsLista button span small { color: var(--muted); font-size: 11px; }
+  .wsLista button:hover, .wsLista button:focus-visible { background: var(--panel3); outline: none; }
+  .wsLista button[aria-checked="true"] { background: var(--panel2); cursor: default; } .wsLista button[aria-checked="true"]::after { content: "✓"; margin-left: auto; color: var(--muted); }
   /* aviso "N atualizações da nuvem" (só no Atlas local, só com atualização): chip quieto, o acento é o azul da marca */
   #nuvemAviso:empty { display: none; } #nuvemAviso:not(:empty) { margin-left: auto; } #nuvemAviso:not(:empty) + .direita { margin-left: 0; }
   .dock.nuvem { height: var(--h-dock); box-sizing: border-box; display: flex; align-items: center; gap: 7px; padding: 0 12px 0 10px; font-size: 13px; color: var(--text); cursor: pointer; transition: color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
