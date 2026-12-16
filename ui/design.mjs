@@ -186,6 +186,7 @@ export function desenharDesign(raiz, c) {
       <h3>${esc(t("design.concepts"))}<small>${esc(t("design.conceptsHint"))}</small></h3>
       <div class="dzConcLista">${cru(conceitos.map(cartaoConceito).join(""))}${c.pode ? `<article class="dzConc novo" data-novo><div class="dzColagem n0"><span>+ ${esc(t("design.newConcept"))}</span></div></article>` : ""}</div>
     </section>
+    ${sugestoesHTML(c)}
     ${filtros.length ? `<div class="dzFiltros"><span>${esc(t("design.filters"))}</span>${cru(filtros.join(""))}<button class="lnk" data-limpar>${esc(t("design.clearFilters"))}</button></div>` : ""}
     ${!todas.length ? `<div class="dzVazio grande"><b>${esc(t("design.empty"))}</b><p>${esc(t("design.emptyHint"))}</p></div>`
       : !vis.length ? `<div class="dzVazio grande"><b>${esc(t("design.noneMatch"))}</b><button class="btn sec" data-limpar>${esc(t("design.clearFilters"))}</button></div>`
@@ -208,9 +209,12 @@ export function desenharDesign(raiz, c) {
   escopo.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; E.proj = b.value; E.sel.clear(); depois(); });
   agrup.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; E.agrupar = b.value; guardar(); depois(); });
   raiz.onclick = async (e) => {
-    const el = e.target.closest("[data-tag],[data-cor],[data-foco],[data-abre],[data-sel],[data-limpar],[data-dessel],[data-ler],[data-novo],[data-tirar]");
+    const el = e.target.closest("[data-tag],[data-cor],[data-foco],[data-abre],[data-sel],[data-limpar],[data-dessel],[data-ler],[data-novo],[data-tirar],[data-levar-sug],[data-dispensa],[data-mais-sug]");
     if (!el || !raiz.contains(el)) return;
     const d = el.dataset;
+    if (d.levarSug !== undefined) { el.disabled = true; return c.levarSugestao(d.levarSug); }
+    if (d.dispensa !== undefined) return c.dispensarSugestao(d.dispensa);
+    if (d.maisSug !== undefined) { E.sugTodas = true; return redesenha(); }
     if (d.sel !== undefined) { alterna(E.sel, d.sel); return redesenha(); }
     if (d.abre !== undefined) {
       if (E.sel.size && el.classList.contains("dzAbre")) { alterna(E.sel, d.abre); return redesenha(); } // selecionando: o clique soma à seleção
@@ -244,6 +248,25 @@ export function desenharDesign(raiz, c) {
       const x = conceitos.find((k) => k.id === alvo.dataset.conc); if (x) await c.ligarConceito(x, [id], []);
     };
   }
+}
+/**
+ * Sugestões da biblioteca pra marca (GET /api/mapa/<slug>/sugestoes): cada uma com o motivo nas palavras da marca e,
+ * se a cor bate, "paleta próxima". Levar põe a referência no mapa da marca; dispensar some só desta marca.
+ */
+function sugestoesHTML(c) {
+  const { t, esc, cru, srcImg } = c, lista = c.sugestoes || [];
+  if (!lista.length) return "";
+  const vis = E.sugTodas ? lista : lista.slice(0, 12);
+  const card = (x) => `<figure class="dzSugItem">
+      <img class="fade" src="${c.mini ? c.mini(x.img) : srcImg(x.img)}" alt="${esc(x.titulo)}" loading="lazy" decoding="async" />
+      <figcaption><b>${esc(x.titulo)}</b><span>${esc([...x.motivos, ...(x.cor >= 0.75 ? [t("design.suggestColor")] : [])].join(" · "))}</span></figcaption>
+      ${c.pode ? `<div class="dzSugAcoes"><button class="btn mini" data-levar-sug="${esc(x.id)}">${esc(t("design.suggestAdd"))}</button><button class="lnk" data-dispensa="${esc(x.id)}" aria-label="${esc(t("design.suggestSkip"))}" title="${esc(t("design.suggestSkip"))}">×</button></div>` : ""}
+    </figure>`;
+  return `<section class="dzSug">
+      <h3>${esc(t("design.suggest"))}<small>${esc(t("design.suggestHint"))}</small></h3>
+      <div class="dzSugLista">${cru(vis.map(card).join(""))}</div>
+      ${vis.length < lista.length ? `<button class="lnk" data-mais-sug>${esc(t("design.suggestMore"))} (${esc(lista.length - vis.length)})</button>` : ""}
+    </section>`;
 }
 /** Tira um id do estado (ex.: conceito apagado). */
 export const designEstado = E;

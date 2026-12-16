@@ -29,6 +29,22 @@ export function imagensDosMapas(mapas) {
   return [...vistas.values()];
 }
 
+/** Bytes da imagem de um nó: o arquivo da mídia, ou a URL https (até 25 MB, 15 s). */
+export async function bytesDe(img) {
+  const f = arquivoDe(img); if (f) return readFileSync(f);
+  if (!/^https:\/\//.test(img || "")) throw Object.assign(new Error("imagem inválida"), { codigo: "imagemInvalida" });
+  const r = await fetch(img, { signal: AbortSignal.timeout(15000), redirect: "error" });
+  if (!r.ok || !/^image\//.test(r.headers.get("content-type") || "")) throw Object.assign(new Error(`origem respondeu ${r.status}`), { codigo: "origem" });
+  const b = Buffer.from(await r.arrayBuffer()); if (b.length > 25e6) throw Object.assign(new Error("imagem grande demais"), { codigo: "grande" });
+  return b;
+}
+/** Troca as tags de uma imagem (edição à mão): só os eixos conhecidos, até 12 por eixo, sem repetir. Devolve as tags gravadas. */
+export function editarTags(img, tags) {
+  const d = lerImagens(), x = d[img] || {};
+  const novas = Object.fromEntries(TAGS.map((k) => [k, [...new Set((Array.isArray(tags?.[k]) ? tags[k] : x.tags?.[k] || []).map((t) => String(t).trim().toLowerCase().slice(0, 40)).filter(Boolean))].slice(0, 12)]));
+  d[img] = { ...x, tags: novas, editadas: new Date().toISOString().slice(0, 10) }; gravar(d);
+  return novas;
+}
 /** Paleta local: até 6 cores, da mais presente pra menos. */
 export async function paletaDe(f) {
   const { default: sharp } = await import("sharp");
@@ -121,13 +137,14 @@ export async function visantJson(token, { prompt, schema, api = process.env.VISA
  * Descreve e classifica as imagens que ainda não têm tags com o `leitor` (leitorVisant ou leitorClaude).
  * Grava uma a uma (parar no meio não perde o que já foi lido); para no primeiro erro; devolve { lidas, faltam, erro? }.
  */
-export async function lerTags(lista, leitor, { limite = 60, aoLer } = {}) {
+export async function lerTags(lista, leitor, { limite = 60, aoLer, forcar = false } = {}) {
   const d = lerImagens(); let lidas = 0;
-  const pendentes = lista.filter(({ img }) => { const x = d[img]; return !(x?.tags && x.digital === digital(arquivoDe(img))); });
+  // remota (https, ex. biblioteca da Visant linkada) não tem arquivo pra conferir a digital: tag lida vale
+  const pendentes = lista.filter(({ img }) => { const x = d[img], f = arquivoDe(img); return forcar || !(x?.tags && (!f || x.digital === digital(f))); });
   const { default: sharp } = await import("sharp");
   for (const it of pendentes.slice(0, limite)) {
-    const f = arquivoDe(it.img), h = digital(f);
-    const buf = await sharp(f).resize(1024, 1024, { fit: "inside" }).jpeg({ quality: 82 }).toBuffer();
+    const orig = await bytesDe(it.img), h = createHash("sha1").update(orig).digest("hex").slice(0, 16);
+    const buf = await sharp(orig).resize(1024, 1024, { fit: "inside" }).jpeg({ quality: 82 }).toBuffer();
     let j;
     try { j = await leitor(it, buf); } catch (e) { return { lidas, faltam: pendentes.length - lidas, erro: e.codigo || e.message }; }
     const atual = lerImagens()[it.img] || {};

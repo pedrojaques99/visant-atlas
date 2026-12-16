@@ -21,7 +21,8 @@ import { podarMapa, convidar, revogar, pessoaDoToken } from "./scripts/acessos.m
 import { aplicarNotas, mudar as mudarNota, comentar, descomentar, chaveValida, marcaDaChave, mencoesDe } from "./scripts/notas.mjs";
 import { sincronizar } from "./scripts/sync-board.mjs";
 import { pastaNotas, lerCerebro, arquivosDoCerebro, aplicarCerebro, gravarNota, apagarNota, restaurarNota, idNota } from "./scripts/cerebro.mjs";
-import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags, leitorVisant, leitorClaude, arqImagens, claudeJson, visantJson } from "./scripts/imagens.mjs";
+import { aplicarImagens, imagensDosMapas, mapasDoWorkspace, lerPaletas, lerTags, leitorVisant, leitorClaude, arqImagens, claudeJson, visantJson, editarTags, lerImagens } from "./scripts/imagens.mjs";
+import { sugerir as sugerirRefs } from "./scripts/sugerir-refs.mjs";
 import { soltar } from "./scripts/soltar.mjs";
 import { criarEntrar } from "./scripts/entrar-visant.mjs";
 
@@ -243,6 +244,13 @@ const imagensRemotas = (slug) => {
   if (m?.sig === sig) return m.v;
   let v = new Set(); try { if (f) v = new Set(lerMapa(slug).nos.map((n) => n.img).filter((x) => /^https:/.test(x || ""))); } catch {}
   memo().set(`remotas:${slug}`, { sig, v }); return v;
+};
+// a biblioteca de referências do workspace: o mapa (que não é a própria marca) com mais nós "referencia", se tiver 50+
+const bibliotecaPadrao = (slug) => {
+  const c = memo().get("biblioteca"), sig = assinatura(todosDados());
+  let lista = c?.sig === sig ? c.v : null;
+  if (!lista) { lista = marcas().map((s) => { try { return [s, lerMapa(s).nos.filter((n) => n.tipo === "referencia").length]; } catch { return [s, 0]; } }).filter(([, k]) => k >= 50).sort((a, b) => b[1] - a[1]); memo().set("biblioteca", { sig, v: lista }); }
+  return lista.find(([s]) => s !== slug)?.[0] || null;
 };
 const marcas = () => readdirSync(ws().dados).filter((f) => f.endsWith(".json") && !f.startsWith("_")).map((f) => f.slice(0, -5));
 
@@ -597,8 +605,12 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
     if (p === "/api/mapa/agencia" && req.method === "GET") return servirMapa(cacheado("agencia", [...todosDados(), ws().configArq, ...arquivosDoCerebro(notasDe("agencia"))], () => aplicarImagens(aplicarNotas(aplicarCerebro(agencia(), lerCerebro(notasDe("agencia"))), lerNotas(), "agencia"))));
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/imagens\/ler$/)) && req.method === "POST") { // paleta local + tags pela IA da Visant (crédito de quem pede)
       if (m[1] !== "agencia" && !existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
-      const lista = imagensDosMapas(m[1] === "agencia" ? mapasDoWorkspace() : [{ ...lerMapa(m[1]), marca: m[1] }]);
-      conferir(); await lerPaletas(lista);
+      // { img }: só essa imagem (ação rápida do painel; remota também), { forcar }: lê de novo mesmo já lida
+      const pedido = await corpo(req).catch(() => ({})), so = typeof pedido.img === "string" ? pedido.img : null;
+      const doMapa = m[1] === "agencia" ? mapasDoWorkspace() : [{ ...lerMapa(m[1]), marca: m[1] }];
+      if (so && !doMapa.some((mp) => mp.nos.some((n) => n.img === so))) return json(res, 404, { erro: "imagem não é deste mapa" });
+      const lista = so ? [{ img: so, titulo: doMapa.flatMap((mp) => mp.nos).find((n) => n.img === so).titulo, marca: m[1] }] : imagensDosMapas(doMapa);
+      conferir(); await lerPaletas(lista.filter((x) => x.img.startsWith("/midia/")));
       let leitor;
       if (NUVEM) { // nuvem: IA da Visant, crédito da conta de quem pede
         const tk = ws().tokenVisant || (() => entrar.tokenPara(req));
@@ -606,8 +618,45 @@ async function atender(req, res, url, { dono, sub, porSub } = {}) {
         try { await comToken(); } catch { return json(res, 401, { erro: "Entre com a sua conta da Visant para ler as imagens com IA.", codigo: "semSessao" }); }
         leitor = leitorVisant(comToken);
       } else leitor = leitorClaude(); // local: o Claude Code da máquina, na assinatura de quem usa (sem API)
-      const r = await lerTags(lista, leitor).catch((e) => ({ lidas: 0, faltam: lista.length, erro: e.codigo || e.message }));
+      const r = await lerTags(lista, leitor, { forcar: !!(so && pedido.forcar) }).catch((e) => ({ lidas: 0, faltam: lista.length, erro: e.codigo || e.message }));
+      memo().clear();
       return json(res, r.erro && !r.lidas ? (r.erro === "semCreditos" ? 402 : r.erro === "semSessao" ? 401 : r.erro === "semClaude" ? 424 : 502) : 200, { ...r, total: lista.length, por: NUVEM ? "visant" : "claude" });
+    }
+    // tags de uma imagem editadas à mão (ação rápida do painel)
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/imagem$/)) && req.method === "PATCH") {
+      if (!existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
+      if (proibido("capturar")) return;
+      const d = await corpo(req);
+      if (typeof d.img !== "string" || !lerMapa(m[1]).nos.some((n) => n.img === d.img)) return json(res, 404, { erro: "imagem não é deste mapa" });
+      conferir(); const tags = editarTags(d.img, d.tags); memo().clear();
+      return json(res, 200, { tags });
+    }
+    // referências da biblioteca que combinam com a marca (scripts/sugerir-refs.mjs): local, sem IA, cada uma com o motivo
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/sugestoes$/)) && req.method === "GET") {
+      const b = board(), de = url.searchParams.get("de") || bibliotecaPadrao(m[1]);
+      if (!de || !slugValido(de) || !existsSync(arqMapa(m[1])) || !existsSync(arqMapa(de))) return json(res, 200, { de: null, sugestoes: [] });
+      if (!veMarca(q, m[1], b) || !veMarca(q, de, b)) return json(res, 403, { erro: "Você não tem acesso a esta marca." });
+      const ims = lerImagens(), n = Math.min(60, Math.max(1, +url.searchParams.get("n") || 24));
+      const r = sugerirRefs(aplicarImagens(lerMapa(m[1]), ims), aplicarImagens(lerMapa(de), ims), { n });
+      return json(res, 200, { de, sugestoes: r.map((x) => ({ id: x.no.id, titulo: x.no.titulo, img: x.no.img, fonte: x.no.fonte, nota: x.nota, cor: x.cor, motivos: x.termos.map((t) => t.de) })) });
+    }
+    // traz uma referência da biblioteca pra marca: o mesmo link de imagem (nada é copiado), ligada à raiz como "inspira"
+    if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/referencia$/)) && req.method === "POST") {
+      if (!existsSync(arqMapa(m[1]))) return json(res, 404, { erro: "mapa não existe" });
+      if (proibido("capturar")) return;
+      const d = await corpo(req), b = board();
+      if (!slugValido(d.de || "") || !existsSync(arqMapa(d.de)) || !veMarca(q, d.de, b)) return json(res, 404, { erro: "biblioteca não existe" });
+      const ref = lerMapa(d.de).nos.find((n) => n.id === d.id && n.tipo === "referencia");
+      if (!ref) return json(res, 404, { erro: "referência não existe" });
+      conferir(); const mapa = lerMapa(m[1]), raiz = mapa.nos.find((n) => n.raiz);
+      let no = mapa.nos.find((n) => n.img === ref.img);
+      if (!no) {
+        const motivo = Array.isArray(d.motivos) && d.motivos.length ? `Sugerida pela biblioteca: ${d.motivos.slice(0, 3).map((x) => String(x).slice(0, 30)).join(", ")}.` : "";
+        no = { id: mapa.nos.some((n) => n.id === ref.id) ? `${ref.id}-${Date.now().toString(36)}` : ref.id, tipo: "referencia", titulo: ref.titulo, texto: [motivo, ref.texto].filter(Boolean).join(" ").slice(0, 400), fonte: ref.fonte, img: ref.img, ...(ref.url && { url: ref.url }) };
+        mapa.nos.push(no); if (raiz) mapa.arestas.push({ de: no.id, para: raiz.id, tipo: "inspira" });
+        gravarMapa(m[1], mapa); memo().clear();
+      }
+      return json(res, 200, { no, mapa: entregue(m[1], mapa) });
     }
     // soltar arquivo no mapa (PDF ou imagem): vira nota; o PDF é lido pelo Claude da máquina (local) ou pela IA da Visant (nuvem)
     if ((m = p.match(/^\/api\/mapa\/([a-z0-9-]+)\/soltar$/)) && req.method === "POST") {
