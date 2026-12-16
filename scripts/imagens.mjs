@@ -4,6 +4,7 @@
 //   npm run imagens            → paletas de todas as imagens que faltam
 //   npm run imagens -- --tags  → descrição e tags com o Claude Code da máquina (a assinatura de quem usa, sem API)
 //   POST /api/mapa/<slug>/imagens/ler → o mesmo pelo Atlas: local usa o Claude Code; na nuvem, a IA da Visant (crédito da conta)
+import { baixarImagem } from "./link.mjs";
 import * as fs from "node:fs";
 import { readFileSync, writeFileSync, existsSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -33,10 +34,7 @@ export function imagensDosMapas(mapas) {
 export async function bytesDe(img) {
   const f = arquivoDe(img); if (f) return readFileSync(f);
   if (!/^https:\/\//.test(img || "")) throw Object.assign(new Error("imagem inválida"), { codigo: "imagemInvalida" });
-  const r = await fetch(img, { signal: AbortSignal.timeout(15000), redirect: "error" });
-  if (!r.ok || !/^image\//.test(r.headers.get("content-type") || "")) throw Object.assign(new Error(`origem respondeu ${r.status}`), { codigo: "origem" });
-  const b = Buffer.from(await r.arrayBuffer()); if (b.length > 25e6) throw Object.assign(new Error("imagem grande demais"), { codigo: "grande" });
-  return b;
+  return baixarImagem(img, { permitirLocal: process.env.ATLAS_LINK_LOCAL === "1" && process.env.ATLAS_MODO !== "nuvem" }); // nunca endereço interno (o link pode ter vindo de og:image de terceiro)
 }
 /** Troca as tags de uma imagem (edição à mão): só os eixos conhecidos, até 12 por eixo, sem repetir. Devolve as tags gravadas. */
 export function editarTags(img, tags) {
@@ -58,7 +56,13 @@ export async function paletaDe(f) {
 export async function lerPaletas(lista) {
   const d = lerImagens(); let n = 0;
   for (const { img } of lista) {
-    const f = arquivoDe(img), h = digital(f), x = d[img];
+    const f = arquivoDe(img), x = d[img];
+    if (!f) { // remota (link colado): sem arquivo pra conferir a digital; lida uma vez
+      if (x?.cores || !/^https:\/\//.test(img || "")) continue;
+      try { d[img] = { ...x, cores: await paletaDe(await bytesDe(img)) }; n++; } catch { /* origem fora do ar: fica sem paleta */ }
+      continue;
+    }
+    const h = digital(f);
     if (x?.digital === h && x.cores) continue;
     d[img] = { ...(x?.digital === h ? x : {}), digital: h, cores: await paletaDe(f) }; n++;
   }

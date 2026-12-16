@@ -1,6 +1,7 @@
 // Miniatura no servidor: o navegador recebe a imagem já no tamanho do nó (webp de 96/192/384 px), da mesma origem.
 // Antes, cada imagem remota chegava inteira (às vezes 1-3 MB) e era reduzida no navegador, na thread do desenho.
 // Cache em disco por workspace (.cache/mini, fora do zip) e um pedido por vez pra mesma miniatura.
+import { baixarImagem } from "./link.mjs";
 import sharp from "sharp";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -13,14 +14,9 @@ const andando = new Map();
 /** Reduz para caber em lado×lado, sem aumentar, e grava webp. */
 export const reduzir = (buf, lado) => sharp(buf, { failOn: "none" }).rotate().resize(lado, lado, { fit: "inside", withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
 
-async function baixar(url) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: "error" });
-  if (!r.ok) throw Object.assign(new Error(`origem respondeu ${r.status}`), { status: 502 });
-  if (!/^image\//.test(r.headers.get("content-type") || "")) throw Object.assign(new Error("origem não é imagem"), { status: 415 });
-  if (+r.headers.get("content-length") > MAX_ORIGEM) throw Object.assign(new Error("origem grande demais"), { status: 413 });
-  const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length > MAX_ORIGEM) throw Object.assign(new Error("origem grande demais"), { status: 413 });
-  return buf;
+async function baixar(url) { // a guarda de endereço interno mora no link.mjs (o mesmo leitor do "Trazer")
+  try { return await baixarImagem(url, { permitirLocal: process.env.ATLAS_LINK_LOCAL === "1" && process.env.ATLAS_MODO !== "nuvem" }); }
+  catch (e) { throw Object.assign(new Error(e.message), { status: e.codigo === "grande" ? 413 : e.codigo === "naoSuportado" ? 415 : 502 }); }
 }
 
 /** Miniatura de `fonte` (URL https ou caminho de arquivo local) com `lado` px; `ler` dá os bytes da fonte. */

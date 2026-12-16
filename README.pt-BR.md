@@ -114,6 +114,7 @@ claude mcp add atlas -- node /caminho/do/visant-atlas/scripts/atlas-mcp.mjs
 | `atlas_referencias_brief` | o briefing de busca de referências a partir do gosto e dos vetos (só lê) |
 | `atlas_registrar_decisao` / `atlas_responder` | registra uma decisão ou responde uma em aberto (fica marcada como escrita por agente) |
 | `atlas_direcao` / `atlas_sugerir` | a árvore de direção de arte por eixo, com os eixos sem direção; propõe galhos novos com base, que a pessoa aceita ou descarta na visão Direção |
+| `atlas_trazer` | traz um link (página ou imagem direta) como referência: lê título, imagem e paleta e devolve onde ela parece morar, com o motivo; só liga os ids que a pessoa aceitou |
 | `atlas_mover_tarefa` | muda o status da tarefa no board |
 
 `ATLAS_URL` aponta para outro Atlas (padrão `http://127.0.0.1:5208`, onde você é o admin). Num servidor, `ATLAS_TOKEN` recebe o token do convite de uma pessoa, e o agente vê só o que ela vê.

@@ -126,6 +126,23 @@ server.registerTool("atlas_mover_tarefa", {
   inputSchema: z.object({ id: z.string().describe("Identificador da tarefa (ex.: ABC-123)"), para: z.enum(["review", "doing", "scheduled", "done"]) }),
 }, seguro(async ({ id, para }) => texto(await api(`/api/board/tarefa/${encodeURIComponent(id)}/estado`, "POST", { para }))));
 
+server.registerTool("atlas_trazer", {
+  description: "Traz um link (página ou imagem direta) pro mapa da marca como referência: o Atlas lê título, descrição e imagem da página, tira a paleta e devolve onde ela parece morar (projetos, elementos, peças, conceitos, referências parecidas), com o motivo. Sem 'ligar' ela fica ligada só à marca. Mostre as relações à pessoa e chame de novo com 'ligar' (ids que ela aceitou) pra gravar; não ligue por conta própria.",
+  inputSchema: z.object({
+    marca, url: z.string().url().describe("http(s): página ou imagem"),
+    ligar: z.array(z.string()).max(12).optional().describe("ids aceitos pela pessoa (das relações devolvidas na primeira chamada)"),
+  }),
+}, seguro(async ({ marca: m, url, ligar }) => {
+  const r = await api(`/api/mapa/${encodeURIComponent(m)}/trazer`, "POST", { url });
+  const ligadas = ligar?.length ? (await api(`/api/mapa/${encodeURIComponent(m)}/ligar`, "POST", { de: r.no.id, para: ligar })).ligadas : [];
+  return texto({
+    no: { id: r.no.id, titulo: r.no.titulo, url: r.no.url, img: r.no.img || undefined, cores: r.no.imgCores?.slice(0, 5) },
+    jaEstava: r.duplicado || undefined,
+    relacoes: r.relacoes.map((x) => ({ id: x.id, titulo: x.titulo, tipo: x.tipo, motivos: x.motivos, forte: x.forte || undefined })),
+    ligadas,
+  });
+}));
+
 server.registerTool("atlas_direcao", {
   description: "A árvore de direção de arte de uma marca: por eixo (conceito, cor, tipografia, logo, imagem, grafismo, matéria, voz), o que vale, as regras, o que está em aberto, o que foi trocado, as referências, e os eixos ainda sem direção. Cada item vem com o id. Leia antes de criar qualquer peça visual da marca ou de sugerir direção.",
   inputSchema: z.object({ marca }),

@@ -11,6 +11,7 @@ import { COR_GRIFO } from "/ui/notas.mjs";
 import { ligarNavegacao } from "/ui/navegar.mjs";
 import { criarHistorico } from "/ui/historico.mjs"; // Ctrl+Z / Ctrl+Shift+Z: uma pilha pro mapa inteiro
 import { painelNota, ICONE_SUB } from "/ui/cerebro.mjs"; // segundo cérebro: notas .md no painel
+import { criarFila, urlsDe } from "/ui/trazer.mjs"; // trazer mídia e link: fila com leitura e relações sugeridas
 import { DIMS, PRAZOS, passa, passaDim, casaTexto, quantos, mesclar, agrupar as agruparDem, AGRUPAR, ORDENAR } from "/ui/filtros.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -1073,20 +1074,37 @@ document.addEventListener("keydown", (e) => {
   const i = Number(e.key) - 1, t = tiposPresentes()[i];
   if (i >= 0 && i < 9 && t) alternarTipo(t.id, e.shiftKey);
 });
-// arrastar PDF/imagem pro mapa, ou colar uma imagem (Ctrl+V): vira nota; solto em cima de um nó, liga nele
-const aceitaSoltar = (e) => pode("capturar") && noGrafo() && !$("dlg").open && [...(e.dataTransfer?.types || [])].includes("Files");
+// arrastar arquivo ou link pro mapa (grafo ou Design), ou colar (Ctrl+V) imagem ou URL: entra pela fila "Trazer"
+// (classifica, lê, sugere onde ligar). Solto em cima de um nó, já liga nele. Na agência (sem marca) segue virando nota.
+const fila = criarFila({
+  t, esc, cru, toast, srcImg, corCss, mini: noTamanho, slug: () => slug, post: (...a) => post(...a), recarregar: () => recarregar(null),
+  abrir: (id) => { const n = mapa.nos.find((x) => x.id === id); if (n) abrir(n); }, iconesEm,
+  ligarConceitoSilencioso: async (conceitoId, noId) => { // o conceito passa a anotar a imagem (mesma gravação do Design, sem toast por item)
+    const x = mapa.nos.find((n) => n.id === conceitoId); if (!x?.arquivo) return;
+    const antes = mapa.arestas.filter((a) => a.de === x.id && a.tipo === "anota").map((a) => a.para);
+    await post(urlNota(x.arquivo), { liga: [...new Set([...antes, noId])] }, "PATCH");
+  },
+});
+const ondeSolta = () => noGrafo() || visao === "design";
+const temLink = (dt) => [...(dt?.types || [])].some((x) => x === "text/uri-list" || x === "text/plain");
+const aceitaSoltar = (e) => pode("capturar") && ondeSolta() && !$("dlg").open && ([...(e.dataTransfer?.types || [])].includes("Files") || (!mapa.agencia && temLink(e.dataTransfer)));
 document.addEventListener("dragover", (e) => { if (!aceitaSoltar(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; document.body.dataset.soltar = t("drop.here"); document.body.classList.add("soltando"); });
 document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("soltando"); });
 document.addEventListener("drop", (e) => {
   document.body.classList.remove("soltando"); if (!aceitaSoltar(e)) return; e.preventDefault();
-  const r = $("grafo").getBoundingClientRect(), g = G.screen2GraphCoords(e.clientX - r.left, e.clientY - r.top);
-  const alvo = G.graphData().nodes.find((n) => n.x != null && visivel(n) && emEscopo(n) && (() => { const { w, h } = caixa(n); return Math.abs(n.x - g.x) <= w / 2 + 4 && Math.abs(n.y - g.y) <= h / 2 + 4; })());
-  soltarArquivos(e.dataTransfer.files, alvo?.id);
+  let alvo = null;
+  if (noGrafo()) { const r = $("grafo").getBoundingClientRect(), g = G.screen2GraphCoords(e.clientX - r.left, e.clientY - r.top);
+    alvo = G.graphData().nodes.find((n) => n.x != null && visivel(n) && emEscopo(n) && (() => { const { w, h } = caixa(n); return Math.abs(n.x - g.x) <= w / 2 + 4 && Math.abs(n.y - g.y) <= h / 2 + 4; })()); }
+  if (mapa.agencia) return soltarArquivos(e.dataTransfer.files, alvo?.id);
+  fila.adicionar({ arquivos: e.dataTransfer.files, texto: e.dataTransfer.files.length ? "" : e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain"), liga: alvo?.id && !alvo.raiz ? alvo.id : undefined });
 });
 document.addEventListener("paste", (e) => {
-  if (!pode("capturar") || !noGrafo() || e.target.closest("input, textarea, [contenteditable]") || $("dlg").open) return;
-  const fs = [...(e.clipboardData?.files || [])]; if (!fs.length) return;
-  e.preventDefault(); soltarArquivos(fs, selecionado?.id);
+  if (!pode("capturar") || !ondeSolta() || e.target.closest?.("input, textarea, [contenteditable]") || $("dlg").open) return;
+  const fs = [...(e.clipboardData?.files || [])], txt = fs.length || mapa.agencia ? "" : e.clipboardData?.getData("text/plain") || "";
+  if (!fs.length && !urlsDe(txt).length) return;
+  e.preventDefault();
+  if (mapa.agencia) return soltarArquivos(fs, selecionado?.id);
+  fila.adicionar({ arquivos: fs, texto: txt, liga: selecionado && !selecionado.raiz ? selecionado.id : undefined });
 });
 document.addEventListener("keydown", (e) => { if (e.shiftKey && /^Digit[1-9]$/.test(e.code) && !e.target.closest("input, textarea, select") && !$("dlg").open && noGrafo()) { const t = tiposPresentes()[Number(e.code.slice(5)) - 1]; if (t) alternarTipo(t.id, true); } });
 const setMarca = (s) => F.aplicar({ marca: s ? [s] : [] });
@@ -1163,9 +1181,10 @@ function topo() {
   $("direita").innerHTML = mapa.agencia
     ? EU.nuvem ? "" : (pode("sincronizar") ? `<button class="dock sync" id="btnSync" title="${t("top.syncTitle")}"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })} <img data-icon="refresh-cw" alt="" /></button>`
       : `<span class="dock sync so"><i></i>${t("top.sync", { d: fmtData(mapa.sincronizado) })}</span>`)
-    : pode("capturar") ? `<button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${esc(rev)}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="${esc(COR.bg)}" alt="" /><span class="rot">${t("top.capture")}</span></button>` : "";
+    : pode("capturar") ? `<button class="btn sec" id="btnTrazer" aria-label="${t("bring.title")}" title="${esc(t("bring.tip"))}"><img data-icon="ph:tray-arrow-down" alt="" /><span class="rot">${t("bring.title")}</span></button><button class="btn sec" id="btnRevisar" aria-label="${t("top.review")}"><img data-icon="refresh-cw" alt="" /><span class="rot">${t("top.review")}</span>${rev ? ` <span class="n">${esc(rev)}</span>` : ""}</button><button class="btn" id="btnCapturar" aria-label="${t("top.capture")}"><img data-icon="message-square-plus" data-cor="${esc(COR.bg)}" alt="" /><span class="rot">${t("top.capture")}</span></button>` : "";
   iconesEm($("visoes")); iconesEm($("direita"));
   $("btnRevisar") && ($("btnRevisar").onclick = abrirRevisar);
+  $("btnTrazer") && ($("btnTrazer").onclick = () => fila.abrir());
   $("btnSync") && ($("btnSync").onclick = async () => {
     const b = $("btnSync"); b.classList.add("girando");
     try { const r = await post("/api/board/sincronizar", {}); atualizar(await fetch("/api/mapa/agencia").then((x) => x.json())); toast(t("top.synced", { t: r.tarefas, j: r.jobs })); }
