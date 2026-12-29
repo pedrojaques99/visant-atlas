@@ -6,6 +6,8 @@ Um mapa das decisões por trás de cada marca que você desenha. O Atlas guarda 
 
 Gosto é histórico de decisões. O Atlas guarda esse histórico num lugar onde um designer novo, um freelancer ou uma IA consegue ler antes de começar.
 
+![O mapa do estúdio, com as duas marcas de exemplo](docs/atlas.png)
+
 ## Começar
 
 ```bash
@@ -29,7 +31,6 @@ Algo estranho? Rode `npm run doctor`. Ele confere o Node, as dependências, o wo
 | `Dependencies are missing` | `npm install` |
 | O mapa aparece vazio | o workspace não tem nenhum mapa de marca: apague `workspace/` e rode `npm start` de novo pra voltar ao exemplo |
 | Um conector não traz nada | `npm run doctor` mostra a variável que ele espera; coloque no `.env` |
-| O `git clone` pede senha | por enquanto o repositório é privado: peça ao dono pra te adicionar no GitHub |
 
 ## Seus dados continuam seus
 

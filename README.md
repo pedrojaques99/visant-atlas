@@ -6,6 +6,8 @@ A map of the decisions behind every brand you design. Atlas keeps on record what
 
 Taste is the history of decisions. Atlas keeps that history where a new designer, a freelancer or an AI can read it before they start.
 
+![The studio map, with the two example brands](docs/atlas.png)
+
 ## Quick start
 
 ```bash
@@ -29,7 +31,6 @@ Something off? Run `npm run doctor`. It checks Node, the dependencies, the works
 | `Dependencies are missing` | `npm install` |
 | The map is empty | the workspace has no brand maps: delete `workspace/` and run `npm start` again to get the example back |
 | A connector syncs nothing | `npm run doctor` lists the env var it expects; add it to `.env` |
-| `git clone` asks for a password | the repository is private for now: ask the owner to add you on GitHub |
 
 ## Your data stays yours
 
